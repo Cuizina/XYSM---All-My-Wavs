@@ -44,11 +44,13 @@ export default function Player({ title, src, onNext, onPrev }) {
       />
       <div className="now">{title || "Pick a demo"}</div>
       <div className="controls">
-        <button onClick={restart} title="Back to start" aria-label="Back to start" disabled={!src}>⏮</button>
-        <button onClick={onPrev} title="Previous" aria-label="Previous demo" disabled={!src}>⏪</button>
+        <button onClick={restart} title="Back to start" aria-label="Back to start" disabled={!src}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 5h2v14H6zM20 5v14L9 12z" /></svg></button>
+        <button onClick={onPrev} title="Previous" aria-label="Previous demo" disabled={!src}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z" /></svg></button>
         <button className="play" onClick={toggle} title={playing ? "Pause" : "Play"}
-          aria-label={playing ? "Pause" : "Play"} disabled={!src}>{playing ? "❚❚" : "▶"}</button>
-        <button onClick={onNext} title="Skip" aria-label="Skip to next demo" disabled={!src}>⏩</button>
+          aria-label={playing ? "Pause" : "Play"} disabled={!src}>
+          {playing ? <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg> : <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z" /></svg>}
+        </button>
+        <button onClick={onNext} title="Skip" aria-label="Skip to next demo" disabled={!src}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M13 6v12l8.5-6zM3 6v12l8.5-6z" /></svg></button>
       </div>
       <div className="progress">
         <span>{fmt(time)}</span>

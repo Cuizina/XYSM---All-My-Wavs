@@ -14,9 +14,16 @@ import {
 import { restrictToVerticalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 
+const SECTIONS = [
+  { id: "v1", name: "V1" },
+  { id: "v2", name: "V2" },
+];
+
 function titleFromFile(name) {
   return name.replace(/\.(mp3|wav)$/i, "");
 }
+
+const sectionOf = (d) => d.section || "v1";
 
 // Position for a song dropped between two neighbours (either may be missing).
 function between(prev, next) {
@@ -24,6 +31,14 @@ function between(prev, next) {
   if (prev == null) return next - 1;
   if (next == null) return prev + 1;
   return (prev + next) / 2;
+}
+
+function byPosition(list) {
+  return [...list].sort((a, b) => (a.position ?? -Infinity) - (b.position ?? -Infinity));
+}
+
+function topPosition(list) {
+  return list.reduce((m, d) => (d.position != null && d.position < m ? d.position : m), 1);
 }
 
 function SortableRow({ id, disabled, className, children }) {
@@ -42,16 +57,19 @@ function SortableRow({ id, disabled, className, children }) {
 export default function Library({ user }) {
   const [demos, setDemos] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState("");
+  const [uploading, setUploading] = useState(null); // { section, text }
   const [error, setError] = useState("");
-  const [current, setCurrent] = useState(null); // index into demos
+  const [currentId, setCurrentId] = useState(null);
   const [src, setSrc] = useState(null);
+  const [open, setOpen] = useState({ v1: false, v2: false }); // both closed when the app opens
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState("");
   const editingRef = useRef(null); // guards against blur firing after Enter/Esc
   const fileInput = useRef(null);
+  const uploadSection = useRef("v1");
   const justDragged = useRef(false); // stops the click at the end of a drag from playing the song
   const [canReorder, setCanReorder] = useState(true);
+  const [hasSections, setHasSections] = useState(true);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -59,18 +77,21 @@ export default function Library({ user }) {
   );
 
   const load = useCallback(async () => {
-    let { data, error } = await supabase
-      .from("demos")
-      .select("id, title, path, created_at, position")
-      .order("position", { ascending: true, nullsFirst: true })
-      .order("created_at", { ascending: false });
+    const query = (cols, ordered) => {
+      let q = supabase.from("demos").select(cols);
+      if (ordered) q = q.order("position", { ascending: true, nullsFirst: true });
+      return q.order("created_at", { ascending: false });
+    };
+    // Fall back gracefully if the newer columns have not been added in Supabase yet.
+    let { data, error } = await query("id, title, path, created_at, position, section", true);
+    if (error && /section/.test(error.message)) {
+      setHasSections(false);
+      ({ data, error } = await query("id, title, path, created_at, position", true));
+    }
     if (error && /position/.test(error.message)) {
-      // The order column has not been added in Supabase yet (supabase/add-order.sql).
+      setHasSections(false);
       setCanReorder(false);
-      ({ data, error } = await supabase
-        .from("demos")
-        .select("id, title, path, created_at")
-        .order("created_at", { ascending: false }));
+      ({ data, error } = await query("id, title, path, created_at", false));
     }
     setLoading(false);
     if (error) { setError(error.message); return []; }
@@ -80,34 +101,51 @@ export default function Library({ user }) {
 
   useEffect(() => { load(); }, [load]);
 
-  async function play(index) {
-    if (justDragged.current) return;
-    const demo = demos[index];
-    if (!demo) return;
+  const listFor = (section) => demos.filter((d) => sectionOf(d) === section);
+
+  async function play(demo) {
+    if (justDragged.current || !demo) return;
     const { data, error } = await supabase.storage
       .from(BUCKET)
       .createSignedUrl(demo.path, 60 * 60 * 6);
     if (error) { setError(error.message); return; }
-    setCurrent(index);
+    setCurrentId(demo.id);
     setSrc(data.signedUrl);
+  }
+
+  // Skip and previous stay inside the section of the song that is playing.
+  function step(delta) {
+    const playing = demos.find((d) => d.id === currentId);
+    if (!playing) return;
+    const list = listFor(sectionOf(playing));
+    const i = list.findIndex((d) => d.id === currentId);
+    play(list[(i + delta + list.length) % list.length]);
+  }
+
+  function startUpload(section) {
+    uploadSection.current = section;
+    setOpen((o) => ({ ...o, [section]: true }));
+    fileInput.current?.click();
   }
 
   async function onFiles(e) {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
     setError("");
-    // New uploads go to the top of the list.
-    let top = demos.reduce((m, d) => (d.position != null && d.position < m ? d.position : m), 1);
+    const section = uploadSection.current;
+    const show = (text) => setUploading({ section, text });
+    // New uploads go to the top of their section.
+    let top = topPosition(listFor(section));
     for (let file of files) {
       if (!/\.(mp3|wav)$/i.test(file.name)) {
         setError(`${file.name} is not an MP3 or WAV.`);
         continue;
       }
-      setUploading(file.name);
+      show(file.name);
       if (/\.wav$/i.test(file.name)) {
         const original = file.name;
         try {
-          file = await wavToMp3(file, (pct) => setUploading(`${original}: converting ${pct}%`));
+          file = await wavToMp3(file, (pct) => show(`${original}: converting ${pct}%`));
         } catch (err) {
           setError(`${original}: ${err.message || err}`);
           continue;
@@ -115,23 +153,22 @@ export default function Library({ user }) {
       }
       const path = `${user.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
       try {
-        await uploadResumable(file, path, (pct) => setUploading(`${file.name}: uploading ${pct}%`));
+        await uploadResumable(file, path, (pct) => show(`${file.name}: uploading ${pct}%`));
       } catch (err) {
         setError(`${file.name}: ${err.message || err}`);
         continue;
       }
       const row = { user_id: user.id, title: titleFromFile(file.name), path };
       if (canReorder) row.position = --top;
+      if (hasSections) row.section = section;
       const ins = await supabase.from("demos").insert(row);
       if (ins.error) {
         await supabase.storage.from(BUCKET).remove([path]);
         setError(`${file.name}: ${ins.error.message}`);
       }
     }
-    setUploading("");
-    const playingId = current !== null ? demos[current]?.id : null;
-    const fresh = await load();
-    if (playingId) setCurrent(fresh.findIndex((x) => x.id === playingId));
+    setUploading(null);
+    await load();
   }
 
   function startRename(demo) {
@@ -156,17 +193,27 @@ export default function Library({ user }) {
 
   async function remove(demo) {
     if (!window.confirm(`Delete "${demo.title}"?`)) return;
-    const playingId = current !== null ? demos[current]?.id : null;
     const { error } = await supabase.from("demos").delete().eq("id", demo.id);
     if (error) { setError(error.message); return; }
     await supabase.storage.from(BUCKET).remove([demo.path]);
-    const next = demos.filter((d) => d.id !== demo.id);
-    setDemos(next);
-    if (playingId === demo.id) { setCurrent(null); setSrc(null); }
-    else if (playingId) setCurrent(next.findIndex((d) => d.id === playingId));
+    setDemos((d) => d.filter((x) => x.id !== demo.id));
+    if (currentId === demo.id) { setCurrentId(null); setSrc(null); }
   }
 
-  async function onDragEnd({ active, over }) {
+  async function move(demo, to) {
+    if (!hasSections) {
+      setError("To use V1 and V2, run supabase/add-sections.sql in Supabase first (see README).");
+      return;
+    }
+    const before = demos;
+    const changes = { section: to };
+    if (canReorder) changes.position = topPosition(listFor(to)) - 1;
+    setDemos(byPosition(demos.map((d) => (d.id === demo.id ? { ...d, ...changes } : d))));
+    const { error } = await supabase.from("demos").update(changes).eq("id", demo.id);
+    if (error) { setError(`Could not move "${demo.title}": ${error.message}`); setDemos(before); }
+  }
+
+  async function onDragEnd(section, { active, over }) {
     justDragged.current = true;
     setTimeout(() => { justDragged.current = false; }, 0);
     if (!over || active.id === over.id) return;
@@ -175,28 +222,25 @@ export default function Library({ user }) {
       return;
     }
     const before = demos;
-    const from = demos.findIndex((d) => d.id === active.id);
-    const to = demos.findIndex((d) => d.id === over.id);
-    const next = arrayMove(demos, from, to);
+    const list = listFor(section);
+    const from = list.findIndex((d) => d.id === active.id);
+    const to = list.findIndex((d) => d.id === over.id);
+    const next = arrayMove(list, from, to);
     const prev = next[to - 1]?.position;
     const after = next[to + 1]?.position;
 
-    let updates;
     const pos = between(prev, after);
     const roomy = next.every((d, i) => i === to || d.position != null) &&
       (prev == null || pos !== prev) && (after == null || pos !== after);
+    let updates;
     if (roomy) {
-      next[to] = { ...next[to], position: pos };
-      updates = [next[to]];
+      updates = [{ ...next[to], position: pos }];
     } else {
-      // No room left between neighbours (or old rows without a position): renumber everything.
-      for (let i = 0; i < next.length; i++) next[i] = { ...next[i], position: i + 1 };
-      updates = next;
+      // No room left between neighbours (or old rows without a position): renumber this section.
+      updates = next.map((d, i) => ({ ...d, position: i + 1 }));
     }
-
-    const playingId = current !== null ? demos[current]?.id : null;
-    setDemos(next);
-    if (playingId) setCurrent(next.findIndex((d) => d.id === playingId));
+    const changed = new Map(updates.map((d) => [d.id, d.position]));
+    setDemos(byPosition(demos.map((d) => (changed.has(d.id) ? { ...d, position: changed.get(d.id) } : d))));
 
     const results = await Promise.all(updates.map((d) =>
       supabase.from("demos").update({ position: d.position }).eq("id", d.id)));
@@ -204,20 +248,16 @@ export default function Library({ user }) {
     if (failed) {
       setError(`Could not save the new order: ${failed.error.message}`);
       setDemos(before);
-      if (playingId) setCurrent(before.findIndex((d) => d.id === playingId));
     }
   }
 
-  const playing = current !== null ? demos[current] : null;
+  const playing = demos.find((d) => d.id === currentId) || null;
 
   return (
     <div className="app">
       <header>
         <h1>All My Wavs</h1>
         <div className="actions">
-          <button className="upload" onClick={() => fileInput.current?.click()} disabled={!!uploading}>
-            {uploading || "+ Upload"}
-          </button>
           <button className="link" onClick={() => supabase.auth.signOut()}>Log out</button>
           <input ref={fileInput} type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav"
             multiple hidden onChange={onFiles} />
@@ -225,55 +265,89 @@ export default function Library({ user }) {
       </header>
 
       {error && <p className="error banner" onClick={() => setError("")}>{error}</p>}
+      {loading && <p className="empty">Loading…</p>}
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis, restrictToParentElement]} onDragEnd={onDragEnd}
-        onDragCancel={() => { justDragged.current = false; }}>
-      <SortableContext items={demos.map((d) => d.id)} strategy={verticalListSortingStrategy}>
-      <ul className="list">
-        {loading && <li className="empty">Loading…</li>}
-        {!loading && demos.length === 0 && <li className="empty">No demos yet. Hit Upload.</li>}
-        {demos.map((demo, i) => (
-          <SortableRow key={demo.id} id={demo.id} disabled={editingId !== null}
-            className={playing?.id === demo.id ? "active" : ""}>
-            {editingId === demo.id ? (
-              <input
-                className="rename"
-                value={draft}
-                autoFocus
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") saveRename(demo);
-                  if (e.key === "Escape") { editingRef.current = null; setEditingId(null); }
-                }}
-                onBlur={() => saveRename(demo)}
-                aria-label="New title"
-              />
-            ) : (
-              <button className="title" onClick={() => play(i)}>{demo.title}</button>
+      {!loading && SECTIONS.map((s) => {
+        const list = listFor(s.id);
+        const other = SECTIONS.find((x) => x.id !== s.id);
+        const isOpen = open[s.id];
+        return (
+          <section key={s.id} className={`section${isOpen ? " open" : ""}`}>
+            <div className="section-head">
+              <button className="section-toggle" aria-expanded={isOpen}
+                onClick={() => setOpen((o) => ({ ...o, [s.id]: !o[s.id] }))}>
+                <svg className="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path fill="currentColor" d="M9 6l6 6-6 6z" />
+                </svg>
+                <span className="section-name">{s.name}</span>
+                <span className="count">{list.length}</span>
+              </button>
+              <button className="upload" onClick={() => startUpload(s.id)} disabled={!!uploading}
+                aria-label={`Upload to ${s.name}`}>
+                {uploading?.section === s.id ? uploading.text : "+ Upload"}
+              </button>
+            </div>
+
+            {isOpen && (
+              <DndContext sensors={sensors} collisionDetection={closestCenter}
+                modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+                onDragEnd={(e) => onDragEnd(s.id, e)}
+                onDragCancel={() => { justDragged.current = false; }}>
+                <SortableContext items={list.map((d) => d.id)} strategy={verticalListSortingStrategy}>
+                  <ul className="list">
+                    {list.length === 0 && <li className="empty">No demos in {s.name} yet. Hit Upload.</li>}
+                    {list.map((demo) => (
+                      <SortableRow key={demo.id} id={demo.id} disabled={editingId !== null}
+                        className={playing?.id === demo.id ? "active" : ""}>
+                        {editingId === demo.id ? (
+                          <input
+                            className="rename"
+                            value={draft}
+                            autoFocus
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => setDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") saveRename(demo);
+                              if (e.key === "Escape") { editingRef.current = null; setEditingId(null); }
+                            }}
+                            onBlur={() => saveRename(demo)}
+                            aria-label="New title"
+                          />
+                        ) : (
+                          <button className="title" onClick={() => play(demo)}>{demo.title}</button>
+                        )}
+                        <button className="icon move" title={`Move to ${other.name}`}
+                          aria-label={`Move ${demo.title} to ${other.name}`} onClick={() => move(demo, other.id)}>
+                          {other.name}
+                          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                            <path fill="currentColor" d={s.id === "v1" ? "M12 4l8 8-8 8-1.4-1.4 5.6-5.6H4v-2h12.2l-5.6-5.6z" : "M12 20l-8-8 8-8 1.4 1.4L7.8 11H20v2H7.8l5.6 5.6z"} />
+                          </svg>
+                        </button>
+                        <button className="icon" title="Rename" aria-label={`Rename ${demo.title}`} onClick={() => startRename(demo)}>
+                          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                            <path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+                          </svg>
+                        </button>
+                        <button className="icon trash" title="Delete" aria-label={`Delete ${demo.title}`} onClick={() => remove(demo)}>
+                          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                            <path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z" />
+                          </svg>
+                        </button>
+                      </SortableRow>
+                    ))}
+                  </ul>
+                </SortableContext>
+              </DndContext>
             )}
-            <button className="icon" title="Rename" aria-label={`Rename ${demo.title}`} onClick={() => startRename(demo)}>
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
-              </svg>
-            </button>
-            <button className="icon trash" title="Delete" aria-label={`Delete ${demo.title}`} onClick={() => remove(demo)}>
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z" />
-              </svg>
-            </button>
-          </SortableRow>
-        ))}
-      </ul>
-      </SortableContext>
-      </DndContext>
+          </section>
+        );
+      })}
 
       <Player
         title={playing?.title}
         src={src}
-        onNext={() => demos.length && play(((current ?? -1) + 1) % demos.length)}
-        onPrev={() => demos.length && play(((current ?? 0) - 1 + demos.length) % demos.length)}
+        onNext={() => step(1)}
+        onPrev={() => step(-1)}
       />
     </div>
   );

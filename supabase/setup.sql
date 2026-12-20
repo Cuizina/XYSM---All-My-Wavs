@@ -13,6 +13,11 @@ create table if not exists public.demos (
 -- Lets you drag songs into your own order (also in add-order.sql)
 alter table public.demos add column if not exists position double precision;
 
+-- V1 / V2 sections (also in add-sections.sql)
+alter table public.demos add column if not exists section text not null default 'v1';
+alter table public.demos drop constraint if exists demos_section_check;
+alter table public.demos add constraint demos_section_check check (section in ('v1', 'v2'));
+
 alter table public.demos enable row level security;
 
 drop policy if exists "own demos" on public.demos;

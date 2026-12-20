@@ -6,12 +6,12 @@ import { uploadResumable } from "@/lib/upload";
 import { wavToMp3 } from "@/lib/convert";
 import Player from "@/components/Player";
 import {
-  DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors,
+  DndContext, DragOverlay, closestCenter, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors,
 } from "@dnd-kit/core";
 import {
   SortableContext, arrayMove, useSortable, verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { restrictToVerticalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 
 const SECTIONS = [
@@ -54,6 +54,12 @@ function SortableRow({ id, disabled, className, children }) {
   );
 }
 
+// A section header is also a drop target: drop a song on it to put it at the top of that section.
+function SectionHead({ section, children }) {
+  const { setNodeRef } = useDroppable({ id: `section:${section}` });
+  return <div ref={setNodeRef} className="section-head">{children}</div>;
+}
+
 export default function Library({ user }) {
   const [demos, setDemos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,6 +76,8 @@ export default function Library({ user }) {
   const justDragged = useRef(false); // stops the click at the end of a drag from playing the song
   const [canReorder, setCanReorder] = useState(true);
   const [hasSections, setHasSections] = useState(true);
+  const [dropTarget, setDropTarget] = useState(null); // section highlighted while dragging into it
+  const [draggingId, setDraggingId] = useState(null);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -213,19 +221,54 @@ export default function Library({ user }) {
     if (error) { setError(`Could not move "${demo.title}": ${error.message}`); setDemos(before); }
   }
 
-  async function onDragEnd(section, { active, over }) {
+  // Which section, and which song in it, the pointer is over while dragging.
+  function dropSpot(over) {
+    if (!over) return null;
+    const id = String(over.id);
+    if (id.startsWith("section:")) return { section: id.slice(8), demo: null };
+    const demo = demos.find((d) => d.id === id);
+    return demo ? { section: sectionOf(demo), demo } : null;
+  }
+
+  function onDragOver({ active, over }) {
+    const spot = dropSpot(over);
+    const from = demos.find((d) => d.id === active.id);
+    setDropTarget(spot && from && spot.section !== sectionOf(from) ? spot.section : null);
+  }
+
+  async function onDragEnd({ active, over }) {
     justDragged.current = true;
     setTimeout(() => { justDragged.current = false; }, 0);
-    if (!over || active.id === over.id) return;
+    setDropTarget(null);
+    setDraggingId(null);
+    const spot = dropSpot(over);
+    const dragged = demos.find((d) => d.id === active.id);
+    if (!spot || !dragged || active.id === over.id) return;
     if (!canReorder) {
       setError("To save your own order, run supabase/add-order.sql in Supabase first (see README).");
       return;
     }
     const before = demos;
-    const list = listFor(section);
-    const from = list.findIndex((d) => d.id === active.id);
-    const to = list.findIndex((d) => d.id === over.id);
-    const next = arrayMove(list, from, to);
+    const section = spot.section;
+    const moving = section !== sectionOf(dragged);
+    if (moving && !hasSections) {
+      setError("To use V1 and V2, run supabase/add-sections.sql in Supabase first (see README).");
+      return;
+    }
+
+    // The target section's songs in their new order, with the dragged song placed.
+    const others = listFor(section).filter((d) => d.id !== dragged.id);
+    let next;
+    if (!spot.demo) {
+      next = [dragged, ...others]; // dropped on the header: top of the section
+    } else if (!moving) {
+      const list = listFor(section);
+      next = arrayMove(list, list.findIndex((d) => d.id === dragged.id), list.findIndex((d) => d.id === spot.demo.id));
+    } else {
+      const at = others.findIndex((d) => d.id === spot.demo.id);
+      next = [...others.slice(0, at), dragged, ...others.slice(at)]; // just above the song it was dropped on
+    }
+    const to = next.findIndex((d) => d.id === dragged.id);
     const prev = next[to - 1]?.position;
     const after = next[to + 1]?.position;
 
@@ -234,19 +277,26 @@ export default function Library({ user }) {
       (prev == null || pos !== prev) && (after == null || pos !== after);
     let updates;
     if (roomy) {
-      updates = [{ ...next[to], position: pos }];
+      updates = [{ ...dragged, position: pos }];
     } else {
       // No room left between neighbours (or old rows without a position): renumber this section.
       updates = next.map((d, i) => ({ ...d, position: i + 1 }));
     }
     const changed = new Map(updates.map((d) => [d.id, d.position]));
-    setDemos(byPosition(demos.map((d) => (changed.has(d.id) ? { ...d, position: changed.get(d.id) } : d))));
+    setDemos(byPosition(demos.map((d) => {
+      const c = changed.has(d.id) ? { ...d, position: changed.get(d.id) } : d;
+      return moving && d.id === dragged.id ? { ...c, section } : c;
+    })));
+    if (moving) setOpen((o) => ({ ...o, [section]: true }));
 
-    const results = await Promise.all(updates.map((d) =>
-      supabase.from("demos").update({ position: d.position }).eq("id", d.id)));
+    const results = await Promise.all(updates.map((d) => {
+      const fields = { position: d.position };
+      if (moving && d.id === dragged.id) fields.section = section;
+      return supabase.from("demos").update(fields).eq("id", d.id);
+    }));
     const failed = results.find((r) => r.error);
     if (failed) {
-      setError(`Could not save the new order: ${failed.error.message}`);
+      setError(`Could not save: ${failed.error.message}`);
       setDemos(before);
     }
   }
@@ -267,32 +317,34 @@ export default function Library({ user }) {
       {error && <p className="error banner" onClick={() => setError("")}>{error}</p>}
       {loading && <p className="empty">Loading…</p>}
 
-      {!loading && SECTIONS.map((s) => {
+      {!loading && (
+      <DndContext sensors={sensors} collisionDetection={closestCenter}
+        modifiers={[restrictToVerticalAxis]}
+        onDragStart={({ active }) => setDraggingId(active.id)}
+        onDragOver={onDragOver} onDragEnd={onDragEnd}
+        onDragCancel={() => { justDragged.current = false; setDropTarget(null); setDraggingId(null); }}>
+      {SECTIONS.map((s) => {
         const list = listFor(s.id);
         const other = SECTIONS.find((x) => x.id !== s.id);
         const isOpen = open[s.id];
         return (
-          <section key={s.id} className={`section${isOpen ? " open" : ""}`}>
-            <div className="section-head">
+          <section key={s.id}
+            className={`section${isOpen ? " open" : ""}${dropTarget === s.id ? " drop-target" : ""}`}>
+            <SectionHead section={s.id}>
               <button className="section-toggle" aria-expanded={isOpen}
                 onClick={() => setOpen((o) => ({ ...o, [s.id]: !o[s.id] }))}>
                 <svg className="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                   <path fill="currentColor" d="M9 6l6 6-6 6z" />
                 </svg>
                 <span className="section-name">{s.name}</span>
-                <span className="count">{list.length}</span>
               </button>
               <button className="upload" onClick={() => startUpload(s.id)} disabled={!!uploading}
                 aria-label={`Upload to ${s.name}`}>
                 {uploading?.section === s.id ? uploading.text : "+ Upload"}
               </button>
-            </div>
+            </SectionHead>
 
             {isOpen && (
-              <DndContext sensors={sensors} collisionDetection={closestCenter}
-                modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-                onDragEnd={(e) => onDragEnd(s.id, e)}
-                onDragCancel={() => { justDragged.current = false; }}>
                 <SortableContext items={list.map((d) => d.id)} strategy={verticalListSortingStrategy}>
                   <ul className="list">
                     {list.length === 0 && <li className="empty">No demos in {s.name} yet. Hit Upload.</li>}
@@ -337,11 +389,17 @@ export default function Library({ user }) {
                     ))}
                   </ul>
                 </SortableContext>
-              </DndContext>
             )}
           </section>
         );
       })}
+      <DragOverlay>
+        {draggingId && (
+          <div className="drag-ghost">{demos.find((d) => d.id === draggingId)?.title}</div>
+        )}
+      </DragOverlay>
+      </DndContext>
+      )}
 
       <Player
         title={playing?.title}

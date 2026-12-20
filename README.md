@@ -1,6 +1,6 @@
 # All My Wavs
 
-A private place to stream and upload my music demos. Log in and you see two sections, **V1** (rough demos) and **V2** (further along), both closed. Click a section to open it, then click a title to play it in the player at the bottom. Each section has its own **+ Upload** button for MP3 or WAV files, and the **V2 →** / **← V1** button on a row moves a song to the other section. Skip and previous stay inside the section that's playing. The trash icon on a row deletes it after one confirm. Click and drag a song up or down to change the order (on a phone, press and hold a song for a moment, then drag); the order is saved.
+A private place to stream and upload my music demos. Log in and you see two sections, **V1** (rough demos) and **V2** (further along), both closed. Click a section to open it, then click a title to play it in the player at the bottom. Each section has its own **+ Upload** button for MP3 or WAV files, and you can drag a song into the other section (drop it on a song to place it there, or on the section name to put it at the top). The **V2 →** / **← V1** button on a row also moves a song across. Skip and previous stay inside the section that's playing. The trash icon on a row deletes it after one confirm. Click and drag a song up or down to change the order (on a phone, press and hold a song for a moment, then drag); the order is saved.
 
 Built with Next.js, Supabase (login, database, file storage) and Vercel (hosting).
 

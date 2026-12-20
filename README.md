@@ -1,6 +1,6 @@
 # All My Wavs
 
-A private place to stream and upload my music demos. Log in, see the list, click a title to play it in the player at the bottom. **+ Upload** (top right) adds MP3 or WAV files. The trash icon on a row deletes it after one confirm.
+A private place to stream and upload my music demos. Log in, see the list, click a title to play it in the player at the bottom. **+ Upload** (top right) adds MP3 or WAV files. The trash icon on a row deletes it after one confirm. Click and drag a song up or down to change the order (on a phone, press and hold a song for a moment, then drag); the order is saved.
 
 Built with Next.js, Supabase (login, database, file storage) and Vercel (hosting).
 
@@ -19,6 +19,9 @@ Built with Next.js, Supabase (login, database, file storage) and Vercel (hosting
    - `NEXT_PUBLIC_SUPABASE_URL` = the Project URL
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the anon public key
 3. Click **Deploy**. Open the link Vercel gives you and log in.
+
+### Turning on drag to reorder (one time, for an existing setup)
+Open **SQL Editor** in Supabase, paste everything in [`supabase/add-order.sql`](supabase/add-order.sql), and click **Run**. Until then the list keeps showing newest first and dragging won't save.
 
 ## File size and space
 WAV files are converted to 320 kbps MP3 in your browser before they upload, so a 70 MB WAV becomes about 10 MB. MP3s upload as they are. Uploads go up in 6 MB pieces (Supabase resumable uploads), with a progress percentage on the Upload button.

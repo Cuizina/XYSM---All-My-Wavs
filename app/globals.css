@@ -21,6 +21,10 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.list li:not(.empty) { cursor: grab; touch-action: manipulation; -webkit-user-select: none; user-select: none; background: var(--bg); }
+.list li.dragging { cursor: grabbing; position: relative; z-index: 2; background: #1d1d1d;
+  box-shadow: 0 6px 20px rgba(0,0,0,.6); border-radius: 6px; }
+.list li.dragging .title { color: #fff; }
 .list li.empty { color: var(--muted); padding: 1rem 0; }
 .list .title { flex: 1; text-align: left; padding: .9rem .25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list li:hover .title { color: #fff; }
@@ -29,7 +33,7 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 .icon:hover { color: #fff; background: #1d1d1d; }
 .trash:hover { color: #ff6b6b; }
 .list .rename { flex: 1; margin: .4rem 0; padding: .4rem .5rem; font: inherit; color: var(--fg);
-  background: #1a1a1a; border: 1px solid var(--muted); border-radius: 6px; outline: none; }
+  background: #1a1a1a; border: 1px solid var(--muted); border-radius: 6px; outline: none; user-select: text; }
 
 .player { position: fixed; left: 0; right: 0; bottom: 0; background: #181818; border-top: 1px solid var(--line);
   padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom)); display: grid; gap: .4rem; justify-items: center; }

@@ -6,8 +6,12 @@ create table if not exists public.demos (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   title text not null,
   path text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  position double precision
 );
+
+-- Lets you drag songs into your own order (also in add-order.sql)
+alter table public.demos add column if not exists position double precision;
 
 alter table public.demos enable row level security;
 

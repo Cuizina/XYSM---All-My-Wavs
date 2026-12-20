@@ -15,7 +15,7 @@ h1 { font-size: 1.25rem; margin: 0; letter-spacing: .02em; }
 .app { max-width: 720px; margin: 0 auto; padding: 1rem 1rem 10rem; }
 header { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0 1rem; border-bottom: 1px solid var(--line); }
 .actions { display: flex; align-items: center; gap: .75rem; }
-.upload { background: var(--blue); color: #111; font-weight: 600; padding: .5rem .9rem; border-radius: 8px; }
+.upload { background: var(--blue); color: #111; font-weight: 600; padding: .5rem .9rem; border-radius: 8px; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link { color: var(--muted); font-size: .9rem; }
 .banner { cursor: pointer; }
 

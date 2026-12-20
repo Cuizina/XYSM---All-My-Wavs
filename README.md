@@ -21,9 +21,9 @@ Built with Next.js, Supabase (login, database, file storage) and Vercel (hosting
 3. Click **Deploy**. Open the link Vercel gives you and log in.
 
 ## File size and space
-Uploads go up in 6 MB pieces (Supabase resumable uploads), with a progress percentage on the Upload button.
+WAV files are converted to 320 kbps MP3 in your browser before they upload, so a 70 MB WAV becomes about 10 MB. MP3s upload as they are. Uploads go up in 6 MB pieces (Supabase resumable uploads), with a progress percentage on the Upload button.
 
-- **Free plan:** 1 GB of total storage and 50 MB per file.
+- **Free plan:** 1 GB of total storage and 50 MB per file. With WAVs converted to MP3, that is roughly 100 four-minute songs.
 - **Pro plan ($25/month):** 100 GB of storage included. Set the per-file limit under **Storage → Settings → Upload file size limit** (100 MB covers 70 MB WAVs).
 
 ## Running locally

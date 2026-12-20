@@ -17,6 +17,9 @@ export default function Library({ user }) {
   const [error, setError] = useState("");
   const [current, setCurrent] = useState(null); // index into demos
   const [src, setSrc] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [draft, setDraft] = useState("");
+  const editingRef = useRef(null); // guards against blur firing after Enter/Esc
   const fileInput = useRef(null);
 
   const load = useCallback(async () => {
@@ -83,6 +86,26 @@ export default function Library({ user }) {
     if (playingId) setCurrent(fresh.findIndex((x) => x.id === playingId));
   }
 
+  function startRename(demo) {
+    editingRef.current = demo.id;
+    setEditingId(demo.id);
+    setDraft(demo.title);
+  }
+
+  async function saveRename(demo) {
+    if (editingRef.current !== demo.id) return;
+    editingRef.current = null;
+    setEditingId(null);
+    const title = draft.trim();
+    if (!title || title === demo.title) return;
+    setDemos((d) => d.map((x) => (x.id === demo.id ? { ...x, title } : x)));
+    const { error } = await supabase.from("demos").update({ title }).eq("id", demo.id);
+    if (error) {
+      setError(error.message);
+      setDemos((d) => d.map((x) => (x.id === demo.id ? { ...x, title: demo.title } : x)));
+    }
+  }
+
   async function remove(demo) {
     if (!window.confirm(`Delete "${demo.title}"?`)) return;
     const playingId = current !== null ? demos[current]?.id : null;
@@ -118,8 +141,29 @@ export default function Library({ user }) {
         {!loading && demos.length === 0 && <li className="empty">No demos yet. Hit Upload.</li>}
         {demos.map((demo, i) => (
           <li key={demo.id} className={playing?.id === demo.id ? "active" : ""}>
-            <button className="title" onClick={() => play(i)}>{demo.title}</button>
-            <button className="trash" title="Delete" aria-label={`Delete ${demo.title}`} onClick={() => remove(demo)}>
+            {editingId === demo.id ? (
+              <input
+                className="rename"
+                value={draft}
+                autoFocus
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveRename(demo);
+                  if (e.key === "Escape") { editingRef.current = null; setEditingId(null); }
+                }}
+                onBlur={() => saveRename(demo)}
+                aria-label="New title"
+              />
+            ) : (
+              <button className="title" onClick={() => play(i)}>{demo.title}</button>
+            )}
+            <button className="icon" title="Rename" aria-label={`Rename ${demo.title}`} onClick={() => startRename(demo)}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+              </svg>
+            </button>
+            <button className="icon trash" title="Delete" aria-label={`Delete ${demo.title}`} onClick={() => remove(demo)}>
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                 <path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z" />
               </svg>

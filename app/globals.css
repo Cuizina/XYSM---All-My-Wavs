@@ -57,12 +57,20 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 .progress { display: flex; align-items: center; gap: .6rem; width: min(560px, 92vw); font-size: .8rem; color: var(--muted); }
 .progress input { flex: 1; accent-color: var(--accent); }
 
-/* Demos / Lyrics tabs */
-header { flex-wrap: wrap; gap: .5rem 1rem; }
-.tabs { display: flex; gap: .25rem; background: #1a1a1a; border: 1px solid var(--line); border-radius: 10px; padding: .2rem; order: 3; width: 100%; }
-.tab { flex: 1; padding: .5rem 1rem; border-radius: 8px; color: var(--muted); font-weight: 600; }
+/* Demos / Lyrics tabs: hang down from the line under the title, slanted sides, overlapping */
+header { flex-wrap: wrap; gap: 0 1rem; border-bottom: 0; padding-bottom: 0; }
+.tabs { order: 3; width: calc(100% + 2rem); margin: .5rem -1rem 0; padding: 0 1.25rem; display: flex;
+  border-top: 1px solid #444; }
+.tab { position: relative; flex: 1; max-width: 13rem; margin-top: -1px; padding: .55rem 1.5rem .7rem;
+  color: var(--muted); font-weight: 600; z-index: 1; }
+.tab + .tab { margin-left: -1rem; }
+.tab::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #161616;
+  border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px;
+  transform: perspective(14px) rotateX(-2.5deg); transform-origin: top; }
 .tab:hover { color: #fff; }
-.tab.on { background: var(--btn); color: #fff; }
+.tab.on { color: #fff; z-index: 2; }
+.tab.on::before { background: #262626; border-color: #444; }
+.app > .lyrics, .app > .lyrics-editor, .app > .section:first-of-type { margin-top: .5rem; }
 
 /* Lyrics list */
 .lyrics-head { display: flex; justify-content: space-between; align-items: center; padding: 1.1rem 0 .8rem .25rem; font-size: 1.1rem; font-weight: 600; }

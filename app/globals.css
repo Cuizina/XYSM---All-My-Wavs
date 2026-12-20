@@ -80,7 +80,7 @@ header { flex-wrap: wrap; gap: .5rem 1rem; }
 .back { color: var(--muted); padding: .4rem .5rem .4rem 0; font-weight: 600; }
 .back:hover { color: #fff; }
 .status { color: var(--muted); font-size: .8rem; }
-.lyrics-title { width: 100%; background: none; border: 0; outline: none; color: var(--fg); font: inherit;
+.lyrics-title { width: 100%; background: none; border: 0; outline: none; color: #c8c8c8; font: inherit;
   font-size: 1.4rem; font-weight: 600; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .lyrics-body { display: block; width: 100%; min-height: 60vh; resize: none; overflow: hidden; background: none; border: 0; outline: none;
   color: #c8c8c8; font: inherit; font-size: 1.05rem; line-height: 1.7; padding: 1rem 0; }

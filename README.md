@@ -2,6 +2,8 @@
 
 A private place to stream and upload my music demos. Log in and you see two sections, **V1** (rough demos) and **V2** (further along), both closed. Click a section to open it, then click a title to play it in the player at the bottom. Each section has its own **+ Upload** button for MP3 or WAV files, and you can drag a song into the other section (drop it on a song to place it there, or on the section name to put it at the top). The **V2 →** / **← V1** button on a row also moves a song across. Skip and previous stay inside the section that's playing. The trash icon on a row deletes it after one confirm. Click and drag a song up or down to change the order (on a phone, press and hold a song for a moment, then drag); the order is saved.
 
+The **Demos** / **Lyrics** tabs at the top switch between the music and your lyrics. In Lyrics, **+ New** makes a lyrics folder and opens it. Each folder is one long page of plain text that saves by itself as you type; **← All lyrics** takes you back to the list. The pencil renames a folder and the trash icon deletes it. The player keeps going while you write.
+
 Built with Next.js, Supabase (login, database, file storage) and Vercel (hosting).
 
 ## One-time setup
@@ -25,6 +27,9 @@ Open **SQL Editor** in Supabase, paste everything in [`supabase/add-order.sql`](
 
 ### Turning on V1 and V2 (one time, for an existing setup)
 Open **SQL Editor** in Supabase, paste everything in [`supabase/add-sections.sql`](supabase/add-sections.sql), and click **Run**. All your existing songs start in V1.
+
+### Turning on Lyrics (one time, for an existing setup)
+Open **SQL Editor** in Supabase, paste everything in [`supabase/add-lyrics.sql`](supabase/add-lyrics.sql), and click **Run**.
 
 ## File size and space
 WAV files are converted to 320 kbps MP3 in your browser before they upload, so a 70 MB WAV becomes about 10 MB. MP3s upload as they are. Uploads go up in 6 MB pieces (Supabase resumable uploads), with a progress percentage on the Upload button.

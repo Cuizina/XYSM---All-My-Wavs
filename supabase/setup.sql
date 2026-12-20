@@ -26,6 +26,22 @@ create policy "own demos" on public.demos
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- Lyrics tab (also in add-lyrics.sql)
+create table if not exists public.lyrics (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  title text not null default 'Untitled',
+  body text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.lyrics enable row level security;
+drop policy if exists "own lyrics" on public.lyrics;
+create policy "own lyrics" on public.lyrics
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- 2. A private storage bucket for the audio files
 insert into storage.buckets (id, name, public)
 values ('demos', 'demos', false)

@@ -5,6 +5,7 @@ import { supabase, BUCKET } from "@/lib/supabase";
 import { uploadResumable } from "@/lib/upload";
 import { wavToMp3 } from "@/lib/convert";
 import Player from "@/components/Player";
+import Lyrics from "@/components/Lyrics";
 import {
   DndContext, DragOverlay, closestCenter, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors,
 } from "@dnd-kit/core";
@@ -24,6 +25,26 @@ function titleFromFile(name) {
 }
 
 const sectionOf = (d) => d.section || "v1";
+
+// Where you are lives in the address (#demos, #lyrics, #lyrics/<id>), so the
+// phone's back gesture and a refresh keep you in the same place.
+function readHash() {
+  const [tab, id] = window.location.hash.replace(/^#\/?/, "").split("/");
+  return tab === "lyrics" ? { tab: "lyrics", lyricId: id || null } : { tab: "demos", lyricId: null };
+}
+
+function useRoute() {
+  const [route, setRoute] = useState({ tab: "demos", lyricId: null });
+  useEffect(() => {
+    const sync = () => setRoute(readHash());
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  return route;
+}
+
+const go = (hash) => { if (window.location.hash !== hash) window.location.hash = hash; };
 
 // Position for a song dropped between two neighbours (either may be missing).
 function between(prev, next) {
@@ -61,6 +82,8 @@ function SectionHead({ section, children }) {
 }
 
 export default function Library({ user }) {
+  const { tab, lyricId } = useRoute();
+  const openedFromList = useRef(false);
   const [demos, setDemos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(null); // { section, text }
@@ -307,6 +330,10 @@ export default function Library({ user }) {
     <div className="app">
       <header>
         <h1>All My Wavs</h1>
+        <nav className="tabs">
+          <button className={`tab${tab === "demos" ? " on" : ""}`} onClick={() => go("#demos")}>Demos</button>
+          <button className={`tab${tab === "lyrics" ? " on" : ""}`} onClick={() => go("#lyrics")}>Lyrics</button>
+        </nav>
         <div className="actions">
           <button className="link" onClick={() => supabase.auth.signOut()}>Log out</button>
           <input ref={fileInput} type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav"
@@ -314,10 +341,20 @@ export default function Library({ user }) {
         </div>
       </header>
 
-      {error && <p className="error banner" onClick={() => setError("")}>{error}</p>}
-      {loading && <p className="empty">Loading…</p>}
+      {tab === "lyrics" && (
+        <Lyrics openId={lyricId}
+          onOpen={(id) => { openedFromList.current = true; go(`#lyrics/${id}`); }}
+          onBack={() => {
+            // Step back in history when we came from the list, so the phone's back gesture doesn't reopen the song.
+            if (openedFromList.current) { openedFromList.current = false; window.history.back(); }
+            else go("#lyrics");
+          }} />
+      )}
 
-      {!loading && (
+      {tab === "demos" && error && <p className="error banner" onClick={() => setError("")}>{error}</p>}
+      {tab === "demos" && loading && <p className="empty">Loading…</p>}
+
+      {tab === "demos" && !loading && (
       <DndContext sensors={sensors} collisionDetection={closestCenter}
         modifiers={[restrictToVerticalAxis]}
         onDragStart={({ active }) => setDraggingId(active.id)}

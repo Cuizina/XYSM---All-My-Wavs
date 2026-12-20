@@ -25,8 +25,11 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 .list .title { flex: 1; text-align: left; padding: .9rem .25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list li:hover .title { color: #fff; }
 .list li.active .title { color: var(--accent); }
-.trash { color: var(--muted); padding: .6rem; border-radius: 6px; }
-.trash:hover { color: #ff6b6b; background: #1d1d1d; }
+.icon { color: var(--muted); padding: .6rem; border-radius: 6px; }
+.icon:hover { color: #fff; background: #1d1d1d; }
+.trash:hover { color: #ff6b6b; }
+.list .rename { flex: 1; margin: .4rem 0; padding: .4rem .5rem; font: inherit; color: var(--fg);
+  background: #1a1a1a; border: 1px solid var(--muted); border-radius: 6px; outline: none; }
 
 .player { position: fixed; left: 0; right: 0; bottom: 0; background: #181818; border-top: 1px solid var(--line);
   padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom)); display: grid; gap: .4rem; justify-items: center; }

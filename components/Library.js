@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, BUCKET } from "@/lib/supabase";
+import { uploadResumable } from "@/lib/upload";
 import Player from "@/components/Player";
 
 function titleFromFile(name) {
@@ -52,10 +53,12 @@ export default function Library({ user }) {
       }
       setUploading(file.name);
       const path = `${user.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
-      const up = await supabase.storage.from(BUCKET).upload(path, file, {
-        contentType: file.type || (file.name.toLowerCase().endsWith(".wav") ? "audio/wav" : "audio/mpeg"),
-      });
-      if (up.error) { setError(`${file.name}: ${up.error.message}`); continue; }
+      try {
+        await uploadResumable(file, path, (pct) => setUploading(`${file.name} ${pct}%`));
+      } catch (err) {
+        setError(`${file.name}: ${err.message || err}`);
+        continue;
+      }
       const ins = await supabase.from("demos").insert({
         user_id: user.id, title: titleFromFile(file.name), path,
       });
@@ -90,7 +93,7 @@ export default function Library({ user }) {
         <h1>All My Wavs</h1>
         <div className="actions">
           <button className="upload" onClick={() => fileInput.current?.click()} disabled={!!uploading}>
-            {uploading ? `Uploading ${uploading}…` : "+ Upload"}
+            {uploading ? `Uploading ${uploading}` : "+ Upload"}
           </button>
           <button className="link" onClick={() => supabase.auth.signOut()}>Log out</button>
           <input ref={fileInput} type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav"

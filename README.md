@@ -20,8 +20,11 @@ Built with Next.js, Supabase (login, database, file storage) and Vercel (hosting
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the anon public key
 3. Click **Deploy**. Open the link Vercel gives you and log in.
 
-## File size
-Supabase's free plan accepts files up to 50 MB each. That fits any MP3 and a WAV up to about 4–5 minutes (16-bit stereo). For longer WAVs, raise the limit under **Storage → Settings** on a paid plan.
+## File size and space
+Uploads go up in 6 MB pieces (Supabase resumable uploads), with a progress percentage on the Upload button.
+
+- **Free plan:** 1 GB of total storage and 50 MB per file.
+- **Pro plan ($25/month):** 100 GB of storage included. Set the per-file limit under **Storage → Settings → Upload file size limit** (100 MB covers 70 MB WAVs).
 
 ## Running locally
 ```

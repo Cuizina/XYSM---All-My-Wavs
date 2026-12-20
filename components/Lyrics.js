@@ -21,7 +21,6 @@ export default function Lyrics({ openId, onOpen, onBack }) {
   const [draft, setDraft] = useState("");
   const editingRef = useRef(null);
   const [creating, setCreating] = useState(false);
-  const [freshId, setFreshId] = useState(null); // just created: focus its name in the editor
 
   const load = useCallback(async () => {
     const { data, error } = await supabase
@@ -42,7 +41,6 @@ export default function Lyrics({ openId, onOpen, onBack }) {
     setCreating(false);
     if (error) { setError(friendly(error)); return; }
     setItems((l) => [data, ...l]);
-    setFreshId(data.id);
     onOpen(data.id);
   }
 
@@ -91,7 +89,7 @@ export default function Lyrics({ openId, onOpen, onBack }) {
       );
     }
     return (
-      <Editor key={current.id} item={current} focusTitle={freshId === current.id}
+      <Editor key={current.id} item={current}
         onSaved={onSaved} onBack={onBack} />
     );
   }
@@ -145,7 +143,7 @@ export default function Lyrics({ openId, onOpen, onBack }) {
 }
 
 // Plain text only. Saves by itself a moment after you stop typing, and again when you leave.
-function Editor({ item, focusTitle, onSaved, onBack }) {
+function Editor({ item, onSaved, onBack }) {
   const [title, setTitle] = useState(item.title);
   const [body, setBody] = useState(item.body || "");
   const [status, setStatus] = useState("Saved");
@@ -211,8 +209,7 @@ function Editor({ item, focusTitle, onSaved, onBack }) {
       <input
         className="lyrics-title"
         value={title}
-        autoFocus={focusTitle}
-        onFocus={(e) => focusTitle && e.target.select()}
+        onFocus={(e) => { if (e.target.value === "Untitled") e.target.select(); }}
         onChange={(e) => { setTitle(e.target.value); if (e.target.value.trim()) change({ title: e.target.value.trim() }); }}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); area.current?.focus(); } }}
         placeholder="Name"

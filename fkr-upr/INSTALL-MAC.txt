@@ -1,31 +1,30 @@
 FKR UPR - INSTALL ON A MAC
 
-1. Put the plug-in files in place
-   a. In Finder, open this "Fkr Upr Mac" folder (it's in Downloads).
-   b. In the menu bar at the top of the screen click Go > Go to Folder...
-   c. Type  ~/Library/Audio/Plug-Ins/Components  and press Return.
-   d. Drag "Fkr Upr.component" from the Fkr Upr Mac folder into that window.
-   e. Click Go > Go to Folder... again, type  ~/Library/Audio/Plug-Ins/VST3
-      and press Return. (If it says the folder can't be found, go to
-      ~/Library/Audio/Plug-Ins, then click File > New Folder and name it VST3.)
-   f. Drag "Fkr Upr.vst3" into that window.
+1. Open the installer
+   a. Double-click "Fkr Upr Installer.pkg".
+   b. A box says it can't be opened because Apple can't check it.
+      Click Done (or OK). This only happens until the plug-in is registered
+      with Apple.
 
-2. Tell your Mac it's OK to open it (needed once, because it's your own
-   plug-in and isn't registered with Apple)
-   a. Press Command + Space, type  Terminal  and press Return.
-   b. Copy this whole line, paste it into Terminal, and press Return:
+2. Allow it (once)
+   a. Click the Apple menu (top-left corner) > System Settings...
+   b. Click Privacy & Security in the list on the left.
+   c. Scroll down to the Security section. You'll see
+      "Fkr Upr Installer.pkg was blocked to protect your Mac."
+   d. Click Open Anyway, type your Mac password (or use Touch ID), then
+      click Open Anyway again if it asks.
 
-      xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Fkr Upr.component" ~/Library/Audio/Plug-Ins/VST3/"Fkr Upr.vst3"
+3. Install
+   a. The installer opens. Click Continue.
+   b. Click Install, then type your Mac password and click Install Software.
+   c. Click Close when it says the installation was successful.
 
-   c. Nothing prints when it works. Close Terminal.
-
-3. Logic Pro
+4. Logic Pro
    a. Quit Logic if it's open (Command + Q), then open it again.
-      Logic checks the new plug-in while it starts.
    b. On an audio track, click an empty Audio FX slot in the channel strip.
    c. Click Audio Units > All My Wavs > Fkr Upr.
 
-4. Ableton Live
+5. Ableton Live
    a. Click Live > Settings... (Command + comma) and open the Plug-Ins tab.
    b. Turn on "Use Audio Units v2" and "Use VST3 Plug-in System Folders".
    c. Click Rescan.

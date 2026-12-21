@@ -60,10 +60,14 @@ jobs:
           cp -R "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component" "dist/Fkr Upr Mac/"
           cp -R "build/FkrUpr_artefacts/Release/VST3/Fkr Upr.vst3" "dist/Fkr Upr Mac/"
           cp fkr-upr/INSTALL-MAC.txt "dist/Fkr Upr Mac/"
+          # Zip with ditto so the plug-ins keep their Mac permissions and signature
+          # (GitHub's own artifact zip would strip them).
+          mkdir upload
+          ditto -c -k --keepParent "dist/Fkr Upr Mac" "upload/Fkr Upr Mac.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Fkr-Upr-Mac
-          path: dist
+          path: upload
 
   windows:
     name: Windows (VST3)

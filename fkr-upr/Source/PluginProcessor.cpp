@@ -115,9 +115,43 @@ void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         buffer.clear (ch, 0, numSamples);
 }
 
+void FkrUprProcessor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, numFactoryPresets))
+        return;
+
+    currentPreset = index;
+    const auto& p = factoryPresets[index];
+    const std::pair<const char*, float> values[] = { { ParamIDs::layers, p.layers },
+                                                     { ParamIDs::drive,  p.drive },
+                                                     { ParamIDs::width,  p.width } };
+    for (const auto& [id, value] : values)
+        if (auto* param = apvts.getParameter (id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+            param->endChangeGesture();
+        }
+}
+
+const juce::String FkrUprProcessor::getProgramName (int index)
+{
+    return juce::isPositiveAndBelow (index, numFactoryPresets) ? juce::String (factoryPresets[index].name) : juce::String();
+}
+
+bool FkrUprProcessor::presetIsModified() const
+{
+    const auto& p = factoryPresets[juce::jlimit (0, numFactoryPresets - 1, currentPreset.load())];
+    return std::abs (layersParam->load() - p.layers) > 0.005f
+        || std::abs (driveParam->load()  - p.drive)  > 0.005f
+        || std::abs (widthParam->load()  - p.width)  > 0.005f;
+}
+
 void FkrUprProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    state.setProperty ("preset", currentPreset.load(), nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
@@ -125,7 +159,10 @@ void FkrUprProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
+        {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            currentPreset = juce::jlimit (0, numFactoryPresets - 1, (int) apvts.state.getProperty ("preset", 0));
+        }
 }
 
 juce::AudioProcessorEditor* FkrUprProcessor::createEditor()

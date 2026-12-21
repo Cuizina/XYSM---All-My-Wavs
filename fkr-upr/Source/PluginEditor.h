@@ -35,6 +35,24 @@ private:
         }
     };
 
+    // Slim preset bar across the top: < name >. Click the name for the list.
+    class PresetBar : public juce::Component
+    {
+    public:
+        explicit PresetBar (FkrUprProcessor& p) : proc (p) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void refresh();
+
+    private:
+        void step (int delta);
+        void showMenu();
+        juce::String currentText() const;
+
+        FkrUprProcessor& proc;
+        juce::String shownText;
+    };
+
     void timerCallback() override;
     void buildCaps();
     juce::Colour tintAt (int x, const float values[3]) const;
@@ -46,6 +64,7 @@ private:
     juce::Image caps[3];   // knob caps cut out, so they can be turned
 
     HiddenKnob knobs[3];
+    PresetBar presetBar { processor };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachments[3];
 
     float shownValues[3] = { -1.0f, -1.0f, -1.0f };

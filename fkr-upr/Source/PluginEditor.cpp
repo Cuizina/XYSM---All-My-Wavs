@@ -14,6 +14,9 @@ namespace
     constexpr float ringOuter    = 128.0f;
     constexpr float hitRadius    = 128.0f;
 
+    // Preset bar, centred at the top of the panel above the logo.
+    constexpr float barX = 531.0f, barY = 42.0f, barW = 340.0f, barH = 48.0f;
+
     // Area that holds the spray-paint logo (labels inside it are protected by colour).
     constexpr int logoX0 = 110, logoX1 = 1290, logoY0 = 45, logoY1 = 709;
 
@@ -64,6 +67,9 @@ FkrUprEditor::FkrUprEditor (FkrUprProcessor& p)
         attachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, ids[i], k);
         k.setDoubleClickReturnValue (true, 0.0);
     }
+
+    addAndMakeVisible (presetBar);
+    presetBar.refresh();
 
     setResizable (true, true);
     if (auto* c = getConstrainer())
@@ -238,6 +244,8 @@ void FkrUprEditor::timerCallback()
     for (int i = 0; i < 3; ++i)
         changed = changed || std::abs (v[i] - shownValues[i]) > 0.001f;
 
+    presetBar.refresh();
+
     if (changed)
     {
         renderArtwork (v);
@@ -284,6 +292,7 @@ void FkrUprEditor::paint (juce::Graphics& g)
 void FkrUprEditor::resized()
 {
     const float scale = (float) getWidth() / artW;
+    presetBar.setBounds (juce::Rectangle<float> (barX, barY, barW, barH).transformedBy (juce::AffineTransform::scale (scale)).toNearestInt());
     for (int i = 0; i < 3; ++i)
     {
         const float d = hitRadius * 2.0f * scale;
@@ -291,4 +300,92 @@ void FkrUprEditor::resized()
                                 .withCentre ({ knobCentres[i].x * scale, knobCentres[i].y * scale })
                                 .toNearestInt());
     }
+}
+
+// ---- Preset bar -------------------------------------------------------------
+
+juce::String FkrUprEditor::PresetBar::currentText() const
+{
+    auto text = proc.getProgramName (proc.getCurrentProgram());
+    return proc.presetIsModified() ? text + " *" : text;
+}
+
+void FkrUprEditor::PresetBar::refresh()
+{
+    const auto text = currentText();
+    if (text != shownText)
+    {
+        shownText = text;
+        repaint();
+    }
+}
+
+void FkrUprEditor::PresetBar::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    const float h = r.getHeight();
+    const float corner = h * 0.28f;
+
+    g.setColour (juce::Colour (0xff141414));
+    g.fillRoundedRectangle (r, corner);
+    g.setColour (juce::Colour (0xff3a3a3a));
+    g.drawRoundedRectangle (r, corner, juce::jmax (1.0f, h * 0.03f));
+
+    // Arrows
+    auto left = r.removeFromLeft (h);
+    auto right = r.removeFromRight (h);
+    g.setColour (juce::Colour (0xff2a2a2a));
+    g.drawVerticalLine ((int) left.getRight(), r.getY() + h * 0.2f, r.getBottom() - h * 0.2f);
+    g.drawVerticalLine ((int) right.getX(), r.getY() + h * 0.2f, r.getBottom() - h * 0.2f);
+
+    auto triangle = [] (juce::Rectangle<float> area, bool pointsLeft)
+    {
+        const auto c = area.getCentre();
+        const float s = area.getHeight() * 0.16f;
+        juce::Path p;
+        if (pointsLeft) p.addTriangle (c.x + s * 0.7f, c.y - s, c.x + s * 0.7f, c.y + s, c.x - s * 0.8f, c.y);
+        else            p.addTriangle (c.x - s * 0.7f, c.y - s, c.x - s * 0.7f, c.y + s, c.x + s * 0.8f, c.y);
+        return p;
+    };
+    g.setColour (juce::Colour (0xff9a9a9a));
+    g.fillPath (triangle (left, true));
+    g.fillPath (triangle (right, false));
+
+    // Name
+    g.setColour (juce::Colour (0xffd8d8d8));
+    g.setFont (juce::FontOptions (h * 0.42f, juce::Font::bold));
+    g.drawFittedText (shownText, r.toNearestInt(), juce::Justification::centred, 1);
+}
+
+void FkrUprEditor::PresetBar::mouseDown (const juce::MouseEvent& e)
+{
+    const float h = (float) getHeight();
+    if ((float) e.x < h)                       step (-1);
+    else if ((float) e.x > (float) getWidth() - h) step (+1);
+    else                                       showMenu();
+}
+
+void FkrUprEditor::PresetBar::step (int delta)
+{
+    const int n = proc.getNumPrograms();
+    proc.setCurrentProgram ((proc.getCurrentProgram() + delta + n) % n);
+    refresh();
+}
+
+void FkrUprEditor::PresetBar::showMenu()
+{
+    juce::PopupMenu menu;
+    for (int i = 0; i < proc.getNumPrograms(); ++i)
+        menu.addItem (i + 1, proc.getProgramName (i), true, i == proc.getCurrentProgram());
+
+    juce::Component::SafePointer<PresetBar> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (getWidth()),
+                        [safe] (int result)
+                        {
+                            if (safe != nullptr && result > 0)
+                            {
+                                safe->proc.setCurrentProgram (result - 1);
+                                safe->refresh();
+                            }
+                        });
 }

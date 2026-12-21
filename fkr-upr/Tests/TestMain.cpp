@@ -175,6 +175,32 @@ int main (int argc, char** argv)
         }
     }
 
+    // Presets set the knobs, and come back after saving and loading.
+    {
+        FkrUprProcessor p;
+        p.setCurrentProgram (6);
+        const auto& wg = factoryPresets[6];
+        check (std::abs (p.apvts.getRawParameterValue (ParamIDs::drive)->load() - wg.drive) < 0.001f
+                   && ! p.presetIsModified(), "preset sets knobs");
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        FkrUprProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        check (q.getCurrentProgram() == 6 && std::abs (q.apvts.getRawParameterValue (ParamIDs::width)->load() - wg.width) < 0.001f,
+               "preset survives save and load");
+
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        auto* editor = dynamic_cast<FkrUprEditor*> (ed.get());
+        const float v[3] = { wg.layers, wg.drive, wg.width };
+        editor->renderArtwork (v);
+        editor->setSize (1402, 1122);
+        auto img = editor->createComponentSnapshot (editor->getLocalBounds());
+        juce::PNGImageFormat png;
+        auto f = outDir.getChildFile ("ui-preset.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+    }
+
     std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << "\n";
     return failures == 0 ? 0 : 1;
 }

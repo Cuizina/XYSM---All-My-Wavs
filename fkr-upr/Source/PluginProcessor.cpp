@@ -1,0 +1,128 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+FkrUprProcessor::FkrUprProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "FkrUpr", createLayout())
+{
+    layersParam = apvts.getRawParameterValue (ParamIDs::layers);
+    driveParam  = apvts.getRawParameterValue (ParamIDs::drive);
+    widthParam  = apvts.getRawParameterValue (ParamIDs::width);
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout FkrUprProcessor::createLayout()
+{
+    auto percent = juce::AudioParameterFloatAttributes()
+                       .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; })
+                       .withValueFromStringFunction ([] (const juce::String& s) { return juce::jlimit (0.0f, 1.0f, s.retainCharacters ("0123456789.").getFloatValue() / 100.0f); });
+
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { ParamIDs::layers, 1 }, "Layers",
+                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { ParamIDs::drive, 1 }, "Drive",
+                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { ParamIDs::width, 1 }, "Width",
+                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
+    return layout;
+}
+
+bool FkrUprProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto in  = layouts.getMainInputChannelSet();
+    const auto out = layouts.getMainOutputChannelSet();
+
+    if (out == juce::AudioChannelSet::stereo())
+        return in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono();
+
+    if (out == juce::AudioChannelSet::mono())
+        return in == juce::AudioChannelSet::mono();
+
+    return false;
+}
+
+void FkrUprProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    preparedBlockSize = juce::jmax (1, samplesPerBlock);
+    work.setSize (2, preparedBlockSize);
+    layers.prepare (sampleRate);
+    drive.prepare (sampleRate, samplesPerBlock);
+    width.prepare (sampleRate);
+    setLatencySamples (drive.getLatencySamples());
+}
+
+void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numSamples = buffer.getNumSamples();
+    if (numSamples == 0)
+        return;
+
+    const int numIn  = getTotalNumInputChannels();
+    const int numOut = getTotalNumOutputChannels();
+
+    if (work.getNumSamples() < numSamples)
+        work.setSize (2, numSamples, false, false, true);
+
+    // Always work in stereo internally.
+    work.copyFrom (0, 0, buffer, 0, 0, numSamples);
+    work.copyFrom (1, 0, buffer, numIn > 1 ? 1 : 0, 0, numSamples);
+
+    layers.setAmount (layersParam->load());
+    drive.setAmount  (driveParam->load());
+    width.setAmount  (widthParam->load());
+
+    // Hosts can occasionally send a bigger block than promised: go in chunks.
+    for (int start = 0; start < numSamples; start += preparedBlockSize)
+    {
+        const int n = juce::jmin (preparedBlockSize, numSamples - start);
+        float* chans[2] = { work.getWritePointer (0) + start, work.getWritePointer (1) + start };
+
+        layers.process (chans[0], chans[1], n);
+        juce::AudioBuffer<float> view (chans, 2, n);
+        drive.process (view, n);
+        width.process (chans[0], chans[1], n);
+    }
+
+    if (numOut >= 2)
+    {
+        buffer.copyFrom (0, 0, work, 0, 0, numSamples);
+        buffer.copyFrom (1, 0, work, 1, 0, numSamples);
+    }
+    else
+    {
+        buffer.copyFrom (0, 0, work, 0, 0, numSamples);
+        buffer.addFrom  (0, 0, work, 1, 0, numSamples);
+        buffer.applyGain (0, 0, numSamples, 0.5f);
+    }
+
+    for (int ch = 2; ch < numOut; ++ch)
+        buffer.clear (ch, 0, numSamples);
+}
+
+void FkrUprProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    if (auto xml = apvts.copyState().createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void FkrUprProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        if (xml->hasTagName (apvts.state.getType()))
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+juce::AudioProcessorEditor* FkrUprProcessor::createEditor()
+{
+    return new FkrUprEditor (*this);
+}
+
+#ifndef FKR_UPR_TEST_BUILD
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new FkrUprProcessor();
+}
+#endif

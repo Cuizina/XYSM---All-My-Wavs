@@ -52,6 +52,7 @@ FkrUprEditor::FkrUprEditor (FkrUprProcessor& p)
 {
     source = juce::ImageFileFormat::loadFrom (BinaryData::design_png, BinaryData::design_pngSize)
                  .convertedToFormat (juce::Image::ARGB);
+    cleanRings();
     artwork = source.createCopy();
     buildCaps();
 
@@ -84,6 +85,58 @@ FkrUprEditor::FkrUprEditor (FkrUprProcessor& p)
     const float v[3] = { 0, 0, 0 };
     renderArtwork (v);
     startTimerHz (30);
+}
+
+// The painted rings are a bit blotchy. Rebuild each one as a perfectly round,
+// even ring: average the artwork's own shading around the circle (so the
+// profile and chrome line stay the same), then add a soft, even sheen
+// from above.
+void FkrUprEditor::cleanRings()
+{
+    constexpr float r0 = 87.0f, r1 = 133.0f, step = 0.25f;
+    constexpr int bins = (int) ((r1 - r0) / step) + 1;
+
+    juce::Image::BitmapData data (source, juce::Image::BitmapData::readWrite);
+
+    for (const auto& k : knobCentres)
+    {
+        double sum[bins][3] = {}, count[bins] = {};
+        const int x0 = (int) (k.x - r1) - 1, x1 = (int) (k.x + r1) + 1;
+        const int y0 = (int) (k.y - r1) - 1, y1 = (int) (k.y + r1) + 1;
+
+        for (int pass = 0; pass < 2; ++pass)
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x)
+                {
+                    const float dx = (float) x + 0.5f - k.x, dy = (float) y + 0.5f - k.y;
+                    const float r = std::sqrt (dx * dx + dy * dy);
+                    if (r < r0 || r > r1)
+                        continue;
+
+                    const int b = juce::jlimit (0, bins - 1, (int) ((r - r0) / step));
+                    auto* px = reinterpret_cast<juce::PixelARGB*> (data.getPixelPointer (x, y));
+
+                    if (pass == 0)
+                    {
+                        sum[b][0] += px->getRed(); sum[b][1] += px->getGreen(); sum[b][2] += px->getBlue();
+                        count[b] += 1.0;
+                        continue;
+                    }
+
+                    // Sheen: up to 12% lighter at the top, 12% darker at the bottom.
+                    const float light = 1.0f - 0.12f * (dy / r);
+                    // Blend in at the inner and outer edges so it meets the panel cleanly.
+                    const float w = smoothstep (r0, r0 + 3.0f, r) * (1.0f - smoothstep (r1 - 3.0f, r1, r));
+                    const double n = juce::jmax (1.0, count[b]);
+                    const float cr = (float) (sum[b][0] / n) * light;
+                    const float cg = (float) (sum[b][1] / n) * light;
+                    const float cb = (float) (sum[b][2] / n) * light;
+                    px->setARGB (255,
+                                 clampByte (px->getRed()   + w * (cr - px->getRed())),
+                                 clampByte (px->getGreen() + w * (cg - px->getGreen())),
+                                 clampByte (px->getBlue()  + w * (cb - px->getBlue())));
+                }
+    }
 }
 
 void FkrUprEditor::buildCaps()

@@ -55,6 +55,7 @@ private:
 
     void timerCallback() override;
     void buildCaps();
+    void cleanRings();
     juce::Colour tintAt (int x, const float values[3]) const;
 
     FkrUprProcessor& processor;

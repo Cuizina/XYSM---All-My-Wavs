@@ -36,12 +36,12 @@ jobs:
 
   mac:
     # GitHub's Mac machines sometimes sit in the queue and get dropped, so
-    # build on three Mac pools at once. Any one that finishes is a full build.
+    # build on three Mac pools at once (including Intel, which has more room). Any one that finishes is a full build.
     name: Mac (AU + VST3) on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-14, macos-latest]
+        os: [macos-15-intel, macos-15, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

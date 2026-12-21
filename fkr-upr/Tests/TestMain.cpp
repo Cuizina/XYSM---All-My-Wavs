@@ -130,9 +130,13 @@ int main (int argc, char** argv)
                   << "  layers " << juce::String (rmsDb (l, 0, settle) - inDb, 2) << " dB"
                   << "  drive "  << juce::String (rmsDb (d, 0, settle) - inDb, 2) << " dB"
                   << "  width side " << juce::String (sideDb (w, settle) - sideDb (zero, settle), 2) << " dB"
-                  << "  width mono diff " << juce::String (monoDiffDb (w, zero, settle), 1) << " dB\n";
-        check (monoDiffDb (w, zero, settle) < -100.0, "width is mono-safe at " + juce::String (v));
-        check (std::abs (rmsDb (d, 0, settle) - inDb) < 4.0, "drive level stays within 4 dB at " + juce::String (v));
+                  << "  width level " << juce::String (rmsDb (w, 0, settle) - inDb, 2) << " dB\n";
+        auto zeroTrimmed = zero;   // same signal, with Width's 1.5 dB-per-full-knob trim
+        zeroTrimmed.applyGain (juce::Decibels::decibelsToGain (-1.5f * v));
+        check (monoDiffDb (w, zeroTrimmed, settle) < -100.0, "width is mono-safe at " + juce::String (v));
+        const double driveChange = rmsDb (d, 0, settle) - inDb;
+        check (std::abs (driveChange + 1.5 * v) < 0.75, "drive output drops about " + juce::String (1.5 * v, 2) + " dB at " + juce::String (v));
+
     }
 
     // Hot input should not blow up.

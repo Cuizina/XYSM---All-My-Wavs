@@ -56,6 +56,7 @@ private:
     Layers layers;
     Drive drive;
     Width width;
+    juce::SmoothedValue<float> outputTrimDb;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FkrUprProcessor)
 };

@@ -49,6 +49,8 @@ void FkrUprProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     layers.prepare (sampleRate);
     drive.prepare (sampleRate, samplesPerBlock);
     width.prepare (sampleRate);
+    outputTrimDb.reset (sampleRate, 0.05);
+    outputTrimDb.setCurrentAndTargetValue (-1.5f * (layersParam->load() + driveParam->load() + widthParam->load()));
     setLatencySamples (drive.getLatencySamples());
 }
 
@@ -71,8 +73,12 @@ void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     work.copyFrom (1, 0, buffer, numIn > 1 ? 1 : 0, 0, numSamples);
 
     layers.setAmount (layersParam->load());
-    drive.setAmount  (driveParam->load());
+    // Tommy's call: full Drive = what used to be half way.
+    drive.setAmount  (0.5f * driveParam->load());
     width.setAmount  (widthParam->load());
+
+    // Each knob also turns the output down, reaching -1.5 dB at full.
+    outputTrimDb.setTargetValue (-1.5f * (layersParam->load() + driveParam->load() + widthParam->load()));
 
     // Hosts can occasionally send a bigger block than promised: go in chunks.
     for (int start = 0; start < numSamples; start += preparedBlockSize)
@@ -84,6 +90,13 @@ void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         juce::AudioBuffer<float> view (chans, 2, n);
         drive.process (view, n);
         width.process (chans[0], chans[1], n);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = juce::Decibels::decibelsToGain (outputTrimDb.getNextValue());
+            chans[0][i] *= g;
+            chans[1][i] *= g;
+        }
     }
 
     if (numOut >= 2)

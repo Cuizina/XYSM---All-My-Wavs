@@ -128,7 +128,7 @@ public:
 private:
     static float makeupGain (float a)
     {
-        static constexpr float points[] = { 0.0f, -2.8f, -8.0f, -13.0f, -17.4f, -19.8f, -21.8f, -22.6f, -23.2f };  // dB at a = 0, 0.125, ... 1
+        static constexpr float points[] = { 0.0f, -4.28f, -9.33f, -14.64f, -19.17f, -21.6f, -23.4f, -24.2f, -24.8f };  // dB at a = 0, 0.125, ... 1
         const float pos = juce::jlimit (0.0f, 1.0f, a) * 8.0f;
         const int i = juce::jmin (7, (int) pos);
         const float db = points[i] + (pos - (float) i) * (points[i + 1] - points[i]);

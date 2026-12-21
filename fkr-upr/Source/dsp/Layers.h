@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "Biquad.h"
 #include <array>
 #include <cmath>
 #include <vector>
@@ -8,6 +9,8 @@
 // Layers: a small "choir" of slightly detuned, slightly late copies of the
 // input, spread across the stereo field. As the amount rises the copies get
 // louder and the dry signal drops a little, so the copies take over.
+// The bass also comes down as it rises: a low shelf at 625 Hz (Q 1) that
+// reaches -2 dB at full, matching Tommy's Channel EQ setting.
 class Layers
 {
 public:
@@ -56,6 +59,8 @@ public:
     {
         std::fill (buffer.begin(), buffer.end(), 0.0f);
         writePos = 0;
+        for (auto& b : bassShelf) b.reset();
+        shelfAmount = -1.0f;
         hpL = hpR = hpInL = hpInR = lpL = lpR = 0.0f;
     }
 
@@ -119,6 +124,14 @@ public:
                 hpL = hpR = hpInL = hpInR = lpL = lpR = 0.0f;
             }
 
+            if (std::abs (a - shelfAmount) > 0.002f)
+            {
+                shelfAmount = a;
+                for (auto& b : bassShelf) b.setLowShelf (sr, 625.0, 1.0, -2.0 * a);
+            }
+            left[n]  = bassShelf[0].process (left[n]);
+            right[n] = bassShelf[1].process (right[n]);
+
             writePos = (writePos + 1) & mask;
         }
     }
@@ -155,5 +168,7 @@ private:
     std::array<Voice, numVoices> voices {};
     juce::SmoothedValue<float> amount;
     float hpCoeff = 0, lpCoeff = 0;
+    Biquad bassShelf[2];
+    float shelfAmount = -1.0f;
     float hpL = 0, hpR = 0, hpInL = 0, hpInR = 0, lpL = 0, lpR = 0;
 };

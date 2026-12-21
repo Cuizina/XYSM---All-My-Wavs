@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_dsp/juce_dsp.h>
+#include "Biquad.h"
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -128,57 +129,12 @@ public:
 private:
     static float makeupGain (float a)
     {
-        static constexpr float points[] = { 0.0f, -4.28f, -9.33f, -14.64f, -19.17f, -21.6f, -23.4f, -24.2f, -24.8f };  // dB at a = 0, 0.125, ... 1
+        static constexpr float points[] = { 0.0f, -4.28f, -9.33f, -14.64f, -19.35f, -22.1f, -23.8f, -24.6f, -25.2f };  // dB at a = 0, 0.125, ... 1
         const float pos = juce::jlimit (0.0f, 1.0f, a) * 8.0f;
         const int i = juce::jmin (7, (int) pos);
         const float db = points[i] + (pos - (float) i) * (points[i + 1] - points[i]);
         return juce::Decibels::decibelsToGain (db);
     }
-
-    struct Biquad
-    {
-        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-        double z1 = 0, z2 = 0;
-
-        void reset() { z1 = z2 = 0; }
-
-        float process (float x)
-        {
-            const double y = b0 * x + z1;
-            z1 = b1 * x - a1 * y + z2;
-            z2 = b2 * x - a2 * y;
-            return (float) y;
-        }
-
-        void set (double nb0, double nb1, double nb2, double na0, double na1, double na2)
-        {
-            b0 = nb0 / na0; b1 = nb1 / na0; b2 = nb2 / na0; a1 = na1 / na0; a2 = na2 / na0;
-        }
-
-        void setPeak (double fs, double f, double q, double gainDb)
-        {
-            const double A = std::pow (10.0, gainDb / 40.0);
-            const double w = 2.0 * juce::MathConstants<double>::pi * f / fs;
-            const double alpha = std::sin (w) / (2.0 * q);
-            const double c = std::cos (w);
-            set (1 + alpha * A, -2 * c, 1 - alpha * A, 1 + alpha / A, -2 * c, 1 - alpha / A);
-        }
-
-        void setLowShelf (double fs, double f, double q, double gainDb)
-        {
-            const double A = std::pow (10.0, gainDb / 40.0);
-            const double w = 2.0 * juce::MathConstants<double>::pi * f / fs;
-            const double alpha = std::sin (w) / (2.0 * q);
-            const double c = std::cos (w);
-            const double s = 2.0 * std::sqrt (A) * alpha;
-            set (A * ((A + 1) - (A - 1) * c + s),
-                 2 * A * ((A - 1) - (A + 1) * c),
-                 A * ((A + 1) - (A - 1) * c - s),
-                 (A + 1) + (A - 1) * c + s,
-                 -2 * ((A - 1) + (A + 1) * c),
-                 (A + 1) + (A - 1) * c - s);
-        }
-    };
 
     double sr = 44100.0;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;

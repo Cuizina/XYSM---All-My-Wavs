@@ -131,12 +131,25 @@ int main (int argc, char** argv)
                   << "  drive "  << juce::String (rmsDb (d, 0, settle) - inDb, 2) << " dB"
                   << "  width side " << juce::String (sideDb (w, settle) - sideDb (zero, settle), 2) << " dB"
                   << "  width level " << juce::String (rmsDb (w, 0, settle) - inDb, 2) << " dB\n";
-        auto zeroTrimmed = zero;   // same signal, with Width's 1.5 dB-per-full-knob trim
-        zeroTrimmed.applyGain (juce::Decibels::decibelsToGain (-1.5f * v));
-        check (monoDiffDb (w, zeroTrimmed, settle) < -100.0, "width is mono-safe at " + juce::String (v));
+        check (monoDiffDb (w, zero, settle) < -100.0, "width is mono-safe at " + juce::String (v));
         const double driveChange = rmsDb (d, 0, settle) - inDb;
-        check (std::abs (driveChange + 1.5 * v) < 0.75, "drive output drops about " + juce::String (1.5 * v, 2) + " dB at " + juce::String (v));
+        check (std::abs (driveChange - 1.0 * v) < 0.5, "drive output rises about " + juce::String (1.0 * v, 2) + " dB at " + juce::String (v));
 
+    }
+
+    // Layers at full turns the lows down about 2 dB (low shelf at 625 Hz).
+    {
+        juce::AudioBuffer<float> sine (2, len);
+        for (int n = 0; n < len; ++n)
+        {
+            const float x = 0.1f * (float) std::sin (juce::MathConstants<double>::twoPi * 60.0 * n / sampleRate);
+            sine.setSample (0, n, x); sine.setSample (1, n, x);
+        }
+        const auto out = run (1, 0, 0, sine);
+        const double change = rmsDb (out, 0, settle) - rmsDb (sine, 0, settle);
+        std::cout << "  layers full at 60 Hz: " << juce::String (change, 2) << " dB\n";
+        // copies make up for the lower dry level, so this is roughly shelf -2 dB + output trim -1.5 dB
+        check (change < -3.5 && change > -5.0, "layers turns the bass down");
     }
 
     // Hot input should not blow up.

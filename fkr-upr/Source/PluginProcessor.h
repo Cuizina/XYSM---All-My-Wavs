@@ -68,6 +68,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static float outputTrimFor (float layersAmount, float driveAmount);
 
     std::atomic<float>* layersParam = nullptr;
     std::atomic<float>* driveParam  = nullptr;

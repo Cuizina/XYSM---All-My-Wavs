@@ -28,6 +28,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FkrUprProcessor::createLayou
     return layout;
 }
 
+// Level change each knob adds by the time it is all the way up (Tommy's settings):
+// Layers -1.5 dB, Drive +1 dB, Width none.
+float FkrUprProcessor::outputTrimFor (float layersAmount, float driveAmount)
+{
+    return -1.5f * layersAmount + 1.0f * driveAmount;
+}
+
 bool FkrUprProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto in  = layouts.getMainInputChannelSet();
@@ -50,7 +57,7 @@ void FkrUprProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     drive.prepare (sampleRate, samplesPerBlock);
     width.prepare (sampleRate);
     outputTrimDb.reset (sampleRate, 0.05);
-    outputTrimDb.setCurrentAndTargetValue (-1.5f * (layersParam->load() + driveParam->load() + widthParam->load()));
+    outputTrimDb.setCurrentAndTargetValue (outputTrimFor (layersParam->load(), driveParam->load()));
     setLatencySamples (drive.getLatencySamples());
 }
 
@@ -73,12 +80,11 @@ void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     work.copyFrom (1, 0, buffer, numIn > 1 ? 1 : 0, 0, numSamples);
 
     layers.setAmount (layersParam->load());
-    // Tommy's call: full Drive = what used to be half way.
-    drive.setAmount  (0.5f * driveParam->load());
+    // Tommy's call: full Drive = 60% of the original strength.
+    drive.setAmount  (0.6f * driveParam->load());
     width.setAmount  (widthParam->load());
 
-    // Each knob also turns the output down, reaching -1.5 dB at full.
-    outputTrimDb.setTargetValue (-1.5f * (layersParam->load() + driveParam->load() + widthParam->load()));
+    outputTrimDb.setTargetValue (outputTrimFor (layersParam->load(), driveParam->load()));
 
     // Hosts can occasionally send a bigger block than promised: go in chunks.
     for (int start = 0; start < numSamples; start += preparedBlockSize)

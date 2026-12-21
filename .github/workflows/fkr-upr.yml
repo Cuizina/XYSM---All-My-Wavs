@@ -35,8 +35,14 @@ jobs:
           path: test-output
 
   mac:
-    name: Mac (AU + VST3)
-    runs-on: macos-15
+    # GitHub's Mac machines sometimes sit in the queue and get dropped, so
+    # build on three Mac pools at once. Any one that finishes is a full build.
+    name: Mac (AU + VST3) on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-14, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -64,7 +70,7 @@ jobs:
           pkgutil --payload-files "upload/Fkr Upr Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4
         with:
-          name: Fkr-Upr-Mac
+          name: Fkr-Upr-Mac-${{ matrix.os }}
           path: upload
 
   windows:

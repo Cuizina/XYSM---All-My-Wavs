@@ -49,6 +49,11 @@ jobs:
         run: |
           cmake -S fkr-upr -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target FkrUpr_AU FkrUpr_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component/Contents/MacOS/Fkr Upr"
+          lipo -info "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component/Contents/MacOS/Fkr Upr" | grep -q arm64
+          lipo -info "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component/Contents/MacOS/Fkr Upr" | grep -q x86_64
       - name: Sign for local use
         run: |
           codesign --force --deep --sign - "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component"

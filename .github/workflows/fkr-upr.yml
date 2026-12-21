@@ -35,14 +35,10 @@ jobs:
           path: test-output
 
   mac:
-    # GitHub's Mac machines sometimes sit in the queue and get dropped, so
-    # build on three Mac pools at once (including Intel, which has more room). Any one that finishes is a full build.
-    name: Mac (AU + VST3) on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-15, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # GitHub's Apple-chip Mac pool kept dropping queued jobs (capacity), so
+    # build on the Intel pool. The result is still universal (checked below).
+    name: Mac (AU + VST3)
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -75,7 +71,7 @@ jobs:
           pkgutil --payload-files "upload/Fkr Upr Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4
         with:
-          name: Fkr-Upr-Mac-${{ matrix.os }}
+          name: Fkr-Upr-Mac
           path: upload
 
   windows:

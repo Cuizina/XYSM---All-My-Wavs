@@ -4,7 +4,9 @@
 namespace
 {
     // Everything below is in pixels of the original artwork (1402 x 1122).
-    constexpr float artW = 1402.0f, artH = 1122.0f;
+
+    // Only the dark panel is shown (Tommy: no outer frame, dark gray to the edges).
+    constexpr float viewX = 36.0f, viewY = 36.0f, viewW = 1327.0f, viewH = 1028.0f;
 
     struct KnobSpot { float x, y; };
     constexpr KnobSpot knobCentres[3] = { { 291.0f, 838.0f }, { 697.0f, 839.0f }, { 1106.0f, 838.0f } };
@@ -15,7 +17,7 @@ namespace
     constexpr float hitRadius    = 128.0f;
 
     // Preset bar, centred at the top of the panel above the logo.
-    constexpr float barX = 531.0f, barY = 42.0f, barW = 340.0f, barH = 48.0f;
+    constexpr float barW = 442.0f, barH = 62.0f, barX = 701.0f - barW * 0.5f, barY = 50.0f;
 
     // Area that holds the spray-paint logo (labels inside it are protected by colour).
     constexpr int logoX0 = 110, logoX1 = 1290, logoY0 = 45, logoY1 = 709;
@@ -74,10 +76,10 @@ FkrUprEditor::FkrUprEditor (FkrUprProcessor& p)
     setResizable (true, true);
     if (auto* c = getConstrainer())
     {
-        c->setFixedAspectRatio (artW / artH);
-        c->setSizeLimits (468, 374, 1402, 1122);
+        c->setFixedAspectRatio (viewW / viewH);
+        c->setSizeLimits (443, 343, 1327, 1028);
     }
-    setSize (701, 561);
+    setSize (664, 514);
 
     const float v[3] = { 0, 0, 0 };
     renderArtwork (v);
@@ -255,14 +257,15 @@ void FkrUprEditor::timerCallback()
 
 void FkrUprEditor::paint (juce::Graphics& g)
 {
-    const float scale = (float) getWidth() / artW;
+    const float scale = (float) getWidth() / viewW;
+    const auto toView = juce::AffineTransform::translation (-viewX, -viewY).scaled (scale);
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    g.drawImageTransformed (artwork, juce::AffineTransform::scale (scale));
+    g.drawImageTransformed (artwork, toView);
 
     for (int i = 0; i < 3; ++i)
     {
         const float v = shownValues[i] < 0.0f ? 0.0f : shownValues[i];
-        const auto centre = juce::Point<float> (knobCentres[i].x, knobCentres[i].y) * scale;
+        const auto centre = juce::Point<float> (knobCentres[i].x, knobCentres[i].y).transformedBy (toView);
 
         // Turning cap: 7 o'clock at 0, 5 o'clock at full.
         const float angle = juce::degreesToRadians (-45.0f + 270.0f * v);
@@ -291,13 +294,14 @@ void FkrUprEditor::paint (juce::Graphics& g)
 
 void FkrUprEditor::resized()
 {
-    const float scale = (float) getWidth() / artW;
-    presetBar.setBounds (juce::Rectangle<float> (barX, barY, barW, barH).transformedBy (juce::AffineTransform::scale (scale)).toNearestInt());
+    const float scale = (float) getWidth() / viewW;
+    const auto toView = juce::AffineTransform::translation (-viewX, -viewY).scaled (scale);
+    presetBar.setBounds (juce::Rectangle<float> (barX, barY, barW, barH).transformedBy (toView).toNearestInt());
     for (int i = 0; i < 3; ++i)
     {
         const float d = hitRadius * 2.0f * scale;
         knobs[i].setBounds (juce::Rectangle<float> (d, d)
-                                .withCentre ({ knobCentres[i].x * scale, knobCentres[i].y * scale })
+                                .withCentre (juce::Point<float> (knobCentres[i].x, knobCentres[i].y).transformedBy (toView))
                                 .toNearestInt());
     }
 }

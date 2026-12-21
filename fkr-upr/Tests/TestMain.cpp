@@ -179,7 +179,7 @@ int main (int argc, char** argv)
             *p.apvts.getRawParameterValue (ParamIDs::drive)  = states[s][1];
             *p.apvts.getRawParameterValue (ParamIDs::width)  = states[s][2];
             editor->renderArtwork (states[s]);
-            editor->setSize (1402, 1122);
+            editor->setSize (1327, 1028);
             auto img = editor->createComponentSnapshot (editor->getLocalBounds());
             juce::PNGImageFormat png;
             auto f = outDir.getChildFile (juce::String ("ui-") + names[s] + ".png");
@@ -206,7 +206,7 @@ int main (int argc, char** argv)
         auto* editor = dynamic_cast<FkrUprEditor*> (ed.get());
         const float v[3] = { wg.layers, wg.drive, wg.width };
         editor->renderArtwork (v);
-        editor->setSize (1402, 1122);
+        editor->setSize (1327, 1028);
         auto img = editor->createComponentSnapshot (editor->getLocalBounds());
         juce::PNGImageFormat png;
         auto f = outDir.getChildFile ("ui-preset.png");

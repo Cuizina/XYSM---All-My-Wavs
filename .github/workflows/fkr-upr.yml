@@ -1,0 +1,95 @@
+name: Fkr Upr plugin
+
+on:
+  push:
+    paths:
+      - "fkr-upr/**"
+      - ".github/workflows/fkr-upr.yml"
+  pull_request:
+    paths:
+      - "fkr-upr/**"
+      - ".github/workflows/fkr-upr.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S fkr-upr -B build -DCMAKE_BUILD_TYPE=Release -DFKR_UPR_TESTS=ON
+          cmake --build build --target FkrUprTests -j4
+      - name: Run checks
+        run: xvfb-run -a build/FkrUprTests_artefacts/Release/FkrUprTests "$PWD/test-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fkr-Upr-test-output
+          path: test-output
+
+  mac:
+    # GitHub's Apple-chip Mac pool kept dropping queued jobs (capacity), so
+    # build on the Intel pool. The result is still universal (checked below).
+    name: Mac (AU + VST3)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S fkr-upr -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target FkrUpr_AU FkrUpr_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component/Contents/MacOS/Fkr Upr"
+          lipo -info "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component/Contents/MacOS/Fkr Upr" | grep -q arm64
+          lipo -info "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component/Contents/MacOS/Fkr Upr" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component"
+          codesign --force --deep --sign - "build/FkrUpr_artefacts/Release/VST3/Fkr Upr.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Fkup Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/FkrUpr_artefacts/Release/AU/Fkr Upr.component" plugins/
+          cp -R "build/FkrUpr_artefacts/Release/VST3/Fkr Upr.vst3" plugins/
+          fkr-upr/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.0.0
+          cp fkr-upr/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/Fkr Upr Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fkr-Upr-Mac
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S fkr-upr -B build -A x64
+          cmake --build build --config Release --target FkrUpr_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/Fkr Upr Windows"
+          cp -R "build/FkrUpr_artefacts/Release/VST3/Fkr Upr.vst3" "dist/Fkr Upr Windows/"
+          cp fkr-upr/INSTALL-WINDOWS.txt "dist/Fkr Upr Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fkr-Upr-Windows
+          path: dist

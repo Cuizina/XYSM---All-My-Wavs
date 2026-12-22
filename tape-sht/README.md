@@ -6,9 +6,9 @@ Works in Logic Pro and Ableton Live.
 | Control | Light | What it does |
 | --- | --- | --- |
 | Warm | red | Velvety saturation and up to 2:1 compression, plus a little clean low-end weight (tape head bump). |
-| Color | blue | Tone, dark to bright. Neutral in the middle. Adds a very light touch of saturation at the ends. |
+| Color | deep blue / neon turquoise | Tone, dark (blue) to bright (turquoise). Neutral in the middle. Adds a very light touch of saturation at the ends. |
 | Rust | orange | Gritty, aggressive distortion that also wears off the top end and makes the level sag, like an old cassette. No hiss. |
-| Wobble | yellow | Wow and flutter. No saturation. Mono: both sides together. Stereo: slightly apart. Wide: opposite directions. |
+| Wobble | yellow | Wow and flutter, moving 50% faster at full. No saturation. Mono: both sides together. Stereo: slightly apart. Wide: opposite directions. |
 | Aggression | slider | Transient shaper: more attack and punch. No saturation. |
 
 Signal order: Aggression > Warm > Rust > Color > Wobble.
@@ -19,8 +19,15 @@ Signal order: Aggression > Warm > Rust > Color > Wobble.
 - With everything at zero, the output is the input, sample for sample.
 - The reels turn only while the song plays, and only that part of the window is redrawn.
 
+## Presets
+Bottom left: arrows step, the name opens the list. No Sht (clean start), Smooth Sht
+(vocals), Hit Sht (drums), Fat Sht (bass and 808s), Sticky Sht (glue a full mix),
+Wide Azz Sht (guitars and synths), Dusty Sht (lo-fi keys and beats), Seasick Sht
+(warped and wavy), Dumpster Sht (totally trashed). They live in `Source/PluginProcessor.h`.
+
 ## Artwork
-`tools/design.png` is the original design. `tools/prepare-art.py` cuts it into the
+`tools/design.png` is the original design. The tape machine was enlarged from it
+with `tools/enlarge.py`; the reels and the tape's path are drawn by the script below. `tools/prepare-art.py` cuts it into the
 moving layers in `Resources/`. Run it again if the design changes.
 
 ## Install

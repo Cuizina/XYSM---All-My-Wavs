@@ -135,9 +135,44 @@ void TapeShtProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         buffer.clear (ch, 0, numSamples);
 }
 
+void TapeShtProcessor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, numFactoryPresets))
+        return;
+
+    currentPreset = index;
+    const auto& p = factoryPresets[index];
+    const std::pair<const char*, float> values[] = { { ParamIDs::warm, p.warm }, { ParamIDs::color, p.color },
+                                                     { ParamIDs::rust, p.rust }, { ParamIDs::wobble, p.wobble },
+                                                     { ParamIDs::aggression, p.aggression },
+                                                     { ParamIDs::wobbleMode, (float) p.mode } };
+    for (const auto& [id, value] : values)
+        if (auto* param = apvts.getParameter (id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+            param->endChangeGesture();
+        }
+}
+
+const juce::String TapeShtProcessor::getProgramName (int index)
+{
+    return juce::isPositiveAndBelow (index, numFactoryPresets) ? juce::String (factoryPresets[index].name) : juce::String();
+}
+
+bool TapeShtProcessor::presetIsModified() const
+{
+    const auto& p = factoryPresets[juce::jlimit (0, numFactoryPresets - 1, currentPreset.load())];
+    auto differs = [] (const std::atomic<float>* now, float then) { return std::abs (now->load() - then) > 0.005f; };
+    return differs (warmParam, p.warm) || differs (colorParam, p.color) || differs (rustParam, p.rust)
+        || differs (wobbleParam, p.wobble) || differs (aggressionParam, p.aggression) || differs (wobbleModeParam, (float) p.mode);
+}
+
 void TapeShtProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    state.setProperty ("preset", currentPreset.load(), nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
@@ -145,7 +180,10 @@ void TapeShtProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
+        {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            currentPreset = juce::jlimit (0, numFactoryPresets - 1, (int) apvts.state.getProperty ("preset", 0));
+        }
 }
 
 juce::AudioProcessorEditor* TapeShtProcessor::createEditor()

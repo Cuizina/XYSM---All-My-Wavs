@@ -4,12 +4,13 @@
 #include "PluginProcessor.h"
 #include "Layout.h"
 
-// The turning reels and the running tape. Lives in its own opaque component so
-// that a moving tape only ever redraws this part of the window.
-class ReelWindow : public juce::Component
+// The tape machine in the middle. Lives in its own opaque component so that a
+// moving tape only ever redraws this part of the window. Its picture is made at
+// the screen's own resolution, so it is as sharp as the screen allows.
+class TapeMachine : public juce::Component
 {
 public:
-    explicit ReelWindow (const juce::Image& panel);
+    TapeMachine();
 
     // Moves the tape on by this many seconds. wobble (0..1) makes the motor uneven.
     // Returns false when everything has come to rest.
@@ -18,18 +19,30 @@ public:
     // Draws the reels as they stand into the picture.
     void render();
 
-    void setScale (float s) { scale = s; }
+    // Remakes the picture if the window or screen has changed. True if it did.
+    bool matchScreen();
+
+    // Where this component sits: panel pixel = view + component pixel / scale.
+    void setView (float scale, juce::Point<float> panelPositionOfCorner);
+    juce::Rectangle<int> getMovingArea() const;
+
     void paint (juce::Graphics&) override;
 
 private:
-    struct Dot { int target; int row; juce::uint16 angle, edge; };   // one pixel of a reel
+    struct Dot { int target, row; juce::uint16 angle, edge; };     // one pixel of a reel
+    struct Texel { juce::uint8 b, g, r, shiny; };
 
-    juce::Image base, picture;
-    std::vector<juce::uint8> texture[2];                   // (reelRadius * rowsPerPixel) x angles
+    void build (float pixelsPerPanelPixel);
+
+    juce::Image windowArt, shineArt, reelArt, metalArt;    // as loaded
+    juce::Image base, shine, picture;                      // at screen resolution
+    std::vector<Texel> texture[2];                         // rows x angles
     std::vector<Dot> dots[2];
-    int angles = 0;
+    int angles = 1;
 
-    float scale = 1.0f, speed = 0.0f, motor = 0.0f, tapePosition = 0.0f;
+    float scale = 1.0f, detail = 0.0f, screenScale = 1.0f;
+    juce::Point<float> corner;
+    float speed = 0.0f, motor = 0.0f, tapePosition = 0.0f;
     float turn[2] { 0.0f, 0.0f };
 };
 
@@ -48,7 +61,7 @@ public:
 
     // Brings the picture up to date with the knobs. Public for tests.
     void refresh();
-    ReelWindow& getReels() { return *reels; }
+    TapeMachine& getMachine() { return machine; }
 
 private:
     // The artwork shows the control; these only handle the mouse.
@@ -64,6 +77,22 @@ private:
         void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
     };
 
+    // Left and right arrows step through the presets; the name opens the list.
+    struct PresetBar : juce::Component
+    {
+        explicit PresetBar (TapeShtProcessor& p) : proc (p) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void refresh();
+
+    private:
+        void step (int delta);
+        void showMenu();
+
+        TapeShtProcessor& proc;
+        juce::String shownText;
+    };
+
     void timerCallback() override;
     void drawKnob (int index, float value);
     void drawSlider (float value);
@@ -77,7 +106,8 @@ private:
     juce::Image panel, rings, caps, handle;   // layers, never changed
     juce::Image face;                         // what is shown
 
-    std::unique_ptr<ReelWindow> reels;
+    TapeMachine machine;
+    PresetBar presetBar { processor };
     HiddenSlider knobs[Layout::numKnobs], aggression;
     ModeWord words[3];
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;

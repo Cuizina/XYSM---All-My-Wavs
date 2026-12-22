@@ -186,7 +186,7 @@ private:
 
     static Velvet   warmCurve  (float a) { return { 6.5f * a * std::sqrt (a), 0.30f * a }; }
     static Velvet   colorCurve (float a) { return { 0.9f * a, 0.0f }; }
-    static Corroded rustCurve  (float a) { return { 26.0f * a * std::sqrt (a), 0.35f * a }; }
+    static Corroded rustCurve  (float a) { return { 18.0f * a * std::sqrt (a), 0.35f * a }; }
 
     // Warm's compressor: smooth knee, up to 2:1.
     static float compressorGain (float envSquared, float a)

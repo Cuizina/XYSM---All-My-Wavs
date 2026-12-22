@@ -18,16 +18,23 @@ namespace Layout
     inline constexpr int   capRadius = 59;
 
     inline constexpr Spot reelCentre[2] = { { 629.0f, 409.4f }, { 1046.0f, 409.4f } };
-    inline constexpr int  reelRadius = 196, reelTop = 279;
+    inline constexpr float reelRadius = 196.0f, reelTop = 279.0f;
 
-    // The part of the panel that moves while the tape runs.
-    inline constexpr int windowX = 430, windowY = 274, windowW = 818, windowH = 412;
+    // The tape machine's window pictures (window.jpg, shine.jpg) start here, at
+    // twice the size of the panel. reels.jpg is at twice the size too.
+    inline constexpr float windowX = 388.0f, windowY = 240.0f, windowDetail = 2.0f;
+
+    // What the tape machine component covers, and the part of it that moves.
+    struct Area { float x, y, w, h; };
+    inline constexpr Area machine { 392.0f, 244.0f, 896.0f, 566.0f };
+    inline constexpr Area moving  { 428.0f, 276.0f, 822.0f, 484.0f };
+
+    inline constexpr Area presetBar { 112.0f, 842.0f, 348.0f, 46.0f };
 
     // Aggression: first and last mark on the slot, and the handle picture.
     inline constexpr float slotX0 = 664.1f, slotX1 = 1014.7f, slotY = 857.5f;
     inline constexpr float handleX = 27.0f, handleY = 40.5f;     // centre inside slider.png
     inline constexpr float handleScale = 0.86f;
 
-    struct Word { float x, y, w, h; };
-    inline constexpr Word modeWords[3] = { { 1332, 652, 72, 34 }, { 1408, 658, 76, 32 }, { 1490, 652, 66, 34 } };
+    inline constexpr Area modeWords[3] = { { 1332, 652, 72, 34 }, { 1408, 658, 76, 32 }, { 1490, 652, 66, 34 } };
 }

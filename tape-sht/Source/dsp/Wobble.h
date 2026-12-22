@@ -7,6 +7,9 @@
 // Wobble: wow (slow drift) and flutter (fast shiver) together, by moving a very
 // short delay. There is no saturation in here.
 //
+// It moves faster as it goes up: 50% faster at full. The pitch drift is kept to the
+// same size, so faster never means more out of tune.
+//
 //   Mono    both sides move together
 //   Stereo  the sides drift slightly apart
 //   Wide    the sides drift in opposite directions
@@ -38,7 +41,8 @@ public:
     void setAmount (float a)
     {
         // Subtle for the first half, clearly warped at the top.
-        depthTarget = a <= 0.0f ? 0.0f : 0.12f * a + 0.88f * a * a * std::sqrt (a);
+        rate = 1.0f + 0.5f * a;
+        depthTarget = a <= 0.0f ? 0.0f : (0.12f * a + 0.88f * a * a * std::sqrt (a)) / rate;
     }
 
     void setMode (int m)
@@ -66,7 +70,7 @@ public:
             float dl = 1.0f, dr = 1.0f;
             if (depth > 0.0f)
             {
-                const float a = drift[0].next(), b = drift[1].next();
+                const float a = drift[0].next (rate), b = drift[1].next (rate);
                 const float centre = maxSwing * depth;
                 dl += (centre + swing * depth * (mix.la * a + mix.lb * b)) * (float) sr;
                 dr += (centre + swing * depth * (mix.ra * a + mix.rb * b)) * (float) sr;
@@ -94,7 +98,7 @@ private:
             hold = juce::jmax (1, (int) (sampleRate / 40.0));
         }
 
-        float next()
+        float next (float rate)
         {
             // Sines are refreshed every 16 samples and joined by straight lines.
             if (--count <= 0)
@@ -102,7 +106,7 @@ private:
                 count = 16;
                 for (int i = 0; i < 4; ++i)
                 {
-                    phase[i] += 16.0 * inc[i] * (i == 0 ? 1.0 + 0.5 * wander : 1.0);
+                    phase[i] += 16.0 * rate * inc[i] * (i == 0 ? 1.0 + 0.5 * wander : 1.0);
                     phase[i] -= std::floor (phase[i]);
                 }
                 auto s = [this] (int i) { return (float) std::sin (juce::MathConstants<double>::twoPi * phase[i]); };
@@ -150,7 +154,7 @@ private:
     double sr = 44100.0;
     std::vector<float> line[2];
     int size = 0, write = 0;
-    float depth = 0, depthTarget = 0, glide = 0;
+    float depth = 0, depthTarget = 0, rate = 1.0f, glide = 0;
     Mix mix { 1, 0, 1, 0 }, mixTarget { 1, 0, 1, 0 };
     Drift drift[2] { makeDrift (0), makeDrift (1) };
 

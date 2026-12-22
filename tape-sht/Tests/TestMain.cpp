@@ -155,9 +155,14 @@ int main (int argc, char** argv)
         for (int f = 0; f < 200; ++f)
         {
             auto up = [f] (float start) { const float t = juce::jlimit (0.0f, 1.0f, ((float) f / 25.0f - start) / 1.2f); return t * t * (3 - 2 * t); };
-            apply (p, { 0.8f * up (0.6f), 0.7f * up (1.8f) - 1.4f * up (5.4f), 0.75f * up (3.0f), up (4.2f), 0.6f * up (5.4f), f < 130 ? 1 : 2 });
-            editor.getReels().advance (0.04f, true, 0.0f);
-            editor.getReels().render();
+            if (f < 150)
+                apply (p, { 0.8f * up (0.4f), up (1.4f) - 2.0f * up (2.8f), 0.75f * up (4.2f), up (4.2f), 0.6f * up (4.2f), f < 120 ? 1 : 2 });
+            else if (f % 20 == 10)
+                p.setCurrentProgram (1 + (f - 150) / 20 * 3 % (numFactoryPresets - 1));
+            editor.getMachine().advance (0.04f, true, 0.0f);
+            editor.getMachine().repaint();
+            editor.getMachine().matchScreen();
+            editor.getMachine().render();
             editor.refresh();
             juce::FileOutputStream os (outDir.getChildFile ("film-" + juce::String (f).paddedLeft ('0', 3) + ".jpg"));
             juce::JPEGImageFormat jpeg;
@@ -318,6 +323,22 @@ int main (int argc, char** argv)
         check (same, "settings are saved with the song");
     }
 
+    // ---- Presets -------------------------------------------------------------------------
+    for (int i = 0; i < numFactoryPresets; ++i)
+    {
+        TapeShtProcessor p, q;
+        p.setCurrentProgram (i);
+        const auto& f = factoryPresets[i];
+        const auto out = run ({ f.warm, f.color, f.rust, f.wobble, f.aggression, f.mode }, song);
+        juce::MemoryBlock saved;
+        p.getStateInformation (saved);
+        q.setStateInformation (saved.getData(), (int) saved.getSize());
+        const double level = rmsDb (out, 0, half) - rmsDb (song, 0, half);
+        check (! p.presetIsModified() && q.getCurrentProgram() == i && ! q.presetIsModified() && std::abs (level) < 3.0,
+               juce::String ("preset ") + f.name + " (" + f.use + "), level change " + db (level));
+        writeWav (out, outDir.getChildFile ("preset-" + juce::String (i) + ".wav"));
+    }
+
     // ---- CPU ---------------------------------------------------------------------------
     for (auto [name, s] : { std::pair { "all at zero", Settings {} }, std::pair { "warm only", Settings { 1 } }, std::pair { "everything full", Settings { 1, 1, 1, 1, 1, 2 } } })
     {
@@ -347,9 +368,9 @@ int main (int argc, char** argv)
             apply (p, s);
             editor.setSize (width, juce::roundToInt ((float) width * Layout::viewH / Layout::viewW));
             editor.refresh();
-            writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f), outDir.getChildFile (name));
+                        writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f), outDir.getChildFile (name));
         };
-        auto& reels = editor.getReels();
+        auto& reels = editor.getMachine();
         shoot ("ui-zero.png", {}, 1598);
         for (int i = 0; i < 20; ++i) reels.advance (0.033f, true, 0);
         reels.render();
@@ -358,13 +379,17 @@ int main (int argc, char** argv)
         reels.render();
         shoot ("ui-full.png", { 1, 1, 1, 1, 1, 2 }, 1598);
         shoot ("ui-small.png", { 0.7f, 0.4f, 0.5f, 0.6f, 0.5f, 1 }, 880);
+        p.setCurrentProgram (6);
+        shoot ("ui-dark.png", { 0.45f, -1.0f, 0.28f, 0.48f, 0, 1 }, 1598);
+        editor.setSize (1598, 909);
+        reels.matchScreen();
 
         const auto t0 = juce::Time::getHighResolutionTicks();
         for (int i = 0; i < 300; ++i) { reels.advance (0.033f, true, 0.5f); reels.render(); }
         const double render = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) / 300.0;
-        juce::Image screen (juce::Image::ARGB, 880, 501, true, juce::SoftwareImageType());
+        juce::Image screen (juce::Image::ARGB, 1598, 909, true, juce::SoftwareImageType());
         const auto t1 = juce::Time::getHighResolutionTicks();
-        for (int i = 0; i < 100; ++i) { juce::Graphics g (screen); g.setOrigin (reels.getPosition()); reels.paint (g); }
+        for (int i = 0; i < 100; ++i) { juce::Graphics g (screen); g.setOrigin (reels.getPosition()); g.reduceClipRegion (reels.getMovingArea()); reels.paint (g); }
         const double paint = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t1) / 100.0;
         std::cout << "     moving tape: " << juce::String (render * 1000, 2) << " ms to turn + " << juce::String (paint * 1000, 2)
                   << " ms to draw = " << juce::String ((render + paint) * 3000, 1) << "% of one core at 30 frames a second\n";

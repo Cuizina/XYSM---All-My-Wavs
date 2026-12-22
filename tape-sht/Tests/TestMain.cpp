@@ -161,6 +161,7 @@ int main (int argc, char** argv)
                 p.setCurrentProgram (1 + (f - 150) / 20 * 3 % (numFactoryPresets - 1));
             editor.getMachine().advance (0.04f, true, 0.0f);
             editor.getMachine().repaint();
+            editor.matchScreen();
             editor.getMachine().matchScreen();
             editor.getMachine().render();
             editor.refresh();
@@ -380,12 +381,15 @@ int main (int argc, char** argv)
     {
         TapeShtProcessor p;
         TapeShtEditor editor (p);
-        auto shoot = [&] (const char* name, const Settings& s, int width)
+        auto shoot = [&] (const char* name, const Settings& s, int width, float screenScale = 1.0f)
         {
             apply (p, s);
             editor.setSize (width, juce::roundToInt ((float) width * Layout::viewH / Layout::viewW));
+            editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale);     // learns the screen's scale
+            editor.matchScreen();
+            editor.getMachine().matchScreen();
             editor.refresh();
-                        writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f), outDir.getChildFile (name));
+            writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale), outDir.getChildFile (name));
         };
         auto& reels = editor.getMachine();
         shoot ("ui-zero.png", {}, (int) Layout::viewW);
@@ -396,20 +400,41 @@ int main (int argc, char** argv)
         reels.render();
         shoot ("ui-full.png", { 1, 1, 1, 1, 1, 2 }, (int) Layout::viewW);
         shoot ("ui-small.png", { 0.7f, 0.4f, 0.5f, 0.6f, 0.5f, 1 }, 880);
+        shoot ("ui-retina.png", { 0.35f, -0.5f, 0.6f, 0.25f, 0.3f, 0 }, (int) Layout::viewW, 2.0f);
         p.setCurrentProgram (6);
         shoot ("ui-dark.png", { 0.45f, -1.0f, 0.28f, 0.48f, 0, 1 }, (int) Layout::viewW);
-        editor.setSize ((int) Layout::viewW, (int) Layout::viewH);
-        reels.matchScreen();
 
-        const auto t0 = juce::Time::getHighResolutionTicks();
-        for (int i = 0; i < 300; ++i) { reels.advance (0.033f, true, 0.5f); reels.render(); }
-        const double render = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) / 300.0;
-        juce::Image screen (juce::Image::ARGB, (int) Layout::viewW, (int) Layout::viewH, true, juce::SoftwareImageType());
-        const auto t1 = juce::Time::getHighResolutionTicks();
-        for (int i = 0; i < 100; ++i) { juce::Graphics g (screen); g.setOrigin (reels.getPosition()); g.reduceClipRegion (reels.getMovingArea()); reels.paint (g); }
-        const double paint = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t1) / 100.0;
-        std::cout << "     moving tape: " << juce::String (render * 1000, 2) << " ms to turn + " << juce::String (paint * 1000, 2)
-                  << " ms to draw = " << juce::String ((render + paint) * 3000, 1) << "% of one core at 30 frames a second\n";
+        // How much work the moving tape is, on a plain and on a sharp (Retina) screen.
+        for (const auto& [name, width, screenScale] : { std::tuple { "largest window", (int) Layout::viewW, 1.0f },
+                                                        std::tuple { "usual window, Retina", 880, 2.0f },
+                                                        std::tuple { "largest window, Retina", (int) Layout::viewW, 2.0f } })
+        {
+            editor.setSize (width, juce::roundToInt ((float) width * Layout::viewH / Layout::viewW));
+            editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale);
+            reels.matchScreen();
+            const auto timed = [] (int times, auto&& work)
+            {
+                const auto start = juce::Time::getHighResolutionTicks();
+                for (int i = 0; i < times; ++i) work();
+                return juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start) / times;
+            };
+            const double render = timed (200, [&] { reels.advance (0.033f, true, 0.5f); reels.render(); });
+            juce::Image screen (juce::Image::ARGB, juce::roundToInt ((float) editor.getWidth() * screenScale),
+                                juce::roundToInt ((float) editor.getHeight() * screenScale), true, juce::SoftwareImageType());
+            const double paint = timed (60, [&]
+            {
+                juce::Graphics g (screen);
+                g.addTransform (juce::AffineTransform::scale (screenScale));
+                g.setOrigin (reels.getPosition());
+                g.reduceClipRegion (reels.getMovingArea());
+                reels.paint (g);
+            });
+            float v = 0.0f;
+            const double knob = timed (30, [&] { v = v > 0.5f ? 0.2f : 0.8f; apply (p, { v }); editor.matchScreen(); editor.refresh(); });
+            std::cout << "     " << name << ": tape " << juce::String (render * 1000, 2) << " ms to turn + " << juce::String (paint * 1000, 2)
+                      << " ms to draw = " << juce::String ((render + paint) * 3000, 1) << "% of one core; a knob move takes "
+                      << juce::String (knob * 1000, 2) << " ms\n";
+        }
 
         apply (p, {});
         editor.refresh();

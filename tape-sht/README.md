@@ -29,8 +29,8 @@ Wide Azz Sht (guitars and synths), Dusty Sht (lo-fi keys and beats), Seasick Sht
 (warped and wavy), Dumpster Sht (totally trashed). They live in `Source/PluginProcessor.h`.
 
 ## Artwork
-`tools/design.png` is the original design. The tape machine was enlarged from it
-with `tools/enlarge.py`; the reels and the tape's path are drawn by the script below. `tools/prepare-art.py` cuts it into the
+`tools/design.png` is the original design. `tools/enlarge.py` made it
+twice the size; the knobs, slider handle, reels and tape are drawn by the script below. `tools/prepare-art.py` cuts it into the
 moving layers in `Resources/`. Run it again if the design changes.
 
 ## Install

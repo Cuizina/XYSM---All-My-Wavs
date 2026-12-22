@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(TapeSht VERSION 1.2.0 LANGUAGES C CXX)
+project(TapeSht VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,15 +48,15 @@ juce_add_plugin(TapeSht
     HARDENED_RUNTIME_ENABLED TRUE)
 
 juce_add_binary_data(TapeShtAssets SOURCES
-    Resources/panel.png
-    Resources/rings.png
-    Resources/caps.png
+    Resources/panel.jpg
+    Resources/rings.jpg
+    Resources/caps.jpg
     Resources/window.jpg
     Resources/shine.jpg
     Resources/reels.jpg
     Resources/metal.png
     Resources/rollers.jpg
-    Resources/slider.png
+    Resources/slider.jpg
     Resources/title.png)
 
 target_sources(TapeSht PRIVATE

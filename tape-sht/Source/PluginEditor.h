@@ -4,6 +4,8 @@
 #include "PluginProcessor.h"
 #include "Layout.h"
 
+struct Sampler;
+
 // The tape machine in the middle. Lives in its own opaque component so that a
 // moving tape only ever redraws this part of the window. Its picture is made at
 // the screen's own resolution, so it is as sharp as the screen allows.
@@ -52,7 +54,8 @@ private:
     float speed = 0.0f, motor = 0.0f, tapePosition = 0.0f;
 };
 
-// The whole face is the original artwork, cut into layers by tools/prepare-art.py.
+// The whole face is the original artwork, cut into layers by tools/prepare-art.py and
+// put together at the screen's own resolution.
 // Rings light up as their knob turns, the caps and the slider move, the chosen
 // Mono / Stereo / Wide word glows, and the reels run while the song plays.
 class TapeShtEditor : public juce::AudioProcessorEditor,
@@ -67,6 +70,9 @@ public:
 
     // Brings the picture up to date with the knobs. Public for tests.
     void refresh();
+
+    // Remakes the picture if the window or screen has changed.
+    void matchScreen();
     TapeMachine& getMachine() { return machine; }
 
 private:
@@ -105,13 +111,20 @@ private:
     void drawSlider (float value);
     void drawModeWords (int selected);
     juce::AffineTransform toView() const;
-    void repaintArt (juce::Rectangle<int> area);
+    juce::Rectangle<int> facePixels (Layout::Area) const;
+    void repaintFace (juce::Rectangle<int> area);
 
     TapeShtProcessor& processor;
     juce::LookAndFeel_V4 look;
 
-    juce::Image panel, rings, caps, handle, titleInk;   // layers, never changed
-    juce::Image face;                         // what is shown
+    juce::Image panelArt, ringArt, capArt, handleArt, titleArt;     // as loaded
+    juce::Image panel, rings[Layout::numKnobs], titleInk;           // at screen resolution
+    std::unique_ptr<Sampler> caps, handle;
+    juce::Image face;                                               // what is shown
+    float detail = 0.0f, screenScale = 1.0f;                        // face pixels per panel pixel
+    int lastWidth = 0;
+    double renderTime = 0.0;                                        // seconds to turn the tape, averaged
+    bool skipFrame = false;
 
     TapeMachine machine;
     PresetBar presetBar { processor };

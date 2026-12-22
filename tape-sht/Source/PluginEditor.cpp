@@ -33,6 +33,12 @@ namespace
         w[3] = smoothstep (985.0f, 1055.0f, x);
     }
 
+    // The square around a knob that its light can reach.
+    Area ringBox (int knob)
+    {
+        return { std::floor (ringCentre[knob].x) - ringCrop / 2, std::floor (ringCentre[knob].y) - ringCrop / 2, (float) ringCrop, (float) ringCrop };
+    }
+
     juce::uint8 toByte (float v) { return (juce::uint8) juce::jlimit (0, 255, (int) (v + 0.5f)); }
 
     juce::Image load (const char* data, int size, juce::Image::PixelFormat format = juce::Image::ARGB)
@@ -44,6 +50,12 @@ namespace
     juce::PixelARGB* pixels (const juce::Image::BitmapData& d, int x, int y)
     {
         return reinterpret_cast<juce::PixelARGB*> (d.getPixelPointer (x, y));
+    }
+
+    // From panel positions to face pixels. Whole numbers are the middle of a panel pixel.
+    juce::AffineTransform toFace (float detail)
+    {
+        return juce::AffineTransform::translation (0.5f - viewX, 0.5f - viewY).scaled (detail);
     }
 }
 
@@ -127,8 +139,8 @@ bool TapeMachine::matchScreen()
     if (getWidth() <= 0 || getHeight() <= 0)
         return false;
 
-    // Past 1.5 the artwork has no more to give, so very large windows are stretched.
-    const float wanted = juce::jmin (1.5f, scale * screenScale);
+    // Past this the artwork has no more to give, so very large windows are stretched.
+    const float wanted = juce::jmin (windowDetail, scale * screenScale);
     if (std::abs (wanted - detail) < 0.002f)
         return false;
 
@@ -161,8 +173,9 @@ void TapeMachine::build (float pixelsPerPanelPixel)
     picture = base.createCopy();
 
     // Each reel and roller is unrolled a little finer than the screen, so that turning it
-    // is one quick look-up per pixel.
-    constexpr float over = 2.5f;
+    // is one quick look-up per pixel. Big windows on sharp screens need less extra, and
+    // keeping the unrolled copies small keeps them quick to read.
+    const float over = juce::jmin (2.5f, juce::jmax (1.25f, 2.8f / detail));
     const Sampler reel (reelArt, step * windowDetail / over), metal (metalArt, step * windowDetail / over),
                   roller (rollerArt, step * windowDetail / over);
 
@@ -325,12 +338,11 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
 {
     setOpaque (true);
 
-    panel  = load (BinaryData::panel_png,  BinaryData::panel_pngSize);
-    rings  = load (BinaryData::rings_png,  BinaryData::rings_pngSize);
-    caps   = load (BinaryData::caps_png,   BinaryData::caps_pngSize);
-    handle = load (BinaryData::slider_png, BinaryData::slider_pngSize);
-    titleInk = load (BinaryData::title_png, BinaryData::title_pngSize);
-    face = panel.createCopy();
+    panelArt  = load (BinaryData::panel_jpg,  BinaryData::panel_jpgSize);
+    ringArt   = load (BinaryData::rings_jpg,  BinaryData::rings_jpgSize);
+    capArt    = load (BinaryData::caps_jpg,   BinaryData::caps_jpgSize);
+    handleArt = load (BinaryData::slider_jpg, BinaryData::slider_jpgSize);
+    titleArt  = load (BinaryData::title_png,  BinaryData::title_pngSize);
     std::fill (std::begin (shown), std::end (shown), 99.0f);
 
     addAndMakeVisible (machine);
@@ -399,6 +411,12 @@ TapeShtEditor::~TapeShtEditor()
 
 void TapeShtEditor::timerCallback()
 {
+    // While the window is being dragged the old picture is stretched; it is made
+    // afresh once the size settles.
+    const bool settled = getWidth() == lastWidth;
+    lastWidth = getWidth();
+    if (settled)
+        matchScreen();
     refresh();
 
     const auto now = juce::Time::getMillisecondCounter();
@@ -415,18 +433,64 @@ void TapeShtEditor::timerCallback()
     const bool running = processor.isSongPlaying() && blocks != 0 && now - lastBlockTime < 300;
 
     const bool moved = machine.advance (seconds, running, processor.apvts.getRawParameterValue (ParamIDs::wobble)->load());
-    if (machine.matchScreen())
+    if (settled && machine.matchScreen())
         machine.repaint();
-    else if (moved)
+    else if (moved && (renderTime < 0.010 || (skipFrame = ! skipFrame) == false))
     {
+        // On a slow computer with a huge window, every other frame is enough.
+        const auto start = juce::Time::getHighResolutionTicks();
         machine.render();
+        renderTime += 0.1 * (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start) - renderTime);
         machine.repaint (machine.getMovingArea());
     }
+}
+
+void TapeShtEditor::matchScreen()
+{
+    const float wanted = juce::jmin (artDetail, (float) getWidth() / viewW * screenScale);
+    if (getWidth() <= 0 || std::abs (wanted - detail) < 0.0005f)
+        return;
+
+    detail = wanted;
+    const float step = 1.0f / detail;
+
+    // The part of a picture that lands on these face pixels. (left, top) is the panel
+    // position of the picture's corner.
+    auto resample = [step] (const juce::Image& art, juce::Rectangle<int> area, float left, float top)
+    {
+        juce::Image result (juce::Image::ARGB, area.getWidth(), area.getHeight(), false, juce::SoftwareImageType());
+        const Sampler in (art, step * artDetail);
+        juce::Image::BitmapData out (result, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < area.getHeight(); ++y)
+            for (int x = 0; x < area.getWidth(); ++x)
+                *pixels (out, x, y) = in.at ((viewX - left + ((float) (area.getX() + x) + 0.5f) * step) * artDetail,
+                                             (viewY - top  + ((float) (area.getY() + y) + 0.5f) * step) * artDetail);
+        return result;
+    };
+
+    panel = resample (panelArt, { juce::roundToInt (viewW * detail), juce::roundToInt (viewH * detail) }, 0.0f, 0.0f);
+    face = panel.createCopy();
+    for (int i = 0; i < numKnobs; ++i)
+    {
+        const auto box = ringBox (i);
+        rings[i] = resample (ringArt, facePixels (box), box.x - (float) (i * ringCrop), box.y);
+    }
+    titleInk = resample (titleArt, facePixels (title), title.x, title.y);
+    caps   = std::make_unique<Sampler> (capArt,    step * capDetail);
+    handle = std::make_unique<Sampler> (handleArt, step * handleDetail);
+
+    std::fill (std::begin (shown), std::end (shown), 99.0f);
+    shownMode = -1;
+    refresh();
+    repaint();
 }
 
 void TapeShtEditor::refresh()
 {
     presetBar.refresh();
+    if (face.isNull())
+        return;
+
     bool turned = false;
     for (int i = 0; i < numKnobs; ++i)
     {
@@ -466,51 +530,40 @@ void TapeShtEditor::drawKnob (int index, float value)
     const float amount = std::abs (value);
     const float turned = twoWay ? 0.5f * value : value - 0.5f;     // -0.5 .. 0.5 of the knob's travel
 
-    const int x0 = (int) ringCentre[index].x - ringCrop / 2, y0 = (int) ringCentre[index].y - ringCrop / 2;
+    const auto box = facePixels (ringBox (index));
     const auto colour = twoWay && value < 0 ? darkSide : ringColours[index];
     const float brightness = 0.5f + 0.5f * amount;
 
     {
-        const juce::Image::BitmapData still (panel, x0, y0, ringCrop, ringCrop);
-        const juce::Image::BitmapData lit (rings, index * ringCrop, 0, ringCrop, ringCrop);
-        const juce::Image::BitmapData cap (caps, juce::Image::BitmapData::readOnly);
-        juce::Image::BitmapData out (face, x0, y0, ringCrop, ringCrop, juce::Image::BitmapData::readWrite);
-        const int capRows = caps.getHeight() / numKnobs;
-        const float capAngles = (float) caps.getWidth();
+        const juce::Image::BitmapData still (panel, box.getX(), box.getY(), box.getWidth(), box.getHeight());
+        const juce::Image::BitmapData lit (rings[index], juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData out (face, box.getX(), box.getY(), box.getWidth(), box.getHeight(), juce::Image::BitmapData::readWrite);
+        const float spin = turned * twoPi * 0.75f, c = std::cos (spin), sn = std::sin (spin);
 
-        for (int y = 0; y < ringCrop; ++y)
-            for (int x = 0; x < ringCrop; ++x)
+        for (int y = 0; y < box.getHeight(); ++y)
+            for (int x = 0; x < box.getWidth(); ++x)
             {
                 const auto& s = *pixels (still, x, y);
                 float r = s.getRed(), g = s.getGreen(), b = s.getBlue();
 
-                const float cx = (float) (x + x0) - capCentre[index].x, cy = (float) (y + y0) - capCentre[index].y;
+                const float px = viewX + ((float) (box.getX() + x) + 0.5f) / detail - 0.5f, py = viewY + ((float) (box.getY() + y) + 0.5f) / detail - 0.5f;
+                const float cx = px - capCentre[index].x, cy = py - capCentre[index].y;
                 const float cr = std::sqrt (cx * cx + cy * cy);
+                const float edge = juce::jlimit (0.0f, 1.0f, (capRadius - cr) * detail + 0.5f);
 
-                if (cr < (float) capRadius)
+                if (edge > 0.0f)
                 {
-                    float a = (std::atan2 (cy, cx) / twoPi - turned * 0.75f + 2.0f) * capAngles;
-                    a = std::fmod (a, capAngles);
-                    const int a0 = (int) a % caps.getWidth(), a1 = (a0 + 1) % caps.getWidth();
-                    const int r0 = (int) cr;
-                    const float fa = a - std::floor (a), fr = cr - (float) r0;
-                    const float edge = juce::jmin (1.0f, (float) capRadius - cr);
-                    const auto* p00 = pixels (cap, a0, index * capRows + r0);
-                    const auto* p01 = pixels (cap, a1, index * capRows + r0);
-                    const auto* p10 = pixels (cap, a0, index * capRows + r0 + 1);
-                    const auto* p11 = pixels (cap, a1, index * capRows + r0 + 1);
-                    auto apply = [&] (float light, float v00, float v01, float v10, float v11)
-                    {
-                        const float t = (v00 + fa * (v01 - v00)) * (1.0f - fr) + (v10 + fa * (v11 - v10)) * fr;
-                        return light * (1.0f + edge * (t / 128.0f - 1.0f));
-                    };
-                    r = apply (r, p00->getRed(),   p01->getRed(),   p10->getRed(),   p11->getRed());
-                    g = apply (g, p00->getGreen(), p01->getGreen(), p10->getGreen(), p11->getGreen());
-                    b = apply (b, p00->getBlue(),  p01->getBlue(),  p10->getBlue(),  p11->getBlue());
+                    // still light x turning metal (128 means "as lit")
+                    const auto t = caps->at ((capCell * 0.5f + cx * c + cy * sn) * capDetail,
+                                             (capCell * ((float) index + 0.5f) - cx * sn + cy * c) * capDetail);
+                    auto apply = [edge] (float light, float metal) { return light * (1.0f + edge * (metal / 128.0f - 1.0f)); };
+                    r = apply (r, t.getRed());
+                    g = apply (g, t.getGreen());
+                    b = apply (b, t.getBlue());
                 }
                 else if (amount > 0.0f)
                 {
-                    const float dx = (float) (x + x0) - ringCentre[index].x, dy = (float) (y + y0) - ringCentre[index].y;
+                    const float dx = px - ringCentre[index].x, dy = py - ringCentre[index].y;
                     const float rr = std::sqrt (dx * dx + dy * dy);
                     const float off = std::abs (rr - ringRadius[index]);
 
@@ -527,7 +580,7 @@ void TapeShtEditor::drawKnob (int index, float value)
                         on *= smoothstep (-soft * 0.5f, soft * 0.5f, at) + smoothstep (360.0f - soft, 360.0f, reach) * (1.0f - smoothstep (0.0f, soft * 0.5f, at));
                     on = juce::jmin (1.0f, on);
 
-                    const float zone = smoothstep (63.0f, 67.0f, cr) * (1.0f - smoothstep (112.0f, 120.0f, rr));
+                    const float zone = smoothstep (68.5f, 71.0f, cr) * (1.0f - smoothstep (112.0f, 120.0f, rr));
                     const float m = on * zone;
                     if (m > 0.0f)
                     {
@@ -559,33 +612,38 @@ void TapeShtEditor::drawKnob (int index, float value)
             }
     }
 
-    // The orange pointer.
+    // The orange pointer, set into the metal.
     juce::Graphics g (face);
+    g.addTransform (toFace (detail));
     const auto spin = juce::AffineTransform::rotation (turned * twoPi * 0.75f)
-                          .translated (capCentre[index].x + 0.5f, capCentre[index].y + 0.5f);
-    juce::Path mark, shade;
-    shade.addRoundedRectangle (-3.2f, -56.5f, 6.4f, 31.5f, 3.0f);
-    mark.addRoundedRectangle (-2.2f, -55.5f, 4.4f, 29.5f, 2.0f);
-    g.setColour (juce::Colour (40, 14, 4).withAlpha (0.55f));
+                          .translated (capCentre[index].x, capCentre[index].y);
+    juce::Path mark, shade, glint;
+    shade.addRoundedRectangle (-3.1f, -51.6f, 6.2f, 27.7f, 3.0f);
+    mark.addRoundedRectangle (-2.2f, -50.7f, 4.4f, 25.9f, 2.1f);
+    glint.addRoundedRectangle (-1.3f, -49.6f, 1.0f, 23.7f, 0.5f);
+    g.setColour (juce::Colour (28, 10, 4).withAlpha (0.75f));
     g.fillPath (shade, spin);
     g.setColour (juce::Colour (232, 92, 22));
     g.fillPath (mark, spin);
+    g.setColour (juce::Colour (255, 176, 110).withAlpha (0.55f));
+    g.fillPath (glint, spin);
 
-    repaintArt ({ x0, y0, ringCrop, ringCrop });
+    repaintFace (box);
 }
 
 // Colours the title's paint towards whichever knobs are up.
 void TapeShtEditor::drawTitle()
 {
-    const int x0 = (int) title.x, y0 = (int) title.y, w = titleInk.getWidth(), h = titleInk.getHeight();
+    const auto box = facePixels (title);
+    const int w = box.getWidth(), h = box.getHeight();
     {
-        const juce::Image::BitmapData still (panel, x0, y0, w, h), ink (titleInk, juce::Image::BitmapData::readOnly);
-        juce::Image::BitmapData out (face, x0, y0, w, h, juce::Image::BitmapData::readWrite);
+        const juce::Image::BitmapData still (panel, box.getX(), box.getY(), w, h), ink (titleInk, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData out (face, box.getX(), box.getY(), w, h, juce::Image::BitmapData::readWrite);
 
         for (int x = 0; x < w; ++x)
         {
             float weight[numKnobs], total = 0.0f, r = 0.0f, g = 0.0f, b = 0.0f;
-            titleWeights ((float) (x + x0), weight);
+            titleWeights (viewX + (float) (box.getX() + x) / detail, weight);
             for (int i = 0; i < numKnobs; ++i)
             {
                 const float amount = weight[i] * std::abs (shown[i]);
@@ -608,26 +666,45 @@ void TapeShtEditor::drawTitle()
             }
         }
     }
-    repaintArt ({ x0, y0, w, h });
+    repaintFace (box);
 }
 
 void TapeShtEditor::drawSlider (float value)
 {
-    const juce::Rectangle<int> area ((int) slotX0 - 40, 815, (int) (slotX1 - slotX0) + 80, 84);
-    juce::Graphics g (face);
-    g.drawImage (panel, area.getX(), area.getY(), area.getWidth(), area.getHeight(),
-                 area.getX(), area.getY(), area.getWidth(), area.getHeight());
-
+    const auto area = facePixels ({ slotX0 - 40.0f, 815.0f, slotX1 - slotX0 + 80.0f, 84.0f });
     const float x = slotX0 + value * (slotX1 - slotX0);
-    for (int i = 0; i < 6; ++i)      // soft shadow
     {
-        g.setColour (juce::Colours::black.withAlpha (0.10f));
-        g.fillRoundedRectangle (juce::Rectangle<float> (36.0f + (float) i * 2.0f, 60.0f + (float) i * 2.0f).withCentre ({ x, slotY + 4.0f }), 13.0f);
+        juce::Graphics g (face);
+        g.drawImage (panel, area.getX(), area.getY(), area.getWidth(), area.getHeight(),
+                     area.getX(), area.getY(), area.getWidth(), area.getHeight());
+        g.addTransform (toFace (detail));
+        for (int i = 0; i < 6; ++i)      // soft shadow
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.10f));
+            g.fillRoundedRectangle (juce::Rectangle<float> (36.0f + (float) i * 2.0f, 60.0f + (float) i * 2.0f).withCentre ({ x, slotY + 4.0f }), 13.0f);
+        }
     }
-    g.setOpacity (1.0f);
-    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    g.drawImageTransformed (handle, juce::AffineTransform::translation (-handleX, -handleY).scaled (handleScale).translated (x, slotY));
-    repaintArt (area);
+
+    const auto spot = facePixels ({ x - handleW * 0.5f - 1.0f, slotY - handleH * 0.5f - 1.0f, handleW + 3.0f, handleH + 3.0f });
+    {
+        juce::Image::BitmapData out (face, spot.getX(), spot.getY(), spot.getWidth(), spot.getHeight(), juce::Image::BitmapData::readWrite);
+        for (int py = 0; py < spot.getHeight(); ++py)
+            for (int px = 0; px < spot.getWidth(); ++px)
+            {
+                const float dx = viewX + ((float) (spot.getX() + px) + 0.5f) / detail - 0.5f - x;
+                const float dy = viewY + ((float) (spot.getY() + py) + 0.5f) / detail - 0.5f - slotY;
+                const float qx = std::abs (dx) - handleW * 0.5f + handleCorner, qy = std::abs (dy) - handleH * 0.5f + handleCorner;
+                const float outside = std::hypot (juce::jmax (qx, 0.0f), juce::jmax (qy, 0.0f)) + juce::jmin (juce::jmax (qx, qy), 0.0f) - handleCorner;
+                const float cover = juce::jlimit (0.0f, 1.0f, 0.5f - outside * detail);
+                if (cover <= 0.0f)
+                    continue;
+                const auto t = handle->at ((handleCellW * 0.5f + dx) * handleDetail, (handleCellH * 0.5f + dy) * handleDetail);
+                auto& d = *pixels (out, px, py);
+                auto mix = [cover] (float under, float over) { return toByte (under + cover * (over - under)); };
+                d.setARGB (255, mix (d.getRed(), t.getRed()), mix (d.getGreen(), t.getGreen()), mix (d.getBlue(), t.getBlue()));
+            }
+    }
+    repaintFace (area);
 }
 
 void TapeShtEditor::drawModeWords (int selected)
@@ -640,21 +717,21 @@ void TapeShtEditor::drawModeWords (int selected)
 
     for (int i = 0; i < 3; ++i)
     {
-        const auto& w = modeWords[i];
-        for (int y = (int) w.y; y < (int) (w.y + w.h); ++y)
-            for (int x = (int) w.x; x < (int) (w.x + w.w); ++x)
+        const auto w = facePixels (modeWords[i]);
+        for (int y = w.getY(); y < w.getBottom(); ++y)
+            for (int x = w.getX(); x < w.getRight(); ++x)
             {
                 const auto& s = *pixels (still, x, y);
                 const float level = (s.getRed() + s.getGreen() + s.getBlue()) / 3.0f;
-                const float dx = (float) x - ringCentre[3].x, dy = (float) y - ringCentre[3].y;
+                const float dx = viewX + ((float) x + 0.5f) / detail - 0.5f - ringCentre[3].x, dy = viewY + ((float) y + 0.5f) / detail - 0.5f - ringCentre[3].y;
                 const float clear = smoothstep (91.0f, 93.0f, std::sqrt (dx * dx + dy * dy));   // not the ring itself
-                const float ink = clear * smoothstep (48.0f, 92.0f, level);
+                const float ink = clear * smoothstep (45.0f, 115.0f, level);
                 auto& d = *pixels (out, x, y);
                 const auto word = i == selected ? juce::Colour (250, 226, 60) : juce::Colour (s.getRed(), s.getGreen(), s.getBlue());
                 auto mix = [ink] (float under, float over) { return toByte (under + ink * (over - under)); };
                 d.setARGB (255, mix (d.getRed(), word.getRed()), mix (d.getGreen(), word.getGreen()), mix (d.getBlue(), word.getBlue()));
             }
-        repaintArt (juce::Rectangle<float> (w.x, w.y, w.w, w.h).toNearestInt());
+        repaintFace (w);
     }
 }
 
@@ -663,15 +740,29 @@ juce::AffineTransform TapeShtEditor::toView() const
     return juce::AffineTransform::translation (-viewX, -viewY).scaled ((float) getWidth() / viewW, (float) getHeight() / viewH);
 }
 
-void TapeShtEditor::repaintArt (juce::Rectangle<int> area)
+juce::Rectangle<int> TapeShtEditor::facePixels (Area area) const
 {
-    repaint (area.toFloat().transformedBy (toView()).getSmallestIntegerContainer().expanded (1));
+    return juce::Rectangle<float> ((area.x - viewX) * detail, (area.y - viewY) * detail, area.w * detail, area.h * detail)
+               .getSmallestIntegerContainer().getIntersection (panel.getBounds());
+}
+
+void TapeShtEditor::repaintFace (juce::Rectangle<int> area)
+{
+    repaint (area.toFloat().transformedBy (juce::AffineTransform::scale ((float) getWidth()  / (float) face.getWidth(),
+                                                                         (float) getHeight() / (float) face.getHeight()))
+                 .getSmallestIntegerContainer().expanded (1));
 }
 
 void TapeShtEditor::paint (juce::Graphics& g)
 {
+    // A new screen or window size is picked up at the next tick; until then stretch.
+    screenScale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    if (face.isNull())
+        matchScreen();
+
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    g.drawImageTransformed (face, toView());
+    g.drawImageTransformed (face, juce::AffineTransform::scale ((float) getWidth()  / (float) face.getWidth(),
+                                                                (float) getHeight() / (float) face.getHeight()));
 }
 
 void TapeShtEditor::resized()

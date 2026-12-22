@@ -1,10 +1,15 @@
 #pragma once
 
-// Where things sit on the artwork, in pixels of Resources/panel.png (1678 x 937).
+// Where things sit on the design (1678 x 937 "panel pixels"). The pictures are bigger:
+// artDetail times for panel.jpg, rings.jpg and title.png.
+//
 // tools/prepare-art.py uses the same numbers.
 namespace Layout
 {
     struct Spot { float x, y; };
+    struct Area { float x, y, w, h; };
+
+    inline constexpr float artDetail = 2.0f;
 
     // Only the metal panel is shown, edge to edge: no rails, rim or background.
     inline constexpr float viewX = 69.0f, viewY = 34.0f, viewW = 1544.0f, viewH = 892.0f;
@@ -15,7 +20,8 @@ namespace Layout
     inline constexpr float ringRadius[numKnobs] = { 84.2f, 85.7f, 84.2f, 85.2f };
     inline constexpr Spot  capCentre[numKnobs]  = { { 229.5f, 295.0f }, { 230.0f, 575.5f }, { 1450.0f, 295.5f }, { 1450.5f, 575.5f } };
     inline constexpr int   ringCrop = 240;
-    inline constexpr int   capRadius = 59;
+    inline constexpr float capRadius = 68.5f;                    // with the grips round it
+    inline constexpr float capCell = 144.0f, capDetail = 3.0f;   // each square in caps.jpg
 
     inline constexpr float reelRadius = 196.0f, reelTop = 279.0f;
 
@@ -42,17 +48,16 @@ namespace Layout
     inline constexpr float windowX = 388.0f, windowY = 240.0f, windowDetail = 2.0f;
 
     // What the tape machine component covers, and the part of it that moves.
-    struct Area { float x, y, w, h; };
     inline constexpr Area machine { 392.0f, 244.0f, 896.0f, 566.0f };
     inline constexpr Area moving  { 428.0f, 276.0f, 822.0f, 484.0f };
 
     inline constexpr Area title { 512.0f, 76.0f, 640.0f, 176.0f };     // title.png
     inline constexpr Area presetBar { 667.0f, 45.0f, 348.0f, 40.0f };
 
-    // Aggression: first and last mark on the slot, and the handle picture.
+    // Aggression: first and last mark on the slot, and the handle in slider.jpg.
     inline constexpr float slotX0 = 664.1f, slotX1 = 1014.7f, slotY = 857.5f;
-    inline constexpr float handleX = 27.0f, handleY = 40.5f;     // centre inside slider.png
-    inline constexpr float handleScale = 0.86f;
+    inline constexpr float handleW = 38.0f, handleH = 64.0f, handleCorner = 9.5f;
+    inline constexpr float handleCellW = 44.0f, handleCellH = 72.0f, handleDetail = 4.0f;
 
     inline constexpr Area modeWords[3] = { { 1332, 652, 72, 34 }, { 1408, 658, 76, 32 }, { 1490, 652, 66, 34 } };
 }

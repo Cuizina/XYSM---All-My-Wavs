@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Makes tools/window-2x.png, logo-2x.png and title-2x.png: parts of the design at twice the
-size, sharpened with Real-ESRGAN (realesr-general-x4v3, BSD-3-Clause,
+"""Makes tools/design-2x.png: the design at twice the size, sharpened with Real-ESRGAN
+(realesr-general-x4v3, BSD-3-Clause,
 https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
 
-    enlarge.py realesr-general-x4v3.pth design.png window-2x.png 388 240 1292 814
-    enlarge.py realesr-general-x4v3.pth design.png logo-2x.png 1436 846 1604 892
-    enlarge.py realesr-general-x4v3.pth design.png title-2x.png 452 34 1212 240
+    enlarge.py realesr-general-x4v3.pth design.png design-2x.png 0 0 1678 937
 
 Needs numpy, opencv, onnx, onnxruntime.
 """

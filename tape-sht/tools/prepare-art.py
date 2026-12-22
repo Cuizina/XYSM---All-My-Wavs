@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Turns the finished design (tools/design.png) into the layers the plug-in moves.
 
-    panel.png   the whole face with ring lights off, no slider handle, and only the
-                still lighting left on the reels and knob caps
-    rings.png   the four ring areas fully lit (Warm, Color, Rust, Wobble side by side)
-    caps.png    the rust and scratches of each knob cap, unrolled (angle x radius)
+    panel.jpg   the whole face at twice the size, with ring lights off, no slider
+                handle, and only the still lighting on the reels and knobs
+    rings.jpg   the four ring areas fully lit (Warm, Color, Rust, Wobble side by side)
+    caps.jpg    what turns on each knob, one above the other, at three times the size
     window.jpg  the tape machine at twice the size, with only light where the reels go
     shine.jpg   the still glints on the reels, same size as window.jpg
     reels.jpg   the turning reels, one above the other, at twice the size
     metal.png   how shiny each point of reels.jpg is
     rollers.jpg the marks that turn on the six rollers
     title.png   where the title's paint is, so the knobs can colour it
-    slider.png  the Aggression handle, cut out
+    slider.jpg  the Aggression handle, at four times the size
 
 A turning part is drawn as (still lighting) x (turning texture), so the shine stays
 where the lamp is while the rust and spokes move. Needs numpy, scipy, opencv.
@@ -24,15 +24,18 @@ from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "Resources")
 
-design = cv2.imread(os.path.join(HERE, "design.png")).astype(np.float32)
+# Everything is worked out in the design's own pixels ("panel pixels") and drawn at twice
+# that. design-2x.png is design.png made bigger and sharper by tools/enlarge.py.
+design = cv2.imread(os.path.join(HERE, "design-2x.png")).astype(np.float32)
 H, W = design.shape[:2]
 YY, XX = np.mgrid[0:H, 0:W].astype(np.float32)
+YY, XX = (YY + 0.5) / 2 - 0.5, (XX + 0.5) / 2 - 0.5
 panel = design.copy()
 
 # Keep these in step with Source/Layout.h.
 RINGS = [(235.4, 297.7, 84.2), (234.6, 575.8, 85.7), (1442.6, 297.3, 84.2), (1443.4, 574.3, 85.2)]
 CAPS = [(229.5, 295.0), (230.0, 575.5), (1450.0, 295.5), (1450.5, 575.5)]
-CAP_R, CAP_ANGLES = 59, 720
+CAP_R, SKIRT_R, CAP_CELL = 59, 68.5, 144
 REELS = [(629.0, 409.4), (1046.0, 409.4)]
 REEL_R, REEL_TOP = 196, 279
 RING_CROP = 240
@@ -46,176 +49,6 @@ def smooth(e0, e1, x):
 def write(name, img):
     cv2.imwrite(os.path.join(OUT, name), np.clip(img + 0.5, 0, 255).astype(np.uint8),
                 [cv2.IMWRITE_PNG_COMPRESSION, 9])
-
-
-def unroll(img, cx, cy, radius, angles):
-    th = np.arange(angles) * 2 * np.pi / angles
-    r = np.arange(radius + 2)
-    R, T = np.meshgrid(r, th, indexing="ij")
-    y, x = cy + R * np.sin(T), cx + R * np.cos(T)
-    return np.stack([map_coordinates(img[..., c], [y, x], order=1, mode="nearest") for c in range(3)], -1), y, x
-
-
-def roll_up(polar, cx, cy, radius):
-    """Polar image back to panel pixels. Returns values and the disc's soft edge."""
-    r = np.hypot(XX - cx, YY - cy)
-    a = (np.arctan2(YY - cy, XX - cx) % (2 * np.pi)) * polar.shape[1] / (2 * np.pi)
-    padded = np.concatenate([polar, polar[:, :1]], 1)
-    m = r < radius + 1
-    out = np.zeros((H, W, 3), np.float32)
-    for c in range(3):
-        out[m, c] = map_coordinates(padded[..., c], [r[m], a[m]], order=1, mode="nearest")
-    return out, np.clip(radius - r, 0, 1)
-
-
-def angular_blur(p, valid, sigma):
-    n = gaussian_filter1d(p * valid[..., None], sigma, axis=1, mode="wrap")
-    d = gaussian_filter1d(valid, sigma, axis=1, mode="wrap")
-    return n / np.maximum(d, 1e-4)[..., None]
-
-
-# ---- Aggression slider ------------------------------------------------------
-# Cut the handle out, then rebuild the slot under it from clean pieces of itself.
-hx, hy = 703, 857.5
-box = (676, 817, 731, 900)
-crop = design[box[1]:box[3], box[0]:box[2]]
-yy, xx = np.mgrid[box[1]:box[3], box[0]:box[2]].astype(np.float32)
-qx, qy = np.abs(xx - hx) - (22 - 11), np.abs(yy - hy) - (37 - 11)
-sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - 11
-write("slider.png", np.dstack([crop, 255 * np.clip(0.5 - sd, 0, 1)]))
-
-# One tick-to-tick stretch of slot, repeated to the left. Ten even marks, 38.9 apart.
-pitch = 38.93
-slot = design[812:884].copy()
-rows = np.arange(72, dtype=np.float32)
-for x in range(655, 736):
-    sx = x + np.ceil((745.0 - x) / pitch) * pitch
-    slot[:, x] = cv2.remap(design[812:884], np.full((72, 1), sx, np.float32), rows[:, None], cv2.INTER_LINEAR)[:, 0]
-plain = design[812:884, 540:612]                      # bare metal left of the slot
-slot[:, 604:655] = plain[:, 20:71]
-end = design[840:876, 1024:1045][:, ::-1]             # rounded slot end, mirrored
-slot[28:64, 655 - end.shape[1]:655] = end
-blend = np.ones((72, W), np.float32)
-blend[:, :604] = 0
-blend[:, 736:] = 0
-blend = gaussian_filter1d(blend, 3, axis=1)[..., None] * smooth(0, 6, np.arange(72))[:, None, None]
-panel[812:884] += blend * (slot - panel[812:884])
-# The handle's shadow below the slot: bare metal again.
-x0, x1 = 660, 746
-w = smooth(x0, x0 + 12, np.arange(x0, x1)) * (1 - smooth(x1 - 12, x1, np.arange(x0, x1)))
-v = smooth(876, 884, np.arange(876, 912)) * (1 - smooth(904, 912, np.arange(876, 912)))
-clean = design[876:912, x0 - 110:x1 - 110]
-panel[876:912, x0:x1] += (v[:, None] * w[None])[..., None] * (clean - panel[876:912, x0:x1])
-
-# The word sits a touch lower so the handle never covers it.
-word, drop = design[883:917, 764:926].copy(), 4
-fade = smooth(764, 772, np.arange(764, 926)) * (1 - smooth(918, 926, np.arange(764, 926)))
-bare = design[883:883 + drop, 944:944 + 162]
-panel[883:883 + drop, 764:926] += fade[None, :, None] * (bare - panel[883:883 + drop, 764:926])
-panel[883 + drop:917 + drop, 764:926] += fade[None, :, None] * (word - panel[883 + drop:917 + drop, 764:926])
-
-# ---- Title, a little smaller and lower, to leave room for the presets above ---
-title = cv2.imread(os.path.join(HERE, "title-2x.png")).astype(np.float32)
-tx0, ty0, tx1, ty1 = 452, 34, 1212, 240
-TITLE_SCALE, TITLE_X, TITLE_Y = 0.80, 832.0, 167.0        # size, and where its middle goes
-old = design[ty0:ty1, tx0:tx1]
-spread = old.max(2) - old.min(2)
-paint = ((old.mean(2) > 62) & (spread < 26)).astype(np.uint8)
-count, labels, stats, _ = cv2.connectedComponentsWithStats(paint)
-paint = np.isin(labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] > 900]).astype(np.uint8)
-cover_up = cv2.dilate(paint, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
-bare = cv2.inpaint(old.astype(np.uint8), cover_up, 5, cv2.INPAINT_TELEA).astype(np.float32)
-# Brushed grain for the painted-out strokes.
-brush = np.random.default_rng(5).normal(size=(ty1 - ty0, tx1 - tx0)).astype(np.float32)
-brush = gaussian_filter1d(gaussian_filter1d(brush, 9, axis=1), 0.6, axis=0)
-bare += (brush / brush.std() * 2.2 * cv2.GaussianBlur(cover_up.astype(np.float32), (0, 0), 2))[..., None]
-panel[ty0:ty1, tx0:tx1] = bare
-strokes = cv2.resize(cv2.dilate(paint, np.ones((5, 5), np.uint8)), None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST).astype(np.float32)
-ink = smooth(55, 105, title.mean(2)) * cv2.GaussianBlur(strokes, (0, 0), 1.5)
-k = TITLE_SCALE / 2
-place = np.float32([[k, 0, TITLE_X - k * title.shape[1] / 2], [0, k, TITLE_Y - k * title.shape[0] / 2]])
-small = lambda img: cv2.warpAffine(cv2.GaussianBlur(img, (0, 0), 0.7), place, (W, H), flags=cv2.INTER_LINEAR)
-ink, colour = small(ink)[..., None], small(title)
-panel += ink * (np.maximum(colour, 96) - panel)
-write("title.png", 255 * ink[76:252, 512:1152, 0])         # where the paint is, for colouring it
-
-# ---- Corner screws ----------------------------------------------------------
-# The picture is cropped to the bare metal, so the screws move in from the edge.
-for (sx, sy), (nx, ny) in {(88, 54): (99, 64), (1592, 55): (1583, 64), (87, 910): (99, 898), (1596, 911): (1583, 898)}.items():
-    inward = 48 if sx < W / 2 else -48
-    near = lambda x, y: (1 - smooth(17, 23, np.hypot(XX - x, YY - y)))[..., None]
-    screw = np.roll(design, (ny - sy, nx - sx), (0, 1))
-    metal = np.roll(design, -inward, axis=1)
-    panel += near(sx, sy) * (metal - panel)
-    panel += near(nx, ny) * (screw - panel)
-
-# ---- ALL MY WAVS mark, 20% bigger, growing up and to the left ----------------
-logo = cv2.imread(os.path.join(HERE, "logo-2x.png")).astype(np.float32)
-lx0, ly0, lx1, ly1 = 1436, 846, 1604, 892
-wipe = smooth(1440, 1450, XX) * (1 - smooth(1592, 1600, XX)) * smooth(850, 855, YY) * (1 - smooth(884, 889, YY))
-# Cover the old one with the cleanest stretch of metal on the same height.
-tidiest = min(range(170, 330, 3), key=lambda s: design[846:892, 1436 - s:1604 - s].max())
-panel += wipe[..., None] * (np.roll(design, tidiest, axis=1) - panel)
-bigger = 1.2 / 2                       # logo-2x pixels to panel pixels
-ax, ay = 1590.0, 872.0                 # stays put while it grows: right edge, under the middle
-LOGO_UP = 9                            # then up a little, clear of the corner screw
-to_panel = np.float32([[bigger, 0, ax + 1.2 * (lx0 - ax)], [0, bigger, ay + 1.2 * (ly0 - ay) - LOGO_UP]])
-ink = smooth(44, 78, logo.mean(2))
-ink = cv2.warpAffine(ink, to_panel, (W, H), flags=cv2.INTER_AREA)
-paint = cv2.warpAffine(logo, to_panel, (W, H), flags=cv2.INTER_LINEAR)
-# Darkness underneath, soft and wide plus a tight drop shadow, and brighter letters.
-halo = np.clip(1.5 * cv2.GaussianBlur(cv2.dilate(ink, np.ones((5, 5))), (0, 0), 5.5), 0, 1)
-panel *= 1 - 0.62 * halo[..., None]
-shadow = np.roll(cv2.GaussianBlur(ink, (0, 0), 1.3), (3, 2), (0, 1))
-panel *= 1 - 0.85 * shadow[..., None]
-panel += ink[..., None] * (np.clip(np.maximum(paint, 92) * 1.55, 0, 215) - panel)
-
-# ---- Rings ------------------------------------------------------------------
-strip = np.zeros((RING_CROP, RING_CROP * 4, 3), np.float32)
-for i, (cx, cy, r0) in enumerate(RINGS):
-    ox, oy = int(cx) - RING_CROP // 2, int(cy) - RING_CROP // 2
-    strip[:, i * RING_CROP:(i + 1) * RING_CROP] = design[oy:oy + RING_CROP, ox:ox + RING_CROP]
-    r = np.hypot(XX - cx, YY - cy)
-    lo, hi = panel.min(2), panel.max(2)
-    sat = hi - lo
-    # Colour cast -> neutral, and lit segments down to dull glass.
-    zone = smooth(66, 72, r) * (1 - smooth(108, 122, r))
-    # leave the knob cap (it is not quite concentric) alone
-    cap = np.hypot(XX - CAPS[i][0], YY - CAPS[i][1])
-    zone *= smooth(63, 67, cap)
-    off = lo * 0.9 + 0.1 * hi
-    seg = smooth(r0 - 5.5, r0 - 4, r) * (1 - smooth(r0 + 4, r0 + 5.5, r))
-    off = off * (1 - seg) + seg * (20 + 0.16 * hi)
-    grey = off[..., None] * np.array([0.98, 1.0, 1.0], np.float32)
-    panel += zone[..., None] * (grey - panel)
-write("rings.png", strip)
-
-# ---- Knob caps --------------------------------------------------------------
-caps = []
-for cx, cy in CAPS:
-    # paint out the orange pointer; the plug-in draws its own
-    mask = np.zeros((H, W), np.uint8)
-    cv2.rectangle(mask, (int(cx) - 5, int(cy) - 60), (int(cx) + 6, int(cy) - 22), 255, -1)
-    x0, y0 = int(cx) - 80, int(cy) - 80
-    local = cv2.inpaint(panel[y0:y0 + 160, x0:x0 + 160].astype(np.uint8), mask[y0:y0 + 160, x0:x0 + 160], 5, cv2.INPAINT_TELEA)
-    clean = panel.copy()
-    clean[y0:y0 + 160, x0:x0 + 160] = local
-    p, _, _ = unroll(clean, cx, cy, CAP_R, CAP_ANGLES)
-    light = angular_blur(p, np.ones(p.shape[:2], np.float32), 22)
-    tex = np.clip(p / np.maximum(light, 4), 0, 1.99)
-    # the very middle is a point: no texture there
-    tex = 1 + (tex - 1) * smooth(2, 8, np.arange(p.shape[0]))[:, None, None]
-    caps.append(tex * 128)
-    still, edge = roll_up(light, cx, cy, CAP_R)
-    panel = clean + edge[..., None] * (still - clean)
-write("caps.png", np.concatenate(caps, 0))
-
-# ---- Tape machine -----------------------------------------------------------
-# The window comes sharpened from enlarge.py. The reels in the design are motion
-# blurred, so they are drawn again here, crisp, in the same rusty metal.
-WX, WY = 388, 240
-window = cv2.imread(os.path.join(HERE, "window-2x.png")).astype(np.float32)
-rng = np.random.default_rng(1978)
 
 
 def jpg(name, img):
@@ -233,6 +66,294 @@ def clouds(n, first, octaves):
         amp *= 0.55
     out /= total
     return (out - out.min()) / (out.max() - out.min())
+
+
+def cut(img, y0, y1, x0=0, x1=W // 2):
+    """A piece of a double-size picture, asked for in panel pixels. Changes write through."""
+    return img[2 * y0:2 * y1, 2 * x0:2 * x1]
+
+
+def span(a, b):
+    """Panel positions of the double-size pixels from a to b."""
+    return (np.arange(2 * a, 2 * b, dtype=np.float32) + 0.5) / 2 - 0.5
+
+
+# ---- Aggression slider ------------------------------------------------------
+# Rebuild the slot under the handle from clean pieces of itself. One tick-to-tick
+# stretch of slot, repeated to the left. Ten even marks, 38.9 apart.
+pitch = 38.93
+band = cut(design, 812, 884)
+slot = band.copy()
+rows = np.arange(144, dtype=np.float32)
+for i, x in zip(range(2 * 655, 2 * 736), span(655, 736)):
+    sx = 2 * (x + np.ceil((745.0 - x) / pitch) * pitch) + 0.5
+    slot[:, i] = cv2.remap(band, np.full((144, 1), sx, np.float32), rows[:, None], cv2.INTER_LINEAR)[:, 0]
+# Left of the first mark: bare metal, with the slot's rounded end (mirrored) faded into it.
+bare = cut(design, 812, 884, 556, 616)
+left = cut(slot, 0, 72, 600, 660)
+xs, ys = span(600, 660)[None, :], span(812, 884)[:, None]
+end = np.zeros_like(left)
+end[:, 2 * 34:] = band[:, 2 * (1679 - 660):2 * (1679 - 634)][:, ::-1]
+keep = smooth(634, 641, xs) * (1 - smooth(4.5, 8.5, np.abs(ys - 857.5)))
+keep = np.maximum(keep, 0)[..., None]
+join = smooth(650, 660, xs)[..., None]
+left[:] = join * left + (1 - join) * (bare + keep * (end - bare))
+blend = np.zeros((144, W), np.float32)
+blend[:, 2 * 604:2 * 736] = 1
+blend = gaussian_filter1d(blend, 6, axis=1)[..., None] * smooth(0, 12, rows)[:, None, None]
+cut(panel, 812, 884)[:] += blend * (slot - cut(panel, 812, 884))
+# The handle's shadow below the slot: bare metal again.
+x0, x1 = 660, 746
+w = smooth(x0, x0 + 12, span(x0, x1)) * (1 - smooth(x1 - 12, x1, span(x0, x1)))
+v = smooth(876, 884, span(876, 912)) * (1 - smooth(904, 912, span(876, 912)))
+part = cut(panel, 876, 912, x0, x1)
+part += (v[:, None] * w[None])[..., None] * (cut(design, 876, 912, x0 - 110, x1 - 110) - part)
+
+# The word sits a touch lower so the handle never covers it.
+word, drop = cut(design, 883, 917, 764, 926).copy(), 4
+fade = (smooth(764, 772, span(764, 926)) * (1 - smooth(918, 926, span(764, 926))))[None, :, None]
+part = cut(panel, 883, 883 + drop, 764, 926)
+part += fade * (cut(design, 883, 883 + drop, 944, 944 + 162) - part)
+part = cut(panel, 883 + drop, 917 + drop, 764, 926)
+part += fade * (word - part)
+
+
+def handle():
+    """The handle at 4x, drawn afresh: a dark body with a worn, brushed metal face."""
+    global rng
+    rng = np.random.default_rng(77)
+    S, cw, ch = 4, 44, 72
+    yy, xx = np.mgrid[0:ch * S * 2, 0:cw * S * 2].astype(np.float32)
+    yy, xx = (yy + 0.5) / (2 * S) - ch / 2, (xx + 0.5) / (2 * S) - cw / 2
+
+    def box(hw, hh, r):
+        qx, qy = np.abs(xx) - (hw - r), np.abs(yy) - (hh - r)
+        return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+
+    body, face = box(19, 32, 9.5), box(14.6, 27.6, 6.5)
+    n = ch * S * 2
+    blot, spots, tiny = (clouds(n, f, o)[:, :xx.shape[1]] for f, o in ((4, 5), (9, 6), (50, 3)))
+    up = -np.gradient(body, axis=0) * 2 * S                        # +1 faces the lamp above
+    side = -np.gradient(body, axis=1) * 2 * S
+
+    # Body: near-black, with a thin lit edge and a step down to the face.
+    img = 17 + 7 * up + 5 * (tiny - 0.5)
+    img = img + (46 * np.clip(up, 0, 1) + 12) * np.exp(-((body + 1.1) / 0.55) ** 2)
+    img = img * (1 - 0.75 * np.exp(-np.maximum(face, 0) / 1.1))
+    img = np.repeat(img[..., None], 3, 2) * np.array([0.98, 1.0, 1.03], np.float32)
+
+    # Face: brushed along its length, brighter to the top, rounded over at the sides.
+    brush = gaussian_filter1d(gaussian_filter1d(rng.normal(size=xx.shape).astype(np.float32), 46, axis=0), 0.9, axis=1)
+    brush /= brush.std()
+    metal = 122 - 0.75 * yy + 26 * np.exp(-((xx + 3.5) / 5) ** 2) - 0.10 * xx * xx + 34 * (blot - 0.5) + 6.5 * brush
+    scratch = np.zeros(xx.shape, np.uint8)
+    for _ in range(26):
+        x, y, a, l = rng.uniform(0, xx.shape[1]), rng.uniform(0, n), rng.normal(1.57, 0.5), rng.uniform(10, 90)
+        cv2.line(scratch, (int(x), int(y)), (int(x + l * np.cos(a)), int(y + l * np.sin(a))), int(rng.integers(70, 220)), 1, cv2.LINE_AA)
+    metal += 0.24 * scratch
+    metal -= 34 * np.exp(-((face + 2.9) / 0.5) ** 2)               # line where the bevel starts
+    bevel = smooth(-2.7, -2.0, face)
+    metal += bevel * (112 + 88 * up + 22 * side - metal)
+    metal += 80 * np.clip(up, 0, 1) ** 2 * np.exp(-((face + 1.0) / 0.55) ** 2)
+    colour = metal[..., None] * np.array([0.93, 0.99, 1.02], np.float32)
+    rust = smooth(0.62, 0.78, spots + 0.20 * np.exp(face / 2.6) + 0.10 * (tiny - 0.5))[..., None]
+    halo = cv2.GaussianBlur(rust, (0, 0), 7)[..., None]
+    colour *= 1 - 0.28 * halo * (1 - rust)
+    colour += 0.80 * rust * (np.array([26, 58, 112], np.float32) * (0.25 + 0.9 * tiny[..., None] + 0.5 * blot[..., None]) * (0.8 + 0.35 * up[..., None] * bevel[..., None]) - colour)
+    pits = smooth(0.84, 0.92, clouds(n, 80, 2)[:, :xx.shape[1]])[..., None]
+    colour *= 1 - 0.4 * pits
+    colour *= 0.84
+    img += np.clip(0.5 - face * 2 * S, 0, 1)[..., None] * (colour - img)
+    return cv2.resize(img.astype(np.float32), (cw * S, ch * S), interpolation=cv2.INTER_AREA)
+
+
+jpg("slider.jpg", handle())
+
+# ---- Title, a little smaller and lower, to leave room for the presets above ---
+tx0, ty0, tx1, ty1 = 452, 34, 1212, 240
+TITLE_SCALE, TITLE_X, TITLE_Y = 0.80, 832.0, 167.0        # size, and where its middle goes
+old = cut(design, ty0, ty1, tx0, tx1).copy()
+soft = cv2.GaussianBlur(old, (0, 0), 1.0)
+spread = soft.max(2) - soft.min(2)
+paint = ((soft.mean(2) > 62) & (spread < 26)).astype(np.uint8)
+count, labels, stats, _ = cv2.connectedComponentsWithStats(paint)
+paint = np.isin(labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] > 3600]).astype(np.uint8)
+cover_up = cv2.dilate(paint, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (27, 27)))
+bare = cv2.inpaint(old.astype(np.uint8), cover_up, 9, cv2.INPAINT_TELEA).astype(np.float32)
+# Brushed grain for the painted-out strokes.
+brush = np.random.default_rng(5).normal(size=cover_up.shape).astype(np.float32)
+brush = gaussian_filter1d(gaussian_filter1d(brush, 18, axis=1), 1.0, axis=0)
+bare += (brush / brush.std() * 2.2 * cv2.GaussianBlur(cover_up.astype(np.float32), (0, 0), 4))[..., None]
+cut(panel, ty0, ty1, tx0, tx1)[:] = bare
+strokes = cv2.dilate(paint, np.ones((9, 9), np.uint8)).astype(np.float32)
+ink = smooth(55, 105, old.mean(2)) * cv2.GaussianBlur(strokes, (0, 0), 1.5)
+k = TITLE_SCALE
+place = np.float32([[k, 0, 2 * TITLE_X - k * old.shape[1] / 2], [0, k, 2 * TITLE_Y - k * old.shape[0] / 2]])
+small = lambda img: cv2.warpAffine(img, place, (W, H), flags=cv2.INTER_CUBIC)
+ink, colour = np.clip(small(ink), 0, 1)[..., None], small(old)
+panel += ink * (np.maximum(colour, 96) - panel)
+write("title.png", 255 * cut(ink, 76, 252, 512, 1152)[..., 0])         # where the paint is, for colouring it
+
+# ---- Corner screws ----------------------------------------------------------
+# The picture is cropped to the bare metal, so the screws move in from the edge.
+for (sx, sy), (nx, ny) in {(88, 54): (99, 64), (1592, 55): (1583, 64), (87, 910): (99, 898), (1596, 911): (1583, 898)}.items():
+    inward = 48 if sx < W / 4 else -48
+    near = lambda x, y: (1 - smooth(17, 23, np.hypot(XX - x, YY - y)))[..., None]
+    screw = np.roll(design, (2 * (ny - sy), 2 * (nx - sx)), (0, 1))
+    metal = np.roll(design, -2 * inward, axis=1)
+    panel += near(sx, sy) * (metal - panel)
+    panel += near(nx, ny) * (screw - panel)
+
+# ---- ALL MY WAVS mark, 20% bigger, growing up and to the left ----------------
+lx0, ly0, lx1, ly1 = 1436, 846, 1604, 892
+logo = cut(design, ly0, ly1, lx0, lx1)
+wipe = smooth(1440, 1450, XX) * (1 - smooth(1592, 1600, XX)) * smooth(850, 855, YY) * (1 - smooth(884, 889, YY))
+# Cover the old one with the cleanest stretch of metal on the same height.
+tidiest = min(range(170, 330, 3), key=lambda s: cut(design, 846, 892, 1436 - s, 1604 - s).max())
+panel += wipe[..., None] * (np.roll(design, 2 * tidiest, axis=1) - panel)
+bigger = 1.2
+ax, ay = 1590.0, 872.0                 # stays put while it grows: right edge, under the middle
+LOGO_UP = 9                            # then up a little, clear of the corner screw
+to_panel = np.float32([[bigger, 0, 2 * (ax + bigger * (lx0 - ax))], [0, bigger, 2 * (ay + bigger * (ly0 - ay) - LOGO_UP)]])
+ink = smooth(44, 78, logo.mean(2))
+ink = np.clip(cv2.warpAffine(ink, to_panel, (W, H), flags=cv2.INTER_CUBIC), 0, 1)
+paint = cv2.warpAffine(logo, to_panel, (W, H), flags=cv2.INTER_CUBIC)
+# Darkness underneath, soft and wide plus a tight drop shadow, and brighter letters.
+halo = np.clip(1.5 * cv2.GaussianBlur(cv2.dilate(ink, np.ones((9, 9))), (0, 0), 11), 0, 1)
+panel *= 1 - 0.62 * halo[..., None]
+shadow = np.roll(cv2.GaussianBlur(ink, (0, 0), 2.6), (6, 4), (0, 1))
+panel *= 1 - 0.85 * shadow[..., None]
+panel += ink[..., None] * (np.clip(np.maximum(paint, 92) * 1.55, 0, 215) - panel)
+
+# ---- Rings ------------------------------------------------------------------
+# A little fine brushing first, so the bare metal is as crisp as the lettering.
+fine = np.random.default_rng(12).normal(size=(H, W)).astype(np.float32)
+fine = gaussian_filter1d(fine, 7, axis=1)
+panel *= (1 + 0.035 * fine / fine.std() * (1 - smooth(50, 90, cv2.GaussianBlur(panel.max(2), (0, 0), 3))))[..., None]
+
+C = 2 * RING_CROP
+strip = np.zeros((C, C * 4, 3), np.float32)
+for i, (cx, cy, r0) in enumerate(RINGS):
+    ox, oy = int(cx) - RING_CROP // 2, int(cy) - RING_CROP // 2
+    strip[:, i * C:(i + 1) * C] = cut(design, oy, oy + RING_CROP, ox, ox + RING_CROP)
+    r = np.hypot(XX - cx, YY - cy)
+    lo, hi = panel.min(2), panel.max(2)
+    # Colour cast -> neutral, and lit segments down to dull glass.
+    zone = smooth(66, 72, r) * (1 - smooth(108, 122, r))
+    off = lo * 0.9 + 0.1 * hi
+    seg = smooth(r0 - 5.5, r0 - 4, r) * (1 - smooth(r0 + 4, r0 + 5.5, r))
+    off = off * (1 - seg) + seg * (20 + 0.16 * hi)
+    grey = off[..., None] * np.array([0.98, 1.0, 1.0], np.float32)
+    panel += zone[..., None] * (grey - panel)
+# ---- Knobs ------------------------------------------------------------------
+# Drawn afresh, crisp: a turned metal cap with a bevelled lip, on a knurled skirt. The
+# light on them stays still and goes in the panel; what turns goes in caps.jpg (3x).
+
+
+def cap_light(i):
+    """The design's own shine on this cap, by angle, with the rust averaged out."""
+    cx, cy = CAPS[i]
+    th = np.arange(720) * np.pi / 360
+    R, T = np.meshgrid(np.arange(14, 50, 0.5), th, indexing="ij")
+    at = [2 * (cy + R * np.sin(T)) + 0.5, 2 * (cx + R * np.cos(T)) + 0.5]
+    p = np.stack([map_coordinates(design[..., c], at, order=1) for c in range(3)], -1)
+    level = gaussian_filter1d(np.median(p, 0).mean(1), 7, mode="wrap")
+    tint = np.median(p.reshape(-1, 3), 0)
+    tint = (tint / tint.mean()) ** (1.15 if i == 1 else 0.55)
+    level = level.mean() + 1.35 * (level - level.mean())
+    return np.maximum(level, 18), tint
+
+
+def draw_cap(i):
+    global panel, rng
+    rng = np.random.default_rng(300 + i)
+    cx, cy = CAPS[i]
+    level, tint = cap_light(i)
+    dx, dy = XX - cx, YY - cy
+    r, th = np.hypot(dx, dy), np.arctan2(dy, dx)
+    turn = (th % (2 * np.pi)) / (2 * np.pi)
+    lamp = np.cos(th - np.radians(-62))                # the lamp is up and to the right
+
+    # Circular lathe lines, and hairline rays in the shine, as on real turned metal.
+    lines = rng.normal(size=400) * 0.6 + gaussian_filter1d(rng.normal(size=400), 1.2) * 1.6
+    lines = np.interp(r * 2.5, np.arange(400), lines)
+    rays = gaussian_filter1d(rng.normal(size=2880), 2.0, mode="wrap")
+    rays = np.interp(turn * 2880, np.arange(2881), np.append(rays, rays[0]) / rays.std())
+    shine = np.interp(turn * 720, np.arange(721), np.append(level, level[0]))
+    top = shine * (1 + 0.055 * lines + 0.045 * rays * smooth(3, 14, r)) * 0.98
+    # Three machined steps, then the bevelled lip.
+    for at, wide, much in ((21.0, 0.45, -0.30), (21.9, 0.4, 0.22), (52.6, 0.55, -0.42), (53.6, 0.45, 0.35)):
+        top = top * (1 + much * np.exp(-((r - at) / wide) ** 2))
+    bevel = smooth(54.0, 54.8, r)
+    lip = 46 + 88 * np.clip(lamp, 0, 1) ** 2 + 14 * np.clip(-lamp, 0, 1) ** 5 + 0.25 * shine
+    lip = lip * (1 + 0.03 * lines) + 70 * np.clip(lamp, 0, 1) ** 3 * np.exp(-((r - 57.6) / 0.6) ** 2)
+    top += bevel * (lip - top)
+    # The little centre mark left by the lathe.
+    top *= 1 - 0.55 * np.exp(-((r - 1.9) / 0.6) ** 2)
+    top *= 1 + 0.35 * np.exp(-((r - 2.9) / 0.5) ** 2)
+    top = top[..., None] * tint
+
+    skirt = (30 + 26 * np.clip(lamp, 0, 1) + 9 * np.clip(-lamp, 0, 1) ** 3)
+    skirt = skirt * (1 - 0.92 * np.exp(-np.maximum(r - CAP_R, 0) / 1.1)) * (1 - 0.6 * smooth(66.4, 68.5, r))
+    skirt = skirt[..., None] * (1 + 0.5 * (tint - 1))
+
+    around = 1 - 0.45 * np.exp(-np.maximum(np.hypot(dx - 1.0, dy - 3.0) - SKIRT_R, 0) / 3.5)
+    # A plain dark recess between the skirt and the ring, in place of the old grips.
+    rx, ry, r0 = RINGS[i]
+    recess = 1 - smooth(r0 - 7.5, r0 - 6.2, np.hypot(XX - rx, YY - ry))
+    floor = 19 + 5 * np.clip(-lamp, 0, 1) + 0.6 * lines
+    panel += recess[..., None] * (floor[..., None] - panel)
+    ox, oy = int(rx) - RING_CROP // 2, int(ry) - RING_CROP // 2
+    lit = strip[:, i * C:(i + 1) * C]
+    lit += cut(recess, oy, oy + RING_CROP, ox, ox + RING_CROP)[..., None] * (cut(floor, oy, oy + RING_CROP, ox, ox + RING_CROP)[..., None] - lit)
+    zone = (1 - smooth(74, 80, r)) * (r >= SKIRT_R)
+    panel *= (1 + zone * (around - 1))[..., None]
+    panel += np.clip((SKIRT_R - r) * 2 + 0.5, 0, 1)[..., None] * (skirt - panel)
+    panel += np.clip((CAP_R - r) * 2 + 0.5, 0, 1)[..., None] * (top - panel)
+
+    # What turns: rust, stains, pits, scratches and the grips of the skirt.
+    S, n = 6, CAP_CELL * 6
+    yy, xx = (np.mgrid[0:n, 0:n].astype(np.float32) + 0.5) / S - CAP_CELL / 2
+    r, th = np.hypot(xx, yy), np.arctan2(yy, xx)
+    stain, spots, tiny = clouds(n, 5, 5), clouds(n, 8, 7), clouds(n, 90, 3)
+    tone = 1 + 0.26 * (stain - 0.5) + 0.07 * (tiny - 0.5)
+    marks = np.zeros((n, n), np.uint8)
+    for _ in range(38):             # arcs from years of wiping, and a few straight nicks
+        rad, a, l = rng.uniform(6, 52) * S, rng.uniform(0, 360), rng.uniform(8, 60)
+        cv2.ellipse(marks, (n // 2, n // 2), (int(rad), int(rad)), a, 0, l, int(rng.integers(50, 190)), 1, cv2.LINE_AA)
+    for _ in range(16):
+        x, y = rng.uniform(0.15, 0.85, 2) * n
+        a, l = rng.uniform(0, 6.3), rng.uniform(15, 110)
+        cv2.line(marks, (int(x), int(y)), (int(x + l * np.cos(a)), int(y + l * np.sin(a))), int(rng.integers(80, 230)), 1, cv2.LINE_AA)
+    tone += 0.42 * marks / 255.0
+    tone *= 1 - 0.38 * smooth(0.84, 0.92, clouds(n, 110, 2))
+    colour = np.repeat(tone[..., None], 3, 2)
+    amount = 0.045 if i == 1 else 0.0
+    rust = smooth(0.66, 0.84, spots + amount + 0.17 * np.exp(-(CAP_R - np.minimum(r, CAP_R)) / 6) + 0.10 * (tiny - 0.5))
+    halo = cv2.GaussianBlur(rust, (0, 0), 9)
+    colour *= (1 - 0.30 * halo * (1 - rust))[..., None]
+    rusty = np.array([0.30, 0.55, 0.98], np.float32) / (0.4 + 0.6 * tint) * (0.30 + 0.75 * tiny[..., None] + 0.55 * stain[..., None])
+    colour += 0.80 * rust[..., None] * (rusty - colour)
+    # Grips, each a small block with a lit face.
+    count = 64
+    u = (th / (2 * np.pi) * count) % 1.0
+    grip = 0.20 + 0.85 * smooth(0.10, 0.24, u) * (1 - smooth(0.72, 0.90, u)) + 0.55 * np.exp(-((u - 0.27) / 0.05) ** 2)
+    grip = 1 + (grip - 1) * smooth(CAP_R + 0.6, CAP_R + 1.4, r)
+    grip *= (0.72 + 0.5 * tiny) * (1 - 0.7 * smooth(67.0, 68.3, r))
+    side = np.repeat(grip[..., None], 3, 2) * (1 + smooth(0.62, 0.72, spots)[..., None] * (np.array([0.62, 0.86, 1.2], np.float32) - 1))
+    colour += np.clip((r - CAP_R) * S + 0.5, 0, 1)[..., None] * (side - colour)
+    return cv2.resize((colour * 128).astype(np.float32), (CAP_CELL * 3, CAP_CELL * 3), interpolation=cv2.INTER_AREA)
+
+
+jpg("caps.jpg", np.concatenate([draw_cap(i) for i in range(4)], 0))
+jpg("rings.jpg", strip)
+
+# ---- Tape machine -----------------------------------------------------------
+# The window comes sharpened from enlarge.py. The reels in the design are motion
+# blurred, so they are drawn again here, crisp, in the same rusty metal.
+WX, WY = 388, 240
+window = cut(design, 240, 814, 388, 1292).copy()
+rng = np.random.default_rng(1978)
 
 
 def draw_reel(pack_radius, start):
@@ -512,4 +633,4 @@ for cx, cy in REELS:
     shine += (edge * shade * (78 * fan * smooth(4, 40, r) + 105 * rims))[..., None] * (0.35 + 0.65 * tint)
 jpg("window.jpg", window)
 jpg("shine.jpg", shine)
-write("panel.png", panel)
+jpg("panel.jpg", panel)

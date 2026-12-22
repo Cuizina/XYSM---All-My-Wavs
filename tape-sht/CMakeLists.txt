@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(TapeSht VERSION 1.3.0 LANGUAGES C CXX)
+project(TapeSht VERSION 1.3.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

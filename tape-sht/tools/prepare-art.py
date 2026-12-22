@@ -14,11 +14,12 @@
     slider.jpg  the Aggression handle, at four times the size
 
 A turning part is drawn as (still lighting) x (turning texture), so the shine stays
-where the lamp is while the rust and spokes move. Needs numpy, scipy, opencv.
+where the lamp is while the rust and spokes move. Needs numpy, scipy, opencv, pillow.
 """
 import os
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -109,13 +110,31 @@ v = smooth(876, 884, span(876, 912)) * (1 - smooth(904, 912, span(876, 912)))
 part = cut(panel, 876, 912, x0, x1)
 part += (v[:, None] * w[None])[..., None] * (cut(design, 876, 912, x0 - 110, x1 - 110) - part)
 
-# The word sits a touch lower so the handle never covers it.
-word, drop = cut(design, 883, 917, 764, 926).copy(), 4
-fade = (smooth(764, 772, span(764, 926)) * (1 - smooth(918, 926, span(764, 926))))[None, :, None]
-part = cut(panel, 883, 883 + drop, 764, 926)
-part += fade * (cut(design, 883, 883 + drop, 944, 944 + 162) - part)
-part = cut(panel, 883 + drop, 917 + drop, 764, 926)
-part += fade * (word - part)
+# The word, set in capitals: cover the old one with the bare metal beside it, then
+# draw it in the design's own typeface (Roboto, Apache License 2.0), lit like the rest.
+fade = (smooth(760, 768, span(760, 930)) * (1 - smooth(922, 930, span(760, 930))))[None, :, None]
+part = cut(panel, 883, 920, 760, 930)
+part += fade * smooth(883, 886, span(883, 920))[:, None, None] * (cut(design, 883, 920, 940, 1110) - part)
+WORD, WORD_X, WORD_BASE, WORD_CAPS, WORD_GAP = "AGGRESSION", 839.5, 911.5, 18.5, 0.6      # middle, baseline, height of a capital, extra spacing
+big = 4                                 # drawn this much larger, then reduced
+font = ImageFont.truetype(os.path.join(HERE, "Roboto-Regular.ttf"), round(WORD_CAPS / 0.711 * 2 * big))
+wide = [font.getlength(WORD[:k + 1]) - font.getlength(WORD[k]) + k * WORD_GAP * 2 * big for k in range(len(WORD))]
+length = wide[-1] + font.getlength(WORD[-1])
+word = Image.new("L", (400 * big, 100 * big))
+for x, letter in zip(wide, WORD):
+    ImageDraw.Draw(word).text((200 * big - length / 2 + x, 70 * big), letter, 255, font, anchor="ls")
+word = cv2.resize(np.asarray(word, np.float32) / 255, (400, 100), interpolation=cv2.INTER_AREA)
+ink = np.zeros((H, W), np.float32)
+wx0, wy0 = round(2 * WORD_X) - 200, round(2 * WORD_BASE) - 70
+word = word[:min(100, H - wy0)]
+ink[wy0:wy0 + word.shape[0], wx0:wx0 + 400] = word
+for blur, down, right, dark in ((5.0, 5, 2, 0.45), (1.4, 4, 2, 0.80)):
+    panel *= 1 - dark * np.roll(cv2.GaussianBlur(ink, (0, 0), blur), (down, right), (0, 1))[..., None]
+soft = cv2.GaussianBlur(ink, (0, 0), 0.9)
+lip = np.clip(soft - np.roll(soft, (2, 1), (0, 1)), 0, 1)                    # light catching the top edges
+worn = gaussian_filter1d(np.random.default_rng(8).normal(size=(H, W)).astype(np.float32), 9, axis=1)
+paint = 134 - 1.1 * (YY - (WORD_BASE - WORD_CAPS)) + 34 * lip + 5 * worn / worn.std()
+panel += ink[..., None] * (paint[..., None] * np.array([0.96, 1.0, 0.99], np.float32) - panel)
 
 
 def handle():

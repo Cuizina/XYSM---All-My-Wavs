@@ -31,7 +31,8 @@ Wide Azz Sht (guitars and synths), Dusty Sht (lo-fi keys and beats), Seasick Sht
 ## Artwork
 `tools/design.png` is the original design. `tools/enlarge.py` made it
 twice the size; the knobs, slider handle, reels and tape are drawn by the script below. `tools/prepare-art.py` cuts it into the
-moving layers in `Resources/`. Run it again if the design changes.
+moving layers in `Resources/`. `tools/Roboto-Regular.ttf` (Apache License 2.0) sets the
+word AGGRESSION. Run it again if the design changes.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

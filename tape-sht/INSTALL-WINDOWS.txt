@@ -1,0 +1,19 @@
+TAPE SHT - INSTALL ON WINDOWS (VST3)
+
+1. Put the plug-in in place
+   a. In File Explorer open this "Tape Sht Windows" folder (it's in Downloads).
+   b. Right-click "Tape Sht.vst3" and click Copy (or the copy icon).
+   c. Click the address bar at the top of File Explorer, type
+      C:\Program Files\Common Files\VST3  and press Enter.
+   d. Right-click an empty spot and click Paste. Click Continue if Windows
+      asks for permission.
+
+2. Ableton Live
+   a. Click Options > Settings... (or Preferences...) and open the Plug-Ins tab.
+   b. Turn on "Use VST3 Plug-in System Folders".
+   c. Click Rescan.
+   d. In the browser on the left click Plug-Ins > All My Wavs, then drag
+      Tape Sht onto a track.
+
+Tips: drag a knob up or down to turn it. Double-click it to send it back
+to zero. Drag the bottom-right corner of the window to make it bigger.

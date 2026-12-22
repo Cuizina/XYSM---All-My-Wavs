@@ -15,12 +15,22 @@ namespace
                                                  juce::Colour (255, 130, 20), juce::Colour (245, 225, 40) };
 
     // Color is neon turquoise on the bright side and deep blue on the dark side.
-    const juce::Colour darkSide (10, 40, 178);
+    const juce::Colour darkSide (0, 26, 235);
 
     float smoothstep (float e0, float e1, float x)
     {
         const float t = juce::jlimit (0.0f, 1.0f, (x - e0) / (e1 - e0));
         return t * t * (3.0f - 2.0f * t);
+    }
+
+    // How strongly each knob colours a given column of the title:
+    // Warm T A, Color P E, Rust S H, Wobble T, each fading into the next.
+    void titleWeights (float x, float w[numKnobs])
+    {
+        w[0] = 1.0f - smoothstep (640.0f, 740.0f, x);
+        w[1] = smoothstep (625.0f, 725.0f, x) * (1.0f - smoothstep (815.0f, 905.0f, x));
+        w[2] = smoothstep (825.0f, 905.0f, x) * (1.0f - smoothstep (975.0f, 1055.0f, x));
+        w[3] = smoothstep (985.0f, 1055.0f, x);
     }
 
     juce::uint8 toByte (float v) { return (juce::uint8) juce::jlimit (0, 255, (int) (v + 0.5f)); }
@@ -96,6 +106,7 @@ TapeMachine::TapeMachine()
     shineArt  = load (BinaryData::shine_jpg,  BinaryData::shine_jpgSize);
     reelArt   = load (BinaryData::reels_jpg,  BinaryData::reels_jpgSize);
     metalArt  = load (BinaryData::metal_png,  BinaryData::metal_pngSize);
+    rollerArt = load (BinaryData::rollers_jpg, BinaryData::rollers_jpgSize);
 }
 
 void TapeMachine::setView (float newScale, juce::Point<float> panelPositionOfCorner)
@@ -149,42 +160,51 @@ void TapeMachine::build (float pixelsPerPanelPixel)
     }
     picture = base.createCopy();
 
-    // Each reel is unrolled a little finer than the screen, so that turning it
+    // Each reel and roller is unrolled a little finer than the screen, so that turning it
     // is one quick look-up per pixel.
     constexpr float over = 2.5f;
-    const int rows = (int) std::ceil (reelRadius * detail * over) + 1;
-    angles = juce::jmin (65000, juce::roundToInt (twoPi * reelRadius * detail * over));
-    const float artSize = reelRadius * 2.0f * windowDetail;
-    const Sampler reel (reelArt, step * windowDetail / over), metal (metalArt, step * windowDetail / over);
+    const Sampler reel (reelArt, step * windowDetail / over), metal (metalArt, step * windowDetail / over),
+                  roller (rollerArt, step * windowDetail / over);
 
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < numTurning; ++i)
     {
-        texture[i].resize ((size_t) (rows * angles));
+        const auto& place = turning[i];
+        const bool isReel = i < numReels;
+        const float cell = (isReel ? 2.0f * reelRadius : rollerCell) * windowDetail;
+        const float cellY = ((float) (isReel ? i : i - numReels) + 0.5f) * cell;
+        const int rows = (int) std::ceil (place.radius * detail * over) + 1;
+        const int angles = juce::jlimit (360, 65000, juce::roundToInt (twoPi * place.radius * detail * over));
+        auto& texture = discs[i].texture;
+        auto& dots = discs[i].dots;
+        discs[i].angles = angles;
+
+        texture.resize ((size_t) (rows * angles));
         for (int a = 0; a < angles; ++a)
         {
             const float th = twoPi * (float) a / (float) angles, c = std::cos (th), s = std::sin (th);
             for (int row = 0; row < rows; ++row)
             {
-                const float r = juce::jmin (reelRadius - 0.6f, (float) row / (detail * over)) * windowDetail;
-                const float x = artSize * 0.5f + r * c, y = artSize * ((float) i + 0.5f) + r * s;
-                const auto p = reel.at (x, y);
-                texture[i][(size_t) (row * angles + a)] = { p.getBlue(), p.getGreen(), p.getRed(), metal.at (x, y).getGreen() };
+                const float r = juce::jmin (place.radius - (isReel ? 0.6f : 0.0f), (float) row / (detail * over)) * windowDetail;
+                const float x = cell * 0.5f + r * c, y = cellY + r * s;
+                const auto p = isReel ? reel.at (x, y) : roller.at (x, y);
+                texture[(size_t) (row * angles + a)] = { p.getBlue(), p.getGreen(), p.getRed(),
+                                                         isReel ? metal.at (x, y).getGreen() : (juce::uint8) 0 };
             }
         }
 
-        dots[i].clear();
+        dots.clear();
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
             {
                 const float px = corner.x + ((float) x + 0.5f) * step - 0.5f, py = corner.y + ((float) y + 0.5f) * step - 0.5f;
-                const float dx = px - reelCentre[i].x, dy = py - reelCentre[i].y;
+                const float dx = px - place.x, dy = py - place.y;
                 const float r = std::sqrt (dx * dx + dy * dy);
-                const float edge = juce::jlimit (0.0f, 1.0f, (reelRadius - r) * detail + 0.5f)
+                const float edge = juce::jlimit (0.0f, 1.0f, (place.radius - r) * detail + 0.5f)
                                  * juce::jlimit (0.0f, 1.0f, (py - reelTop) * detail + 0.5f);
                 if (edge <= 0.0f)
                     continue;
                 const float turnPos = std::atan2 (dy, dx) / twoPi + 1.0f;
-                dots[i].push_back ({ y * w + x, juce::jmin (rows - 1, juce::roundToInt (r * detail * over)) * angles,
+                dots.push_back ({ y * w + x, juce::jmin (rows - 1, juce::roundToInt (r * detail * over)) * angles,
                                      (juce::uint16) (juce::roundToInt (turnPos * (float) angles) % angles), toByte (edge * 255.0f) });
             }
     }
@@ -206,10 +226,14 @@ bool TapeMachine::advance (float seconds, bool running, float wobble)
     const float uneven = 1.0f + 0.45f * wobble * (0.7f * std::sin (twoPi * 0.55f * motor) + 0.3f * std::sin (twoPi * 1.31f * motor));
     const float step = seconds * speed * uneven;
 
-    // Both reels turn anticlockwise, as on a real deck.
-    turn[0] = std::fmod (turn[0] + 0.42f * step, 1.0f);
-    turn[1] = std::fmod (turn[1] + 0.48f * step, 1.0f);
-    tapePosition = std::fmod (tapePosition + 260.0f * step, 1.02e4f);
+    // Everything turns as fast as the tape pulls it round.
+    for (int i = 0; i < numTurning; ++i)
+    {
+        auto& t = discs[i].turn;
+        t += turning[i].direction * tapeSpeed * step / (twoPi * turning[i].tapeRadius);
+        t -= std::floor (t);
+    }
+    tapePosition = std::fmod (tapePosition + tapeSpeed * step, 1.02e4f);
     return true;
 }
 
@@ -232,14 +256,15 @@ void TapeMachine::render()
         const int bottom = juce::jlimit (0, h, (int) ((moving.y + moving.h - corner.y) * detail));
         std::copy (in + top * w, in + bottom * w, out + top * w);
 
-        for (int i = 0; i < 2; ++i)
+        for (const auto& disc : discs)
         {
-            const int offset = (int) (turn[i] * (float) angles);
-            const auto* tex = texture[i].data();
-            for (const auto& d : dots[i])
+            // Turning clockwise by t shows, at each angle, what used to be t earlier.
+            const int angles = disc.angles, offset = juce::jlimit (0, angles - 1, (int) (disc.turn * (float) angles));
+            const auto* tex = disc.texture.data();
+            for (const auto& d : disc.dots)
             {
-                int a = d.angle + offset;
-                if (a >= angles) a -= angles;
+                int a = d.angle - offset;
+                if (a < 0) a += angles;
                 const auto t = tex[d.row + a];
                 const auto& light = in[d.target];
                 const auto& glint = gl[d.target];
@@ -275,9 +300,9 @@ void TapeMachine::render()
         last = &p;
         along += 2.0f;
     }
-    g.setColour (juce::Colour (255, 200, 145).withAlpha (0.45f));
+    g.setColour (juce::Colour (205, 150, 105).withAlpha (0.30f));
     g.fillPath (bright);
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.setColour (juce::Colours::black.withAlpha (0.40f));
     g.fillPath (dark);
 }
 
@@ -304,6 +329,7 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
     rings  = load (BinaryData::rings_png,  BinaryData::rings_pngSize);
     caps   = load (BinaryData::caps_png,   BinaryData::caps_pngSize);
     handle = load (BinaryData::slider_png, BinaryData::slider_pngSize);
+    titleInk = load (BinaryData::title_png, BinaryData::title_pngSize);
     face = panel.createCopy();
     std::fill (std::begin (shown), std::end (shown), 99.0f);
 
@@ -401,17 +427,22 @@ void TapeShtEditor::timerCallback()
 void TapeShtEditor::refresh()
 {
     presetBar.refresh();
+    bool turned = false;
     for (int i = 0; i < numKnobs; ++i)
     {
         const float v = processor.apvts.getRawParameterValue (knobIds[i])->load();
         if (std::abs (v - shown[i]) > 0.0005f)
         {
             shown[i] = v;
+            turned = true;
             drawKnob (i, v);
             if (i == numKnobs - 1)
                 shownMode = -1;             // the words sit partly on this ring's glow
         }
     }
+
+    if (turned)
+        drawTitle();
 
     const int mode = juce::roundToInt (processor.apvts.getRawParameterValue (ParamIDs::wobbleMode)->load());
     if (mode != shownMode)
@@ -505,10 +536,12 @@ void TapeShtEditor::drawKnob (int index, float value)
                         if (twoWay)
                         {
                             // Swap the design's blue light for this side's colour.
-                            const float white = juce::jmin (lr, lg, lb), light = (value < 0 ? 1.05f : 1.3f) * (juce::jmax (lr, lg, lb) - white);
-                            lr = white + light * colour.getFloatRed();
-                            lg = white + light * colour.getFloatGreen();
-                            lb = white + light * colour.getFloatBlue();
+                            // The dark side drops the white in it too, so the blue stays rich.
+                            const float white = juce::jmin (lr, lg, lb), light = 1.3f * (juce::jmax (lr, lg, lb) - white);
+                            const float keep = value < 0 ? 0.25f : 1.0f;
+                            lr = keep * white + light * colour.getFloatRed();
+                            lg = keep * white + light * colour.getFloatGreen();
+                            lb = keep * white + light * colour.getFloatBlue();
                         }
                         const float gain = brightness * (1.0f + 0.25f * amount);
                         const float glow = amount * (0.55f * std::exp (-off * off / 30.0f) + 0.26f * std::exp (-off / 11.0f));
@@ -539,6 +572,43 @@ void TapeShtEditor::drawKnob (int index, float value)
     g.fillPath (mark, spin);
 
     repaintArt ({ x0, y0, ringCrop, ringCrop });
+}
+
+// Colours the title's paint towards whichever knobs are up.
+void TapeShtEditor::drawTitle()
+{
+    const int x0 = (int) title.x, y0 = (int) title.y, w = titleInk.getWidth(), h = titleInk.getHeight();
+    {
+        const juce::Image::BitmapData still (panel, x0, y0, w, h), ink (titleInk, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData out (face, x0, y0, w, h, juce::Image::BitmapData::readWrite);
+
+        for (int x = 0; x < w; ++x)
+        {
+            float weight[numKnobs], total = 0.0f, r = 0.0f, g = 0.0f, b = 0.0f;
+            titleWeights ((float) (x + x0), weight);
+            for (int i = 0; i < numKnobs; ++i)
+            {
+                const float amount = weight[i] * std::abs (shown[i]);
+                const auto colour = i == 1 && shown[i] < 0 ? darkSide : ringColours[i];
+                total += amount;
+                r += amount * colour.getFloatRed();
+                g += amount * colour.getFloatGreen();
+                b += amount * colour.getFloatBlue();
+            }
+            if (total > 0.0f) { r /= total; g /= total; b /= total; }
+            // Coloured paint looks darker than white paint, so light it up a little.
+            const float strength = juce::jmin (1.0f, total), lift = 1.6f;
+
+            for (int y = 0; y < h; ++y)
+            {
+                const auto& s = *pixels (still, x, y);
+                const float m = strength * (float) pixels (ink, x, y)->getGreen() / 255.0f;
+                auto tint = [m, lift] (float paint, float c) { return toByte (paint + m * (juce::jmin (255.0f, paint * c * lift) - paint)); };
+                pixels (out, x, y)->setARGB (255, tint (s.getRed(), r), tint (s.getGreen(), g), tint (s.getBlue(), b));
+            }
+        }
+    }
+    repaintArt ({ x0, y0, w, h });
 }
 
 void TapeShtEditor::drawSlider (float value)

@@ -17,8 +17,25 @@ namespace Layout
     inline constexpr int   ringCrop = 240;
     inline constexpr int   capRadius = 59;
 
-    inline constexpr Spot reelCentre[2] = { { 629.0f, 409.4f }, { 1046.0f, 409.4f } };
     inline constexpr float reelRadius = 196.0f, reelTop = 279.0f;
+
+    // The tape runs left to right at one speed, and everything it touches turns with
+    // it. tapeRadius is where the tape sits; direction is -1 for anticlockwise (the
+    // tape passes underneath, or the reel turns as on a real deck) and +1 for
+    // clockwise (the tape passes over the top).
+    struct Turning { float x, y, radius, tapeRadius, direction; };
+    inline constexpr int numReels = 2, numTurning = 8;
+    inline constexpr Turning turning[numTurning] = {
+        { 629.0f,  409.4f, reelRadius, 147.0f, -1.0f },     // supply reel
+        { 1046.0f, 409.4f, reelRadius, 122.0f, -1.0f },     // take-up reel
+        { 537.5f,  664.0f, 17.0f, 21.0f, -1.0f },           // tension roller
+        { 614.0f,  656.0f, 21.5f, 26.0f,  1.0f },           // guide
+        { 696.5f,  715.0f, 35.5f, 38.5f, -1.0f },           // rubber wheel
+        { 980.5f,  715.0f, 37.0f, 40.5f, -1.0f },           // rubber wheel
+        { 1062.0f, 660.0f, 22.0f, 26.0f,  1.0f },           // guide
+        { 1140.5f, 663.5f, 16.0f, 20.0f, -1.0f } };         // tension roller
+    inline constexpr float tapeSpeed = 330.0f;              // panel pixels a second
+    inline constexpr float rollerCell = 80.0f;              // each square in rollers.jpg
 
     // The tape machine's window pictures (window.jpg, shine.jpg) start here, at
     // twice the size of the panel. reels.jpg is at twice the size too.
@@ -29,7 +46,8 @@ namespace Layout
     inline constexpr Area machine { 392.0f, 244.0f, 896.0f, 566.0f };
     inline constexpr Area moving  { 428.0f, 276.0f, 822.0f, 484.0f };
 
-    inline constexpr Area presetBar { 112.0f, 842.0f, 348.0f, 46.0f };
+    inline constexpr Area title { 512.0f, 76.0f, 640.0f, 176.0f };     // title.png
+    inline constexpr Area presetBar { 666.0f, 35.0f, 348.0f, 42.0f };
 
     // Aggression: first and last mark on the slot, and the handle picture.
     inline constexpr float slotX0 = 664.1f, slotX1 = 1014.7f, slotY = 857.5f;

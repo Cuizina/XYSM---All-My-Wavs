@@ -9,6 +9,8 @@
     shine.jpg   the still glints on the reels, same size as window.jpg
     reels.jpg   the turning reels, one above the other, at twice the size
     metal.png   how shiny each point of reels.jpg is
+    rollers.jpg the marks that turn on the six rollers
+    title.png   where the title's paint is, so the knobs can colour it
     slider.png  the Aggression handle, cut out
 
 A turning part is drawn as (still lighting) x (turning texture), so the shine stays
@@ -112,6 +114,31 @@ bare = design[883:883 + drop, 944:944 + 162]
 panel[883:883 + drop, 764:926] += fade[None, :, None] * (bare - panel[883:883 + drop, 764:926])
 panel[883 + drop:917 + drop, 764:926] += fade[None, :, None] * (word - panel[883 + drop:917 + drop, 764:926])
 
+# ---- Title, a little smaller and lower, to leave room for the presets above ---
+title = cv2.imread(os.path.join(HERE, "title-2x.png")).astype(np.float32)
+tx0, ty0, tx1, ty1 = 452, 34, 1212, 240
+TITLE_SCALE, TITLE_X, TITLE_Y = 0.83, 832.0, 163.5        # size, and where its middle goes
+old = design[ty0:ty1, tx0:tx1]
+spread = old.max(2) - old.min(2)
+paint = ((old.mean(2) > 62) & (spread < 26)).astype(np.uint8)
+count, labels, stats, _ = cv2.connectedComponentsWithStats(paint)
+paint = np.isin(labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] > 900]).astype(np.uint8)
+cover_up = cv2.dilate(paint, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
+bare = cv2.inpaint(old.astype(np.uint8), cover_up, 5, cv2.INPAINT_TELEA).astype(np.float32)
+# Brushed grain for the painted-out strokes.
+brush = np.random.default_rng(5).normal(size=(ty1 - ty0, tx1 - tx0)).astype(np.float32)
+brush = gaussian_filter1d(gaussian_filter1d(brush, 9, axis=1), 0.6, axis=0)
+bare += (brush / brush.std() * 2.2 * cv2.GaussianBlur(cover_up.astype(np.float32), (0, 0), 2))[..., None]
+panel[ty0:ty1, tx0:tx1] = bare
+strokes = cv2.resize(cv2.dilate(paint, np.ones((5, 5), np.uint8)), None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST).astype(np.float32)
+ink = smooth(55, 105, title.mean(2)) * cv2.GaussianBlur(strokes, (0, 0), 1.5)
+k = TITLE_SCALE / 2
+place = np.float32([[k, 0, TITLE_X - k * title.shape[1] / 2], [0, k, TITLE_Y - k * title.shape[0] / 2]])
+small = lambda img: cv2.warpAffine(cv2.GaussianBlur(img, (0, 0), 0.7), place, (W, H), flags=cv2.INTER_LINEAR)
+ink, colour = small(ink)[..., None], small(title)
+panel += ink * (np.maximum(colour, 96) - panel)
+write("title.png", 255 * ink[76:252, 512:1152, 0])         # where the paint is, for colouring it
+
 # ---- ALL MY WAVS mark, 20% bigger, growing up and to the left ----------------
 logo = cv2.imread(os.path.join(HERE, "logo-2x.png")).astype(np.float32)
 lx0, ly0, lx1, ly1 = 1436, 846, 1604, 892
@@ -125,9 +152,12 @@ to_panel = np.float32([[bigger, 0, ax + 1.2 * (lx0 - ax)], [0, bigger, ay + 1.2 
 ink = smooth(44, 78, logo.mean(2))
 ink = cv2.warpAffine(ink, to_panel, (W, H), flags=cv2.INTER_AREA)
 paint = cv2.warpAffine(logo, to_panel, (W, H), flags=cv2.INTER_LINEAR)
-shadow = np.roll(cv2.GaussianBlur(ink, (0, 0), 1.2), (2, 1), (0, 1))
-panel *= 1 - 0.65 * shadow[..., None]
-panel += ink[..., None] * (np.maximum(paint, 88) - panel)
+# Darkness underneath, soft and wide plus a tight drop shadow, and brighter letters.
+halo = np.clip(1.5 * cv2.GaussianBlur(cv2.dilate(ink, np.ones((5, 5))), (0, 0), 5.5), 0, 1)
+panel *= 1 - 0.62 * halo[..., None]
+shadow = np.roll(cv2.GaussianBlur(ink, (0, 0), 1.3), (3, 2), (0, 1))
+panel *= 1 - 0.85 * shadow[..., None]
+panel += ink[..., None] * (np.clip(np.maximum(paint, 92) * 1.55, 0, 215) - panel)
 
 # ---- Rings ------------------------------------------------------------------
 strip = np.zeros((RING_CROP, RING_CROP * 4, 3), np.float32)
@@ -303,6 +333,7 @@ def pt(x, y, scale=2):          # panel position to window picture position
     return (x - WX + 0.5) * scale - 0.5, (y - WY + 0.5) * scale - 0.5
 
 
+sharp = window.copy()
 # By the reels: cover with the plate right beside it, so seams and rust carry on.
 for a, b, shift in (((493, 558), (526, 654), -24), ((1184, 558), (1154, 654), 24)):
     m = np.zeros(window.shape[:2], np.uint8)
@@ -373,9 +404,63 @@ def ribbon(offset, width):
 cast = np.roll(cv2.GaussianBlur(ribbon(0, 9), (0, 0), 3.0), (6, 3), (0, 1)) * clear
 window *= 1 - 0.75 * cast[..., None]
 under = np.roll(cv2.GaussianBlur(cover.astype(np.float32) / 255, (0, 0), 5), 5, 0)      # shade next to the cover and reels
-for offset, width, bgr in ((0, 9, (6, 9, 16)), (0, 7, (30, 62, 128)), (0.8, 3, (58, 112, 205)), (-1.3, 2, (16, 34, 78))):
+for offset, width, bgr in ((0, 9, (4, 6, 10)), (0, 7, (24, 38, 64)), (0.8, 3, (42, 66, 104)), (-1.3, 2, (12, 20, 36))):
     m = ribbon(offset, width)[..., None]
     window += m * (np.array(bgr, np.float32) * (1 - 0.55 * under[..., None]) - window)
+
+# The rollers. Their light stays as painted; scuffs, rust, a screw slot and three
+# dimples turn, so you can see them spin.
+ROLLERS = [(537.5, 664.0, 17.0, "cap"), (614.0, 656.0, 21.5, "cap"), (696.5, 715.0, 35.5, "wheel"),
+           (980.5, 715.0, 37.0, "wheel"), (1062.0, 660.0, 22.0, "cap"), (1140.5, 663.5, 16.0, "cap")]
+CELL = 80                       # each roller gets a square this many panel pixels wide
+
+
+def turning_marks(radius, kind, seed):
+    S, n = 8, CELL * 8
+    yy, xx = (np.mgrid[0:n, 0:n].astype(np.float32) + 0.5) / S - CELL / 2
+    r, th = np.hypot(xx, yy), np.arctan2(yy, xx)
+    global rng
+    rng = np.random.default_rng(seed)
+    blot, tiny = clouds(n, 7, 5), clouds(n, 40, 3)
+    tone = 128 * (1 + 0.30 * (blot - 0.5) + 0.16 * (tiny - 0.5))
+    hub = radius if kind == "cap" else 26.0
+    if kind == "wheel":         # nicks and dust on the rubber
+        nick = sum(np.exp(-((np.angle(np.exp(1j * (th - a)))) / w) ** 2) * s
+                   for a, w, s in zip(rng.uniform(-3.1, 3.1, 7), rng.uniform(0.03, 0.12, 7), rng.uniform(0.25, 0.8, 7)))
+        tone *= 1 + nick * smooth(27, 30, r)
+    dimple_r, dimple_at = (0.115 * hub + 0.4, 0.62 * hub) if kind == "cap" else (2.5, 20.5)
+    for i in range(3):
+        a = 2 * np.pi * i / 3 + 0.4
+        d = np.hypot(xx - dimple_at * np.cos(a), yy - dimple_at * np.sin(a)) - dimple_r
+        tone *= 1 - 0.78 * np.clip(0.5 - d * 2, 0, 1)
+        tone *= 1 + 0.45 * np.exp(-((d - 0.7) / 0.45) ** 2)
+    slot_l, slot_w = (0.27 * hub, 0.05 * hub + 0.35) if kind == "cap" else (5.5, 1.1)
+    slot = np.clip(0.5 - (np.abs(yy) - slot_w) * 2.5, 0, 1) * np.clip(0.5 - (np.abs(xx) - slot_l) * 2.5, 0, 1)
+    tone *= 1 - 0.8 * slot
+    colour = np.repeat(tone[..., None], 3, 2)
+    rust = (smooth(0.62, 0.74, blot + 0.10 * (r / hub) + 0.1 * (tiny - 0.5)) * (r < hub))[..., None]
+    colour *= 1 + 0.75 * rust * (np.array([0.42, 0.72, 1.25], np.float32) * (0.6 + 0.7 * tiny[..., None]) - 1)
+    return cv2.resize(colour.astype(np.float32), (CELL * 2, CELL * 2), interpolation=cv2.INTER_AREA)
+
+
+marks = []
+for i, (cx, cy, r, kind) in enumerate(ROLLERS):
+    marks.append(turning_marks(r, kind, 40 + i))
+    ox, oy = pt(cx, cy)
+    # Even the paint out around the roller, keeping its broad shine.
+    n_ang, n_rad = 720, int(r * 2) + 3
+    R, T = np.meshgrid(np.arange(n_rad), np.arange(n_ang) * 2 * np.pi / n_ang, indexing="ij")
+    ring = np.stack([map_coordinates(sharp[..., c], [oy + R * np.sin(T), ox + R * np.cos(T)], order=1) for c in range(3)], -1)
+    ring = gaussian_filter1d(ring, 24, axis=1, mode="wrap")
+    rr = np.hypot(wxx - ox, wyy - oy)
+    m = rr < r * 2 + 1
+    a = (np.arctan2(wyy - oy, wxx - ox) % (2 * np.pi)) * n_ang / (2 * np.pi)
+    padded = np.concatenate([ring, ring[:, :1]], 1)
+    even = np.stack([map_coordinates(padded[..., c], [rr[m], a[m]], order=1) for c in range(3)], -1)
+    edge = np.clip(r * 2 - rr[m] + 0.5, 0, 1)[:, None]
+    window[m] += edge * (even - window[m])
+jpg("rollers.jpg", np.concatenate(marks, 0))
+rng = np.random.default_rng(1979)
 
 # The plug-in runs glints along the same path.
 hidden = clear[tuple(np.clip(np.round(np.stack(pt(*tape.T), 0)[::-1]).astype(int), 0, np.array([window.shape[0] - 1, window.shape[1] - 1])[:, None]))] < 0.5

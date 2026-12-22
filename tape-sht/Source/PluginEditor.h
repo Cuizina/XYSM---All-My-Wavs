@@ -16,7 +16,7 @@ public:
     // Returns false when everything has come to rest.
     bool advance (float seconds, bool running, float wobble);
 
-    // Draws the reels as they stand into the picture.
+    // Draws the reels, rollers and tape as they stand into the picture.
     void render();
 
     // Remakes the picture if the window or screen has changed. True if it did.
@@ -29,21 +29,27 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
-    struct Dot { int target, row; juce::uint16 angle, edge; };     // one pixel of a reel
+    struct Dot { int target, row; juce::uint16 angle, edge; };     // one pixel of a disc
     struct Texel { juce::uint8 b, g, r, shiny; };
 
     void build (float pixelsPerPanelPixel);
 
-    juce::Image windowArt, shineArt, reelArt, metalArt;    // as loaded
+    juce::Image windowArt, shineArt, reelArt, metalArt, rollerArt;   // as loaded
     juce::Image base, shine, picture;                      // at screen resolution
-    std::vector<Texel> texture[2];                         // rows x angles
-    std::vector<Dot> dots[2];
-    int angles = 1;
+
+    // A reel or roller: its surface unrolled (rows x angles), and where it shows.
+    struct Disc
+    {
+        std::vector<Texel> texture;
+        std::vector<Dot> dots;
+        int angles = 1;
+        float turn = 0.0f;
+    };
+    Disc discs[Layout::numTurning];
 
     float scale = 1.0f, detail = 0.0f, screenScale = 1.0f;
     juce::Point<float> corner;
     float speed = 0.0f, motor = 0.0f, tapePosition = 0.0f;
-    float turn[2] { 0.0f, 0.0f };
 };
 
 // The whole face is the original artwork, cut into layers by tools/prepare-art.py.
@@ -95,6 +101,7 @@ private:
 
     void timerCallback() override;
     void drawKnob (int index, float value);
+    void drawTitle();
     void drawSlider (float value);
     void drawModeWords (int selected);
     juce::AffineTransform toView() const;
@@ -103,7 +110,7 @@ private:
     TapeShtProcessor& processor;
     juce::LookAndFeel_V4 look;
 
-    juce::Image panel, rings, caps, handle;   // layers, never changed
+    juce::Image panel, rings, caps, handle, titleInk;   // layers, never changed
     juce::Image face;                         // what is shown
 
     TapeMachine machine;

@@ -172,6 +172,23 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (argc > 2 && juce::String (argv[2]) == "still")
+    {
+        // The same moment three times, a twentieth of a second apart, to check which way things turn.
+        TapeMachine machine;
+        machine.setSize (896, 566);
+        machine.setView (1.0f, { Layout::machine.x, Layout::machine.y });
+        machine.matchScreen();
+        for (int i = 0; i < 30; ++i) machine.advance (0.1f, true, 0.0f);
+        for (int i = 0; i < 3; ++i)
+        {
+            machine.advance (0.05f, true, 0.0f);
+            machine.render();
+            writePng (machine.createComponentSnapshot (machine.getLocalBounds(), true, 1.0f), outDir.getChildFile ("still-" + juce::String (i) + ".png"));
+        }
+        return 0;
+    }
+
     int failures = 0;
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "PASS " : "FAIL ") << what << std::endl; if (! ok) ++failures; };
 

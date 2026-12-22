@@ -17,10 +17,13 @@ Signal order: Aggression > Warm > Rust > Color > Wobble.
 - All curves are smooth and run at 4x oversampling.
 - Warm and Rust hold their loudness as they are turned up.
 - With everything at zero, the output is the input, sample for sample.
-- The reels turn only while the song plays, and only that part of the window is redrawn.
+- The reels and rollers turn with the tape, each in the direction it pulls them, only while the song plays, and only that part of the window is redrawn.
+
+The title takes on the ring colours of the knobs that are up: Warm colours the first
+letters, then Color, Rust and Wobble, each fading into the next.
 
 ## Presets
-Bottom left: arrows step, the name opens the list. No Sht (clean start), Smooth Sht
+Top centre: arrows step, the name opens the list. No Sht (clean start), Smooth Sht
 (vocals), Hit Sht (drums), Fat Sht (bass and 808s), Sticky Sht (glue a full mix),
 Wide Azz Sht (guitars and synths), Dusty Sht (lo-fi keys and beats), Seasick Sht
 (warped and wavy), Dumpster Sht (totally trashed). They live in `Source/PluginProcessor.h`.

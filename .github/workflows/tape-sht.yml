@@ -1,0 +1,95 @@
+name: Tape Sht plugin
+
+on:
+  push:
+    paths:
+      - "tape-sht/**"
+      - ".github/workflows/tape-sht.yml"
+  pull_request:
+    paths:
+      - "tape-sht/**"
+      - ".github/workflows/tape-sht.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S tape-sht -B build -DCMAKE_BUILD_TYPE=Release -DTAPE_SHT_TESTS=ON
+          cmake --build build --target TapeShtTests -j4
+      - name: Run checks
+        run: xvfb-run -a build/TapeShtTests_artefacts/Release/TapeShtTests "$PWD/test-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tape-Sht-test-output
+          path: test-output
+
+  mac:
+    # GitHub's Apple-chip Mac pool kept dropping queued jobs (capacity), so
+    # build on the Intel pool. The result is still universal (checked below).
+    name: Mac (AU + VST3)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S tape-sht -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target TapeSht_AU TapeSht_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/TapeSht_artefacts/Release/AU/Tape Sht.component/Contents/MacOS/Tape Sht"
+          lipo -info "build/TapeSht_artefacts/Release/AU/Tape Sht.component/Contents/MacOS/Tape Sht" | grep -q arm64
+          lipo -info "build/TapeSht_artefacts/Release/AU/Tape Sht.component/Contents/MacOS/Tape Sht" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/TapeSht_artefacts/Release/AU/Tape Sht.component"
+          codesign --force --deep --sign - "build/TapeSht_artefacts/Release/VST3/Tape Sht.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/TapeSht_artefacts/Release/AU/Tape Sht.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Tpsh Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/TapeSht_artefacts/Release/AU/Tape Sht.component" plugins/
+          cp -R "build/TapeSht_artefacts/Release/VST3/Tape Sht.vst3" plugins/
+          tape-sht/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.3.1
+          cp tape-sht/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/Tape Sht Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tape-Sht-Mac
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S tape-sht -B build -A x64
+          cmake --build build --config Release --target TapeSht_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/Tape Sht Windows"
+          cp -R "build/TapeSht_artefacts/Release/VST3/Tape Sht.vst3" "dist/Tape Sht Windows/"
+          cp tape-sht/INSTALL-WINDOWS.txt "dist/Tape Sht Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tape-Sht-Windows
+          path: dist

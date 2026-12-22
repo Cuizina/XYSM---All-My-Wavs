@@ -382,7 +382,7 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
     if (auto* c = getConstrainer())
     {
         c->setFixedAspectRatio (viewW / viewH);
-        c->setSizeLimits (560, juce::roundToInt (560.0f * viewH / viewW), 1598, 909);
+        c->setSizeLimits (560, juce::roundToInt (560.0f * viewH / viewW), (int) viewW, (int) viewH);
     }
     setSize (880, juce::roundToInt (880.0f * viewH / viewW));
 

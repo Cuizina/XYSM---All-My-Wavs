@@ -108,7 +108,7 @@ clean = design[876:912, x0 - 110:x1 - 110]
 panel[876:912, x0:x1] += (v[:, None] * w[None])[..., None] * (clean - panel[876:912, x0:x1])
 
 # The word sits a touch lower so the handle never covers it.
-word, drop = design[883:917, 764:926].copy(), 7
+word, drop = design[883:917, 764:926].copy(), 4
 fade = smooth(764, 772, np.arange(764, 926)) * (1 - smooth(918, 926, np.arange(764, 926)))
 bare = design[883:883 + drop, 944:944 + 162]
 panel[883:883 + drop, 764:926] += fade[None, :, None] * (bare - panel[883:883 + drop, 764:926])
@@ -117,7 +117,7 @@ panel[883 + drop:917 + drop, 764:926] += fade[None, :, None] * (word - panel[883
 # ---- Title, a little smaller and lower, to leave room for the presets above ---
 title = cv2.imread(os.path.join(HERE, "title-2x.png")).astype(np.float32)
 tx0, ty0, tx1, ty1 = 452, 34, 1212, 240
-TITLE_SCALE, TITLE_X, TITLE_Y = 0.83, 832.0, 163.5        # size, and where its middle goes
+TITLE_SCALE, TITLE_X, TITLE_Y = 0.80, 832.0, 167.0        # size, and where its middle goes
 old = design[ty0:ty1, tx0:tx1]
 spread = old.max(2) - old.min(2)
 paint = ((old.mean(2) > 62) & (spread < 26)).astype(np.uint8)
@@ -139,6 +139,16 @@ ink, colour = small(ink)[..., None], small(title)
 panel += ink * (np.maximum(colour, 96) - panel)
 write("title.png", 255 * ink[76:252, 512:1152, 0])         # where the paint is, for colouring it
 
+# ---- Corner screws ----------------------------------------------------------
+# The picture is cropped to the bare metal, so the screws move in from the edge.
+for (sx, sy), (nx, ny) in {(88, 54): (99, 64), (1592, 55): (1583, 64), (87, 910): (99, 898), (1596, 911): (1583, 898)}.items():
+    inward = 48 if sx < W / 2 else -48
+    near = lambda x, y: (1 - smooth(17, 23, np.hypot(XX - x, YY - y)))[..., None]
+    screw = np.roll(design, (ny - sy, nx - sx), (0, 1))
+    metal = np.roll(design, -inward, axis=1)
+    panel += near(sx, sy) * (metal - panel)
+    panel += near(nx, ny) * (screw - panel)
+
 # ---- ALL MY WAVS mark, 20% bigger, growing up and to the left ----------------
 logo = cv2.imread(os.path.join(HERE, "logo-2x.png")).astype(np.float32)
 lx0, ly0, lx1, ly1 = 1436, 846, 1604, 892
@@ -147,8 +157,9 @@ wipe = smooth(1440, 1450, XX) * (1 - smooth(1592, 1600, XX)) * smooth(850, 855, 
 tidiest = min(range(170, 330, 3), key=lambda s: design[846:892, 1436 - s:1604 - s].max())
 panel += wipe[..., None] * (np.roll(design, tidiest, axis=1) - panel)
 bigger = 1.2 / 2                       # logo-2x pixels to panel pixels
-ax, ay = 1590.0, 872.0                 # stays put: right edge, just under the middle
-to_panel = np.float32([[bigger, 0, ax + 1.2 * (lx0 - ax)], [0, bigger, ay + 1.2 * (ly0 - ay)]])
+ax, ay = 1590.0, 872.0                 # stays put while it grows: right edge, under the middle
+LOGO_UP = 9                            # then up a little, clear of the corner screw
+to_panel = np.float32([[bigger, 0, ax + 1.2 * (lx0 - ax)], [0, bigger, ay + 1.2 * (ly0 - ay) - LOGO_UP]])
 ink = smooth(44, 78, logo.mean(2))
 ink = cv2.warpAffine(ink, to_panel, (W, H), flags=cv2.INTER_AREA)
 paint = cv2.warpAffine(logo, to_panel, (W, H), flags=cv2.INTER_LINEAR)

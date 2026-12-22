@@ -388,23 +388,23 @@ int main (int argc, char** argv)
                         writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f), outDir.getChildFile (name));
         };
         auto& reels = editor.getMachine();
-        shoot ("ui-zero.png", {}, 1598);
+        shoot ("ui-zero.png", {}, (int) Layout::viewW);
         for (int i = 0; i < 20; ++i) reels.advance (0.033f, true, 0);
         reels.render();
-        shoot ("ui-some.png", { 0.35f, -0.5f, 0.6f, 0.25f, 0.3f, 0 }, 1598);
+        shoot ("ui-some.png", { 0.35f, -0.5f, 0.6f, 0.25f, 0.3f, 0 }, (int) Layout::viewW);
         for (int i = 0; i < 9; ++i) reels.advance (0.033f, true, 0);
         reels.render();
-        shoot ("ui-full.png", { 1, 1, 1, 1, 1, 2 }, 1598);
+        shoot ("ui-full.png", { 1, 1, 1, 1, 1, 2 }, (int) Layout::viewW);
         shoot ("ui-small.png", { 0.7f, 0.4f, 0.5f, 0.6f, 0.5f, 1 }, 880);
         p.setCurrentProgram (6);
-        shoot ("ui-dark.png", { 0.45f, -1.0f, 0.28f, 0.48f, 0, 1 }, 1598);
-        editor.setSize (1598, 909);
+        shoot ("ui-dark.png", { 0.45f, -1.0f, 0.28f, 0.48f, 0, 1 }, (int) Layout::viewW);
+        editor.setSize ((int) Layout::viewW, (int) Layout::viewH);
         reels.matchScreen();
 
         const auto t0 = juce::Time::getHighResolutionTicks();
         for (int i = 0; i < 300; ++i) { reels.advance (0.033f, true, 0.5f); reels.render(); }
         const double render = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) / 300.0;
-        juce::Image screen (juce::Image::ARGB, 1598, 909, true, juce::SoftwareImageType());
+        juce::Image screen (juce::Image::ARGB, (int) Layout::viewW, (int) Layout::viewH, true, juce::SoftwareImageType());
         const auto t1 = juce::Time::getHighResolutionTicks();
         for (int i = 0; i < 100; ++i) { juce::Graphics g (screen); g.setOrigin (reels.getPosition()); g.reduceClipRegion (reels.getMovingArea()); reels.paint (g); }
         const double paint = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t1) / 100.0;

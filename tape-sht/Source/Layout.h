@@ -6,8 +6,8 @@ namespace Layout
 {
     struct Spot { float x, y; };
 
-    // The dark frame around the panel is not shown.
-    inline constexpr float viewX = 41.0f, viewY = 26.0f, viewW = 1598.0f, viewH = 909.0f;
+    // Only the metal panel is shown, edge to edge: no rails, rim or background.
+    inline constexpr float viewX = 69.0f, viewY = 34.0f, viewW = 1544.0f, viewH = 892.0f;
 
     // In this order everywhere: Warm, Color, Rust, Wobble.
     inline constexpr int numKnobs = 4;
@@ -47,7 +47,7 @@ namespace Layout
     inline constexpr Area moving  { 428.0f, 276.0f, 822.0f, 484.0f };
 
     inline constexpr Area title { 512.0f, 76.0f, 640.0f, 176.0f };     // title.png
-    inline constexpr Area presetBar { 666.0f, 35.0f, 348.0f, 42.0f };
+    inline constexpr Area presetBar { 667.0f, 45.0f, 348.0f, 40.0f };
 
     // Aggression: first and last mark on the slot, and the handle picture.
     inline constexpr float slotX0 = 664.1f, slotX1 = 1014.7f, slotY = 857.5f;

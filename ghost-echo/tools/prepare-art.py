@@ -37,6 +37,13 @@ edge = np.interp(yy, [200, 290, 360, 440, 500, 590, 640], [690, 690, 740, 780, 7
 blue = np.clip((xx - edge) / 4, 0, 1) * np.clip((yy - 211) / 4, 0, 1) * np.clip((640 - yy) / 8, 0, 1)
 panel *= 1 - 0.10 * (blue * (1 - pale))[..., None]
 
+# All the ghosts together, 5% smaller, to leave room for the slider underneath.
+GHOST_SIZE, GHOST_X, GHOST_Y = 0.95, 795, 330                  # the point that stays put
+ghosts = np.clip(np.minimum.reduce([xx - 345, 1200 - xx, yy - 211, 900 - yy]) / 3, 0, 1)[..., None]
+layer = (panel - bg) * ghosts
+move = np.float32([[GHOST_SIZE, 0, 2 * GHOST_X * (1 - GHOST_SIZE)], [0, GHOST_SIZE, 2 * GHOST_Y * (1 - GHOST_SIZE)]])
+panel = panel - layer + cv2.warpAffine(layer, move, (w, h), flags=cv2.INTER_CUBIC)
+
 cv2.imwrite(str(OUT / "panel.jpg"), np.clip(panel + 0.5, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
 
 # ---- Knob: the design's three knobs unrolled (angle x radius), averaged and cleaned ----

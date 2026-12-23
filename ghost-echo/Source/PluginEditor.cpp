@@ -172,7 +172,7 @@ juce::Slider::SliderLayout GhostLook::getSliderLayout (juce::Slider& s)
     auto layout = juce::LookAndFeel_V4::getSliderLayout (s);
     if (auto* f = dynamic_cast<GhostFader*> (&s))      // the handle follows the mouse exactly
     {
-        const int travel = juce::roundToInt (faderTravel * (float) s.getHeight() / f->getArea().getHeight());
+        const int travel = juce::roundToInt (faderTravel * f->place.length * (float) s.getHeight() / f->getArea().getHeight());
         layout.sliderBounds = f->place.horizontal ? s.getLocalBounds().withSizeKeepingCentre (travel, s.getHeight())
                                                   : s.getLocalBounds().withSizeKeepingCentre (s.getWidth(), travel);
     }
@@ -285,7 +285,8 @@ GhostFader::GhostFader (const Layout::Fader& f) : place (f)
 
 juce::Rectangle<float> GhostFader::getArea() const
 {
-    const juce::Rectangle<float> r (place.horizontal ? 214.0f : 90.0f, place.horizontal ? 90.0f : 214.0f);
+    const float along = faderTravel * place.length + 66.4f;
+    const juce::Rectangle<float> r (place.horizontal ? along : 90.0f, place.horizontal ? 90.0f : along);
     return r.withCentre ({ place.x, place.y });
 }
 
@@ -294,7 +295,8 @@ void GhostFader::paint (juce::Graphics& g)
     useDesignPixels (g, *this, getArea());
     g.addTransform (juce::AffineTransform::translation (place.x, place.y));
     const float v = (float) valueToProportionOfLength (getValue());
-    const float y = faderTravel * (0.5f - v);
+    const float travel = faderTravel * place.length;
+    const float y = travel * (0.5f - v);
 
     // Drawn upright around (0, 0); a sideways slider is the same drawing on its side.
     g.saveState();
@@ -303,15 +305,16 @@ void GhostFader::paint (juce::Graphics& g)
 
     // Ticks
     g.setColour (juce::Colour (0xfff4f4f6));
-    for (int i = 0; i < 7; ++i)
+    const int marks = juce::roundToInt (6.0f * place.length);
+    for (int i = 0; i <= marks; ++i)
     {
-        const float ty = faderTravel * ((float) i / 6.0f - 0.5f);
+        const float ty = travel * ((float) i / (float) marks - 0.5f);
         g.drawLine (-35.2f, ty, -24.8f, ty, 2.6f);
         g.drawLine (25.0f, ty, 35.4f, ty, 2.6f);
     }
 
     // Slot
-    const juce::Rectangle<float> slot (-11.8f, -90.4f, 23.6f, 188.4f);
+    const juce::Rectangle<float> slot (-11.8f, -travel * 0.5f - 16.6f, 23.6f, travel + 40.8f);
     g.setGradientFill ({ juce::Colour (0xff0c0b0b), 0.0f, slot.getY(), juce::Colour (0xff2b2a2a), 0.0f, slot.getY() + 50.0f, false });
     g.fillRoundedRectangle (slot, 11.8f);
     g.setGradientFill ({ juce::Colour (0x00ffffff), 0.0f, slot.getBottom() - 9.0f, juce::Colour (0x88cfe8ec), 0.0f, slot.getBottom(), false });
@@ -320,7 +323,7 @@ void GhostFader::paint (juce::Graphics& g)
     g.fillRoundedRectangle (slot.reduced (6.6f, 7.0f), 5.2f);
 
     // Light, from the bottom up to the handle
-    const float bottom = 89.8f;
+    const float bottom = travel * 0.5f + 16.0f;
     {
         const juce::Rectangle<float> light (-3.7f, y, 7.4f, bottom - y);
         for (int i = 0; i < 8; ++i)

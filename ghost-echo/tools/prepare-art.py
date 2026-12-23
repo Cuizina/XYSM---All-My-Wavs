@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Cuts the design into the two pictures the plug-in needs.
+
+    prepare-art.py            (run from anywhere; needs numpy, scipy, opencv)
+
+panel.jpg  the frame, title and ghosts at twice the design's size, with the controls
+           taken out. The plug-in draws the controls itself, sharp at any size.
+knob.png   one clean knob without pointer, light or ticks, at 3 pixels per design pixel.
+"""
+from pathlib import Path
+import cv2
+import numpy as np
+from scipy.ndimage import gaussian_filter, map_coordinates
+
+HERE = Path(__file__).parent
+OUT = HERE.parent / "Resources"
+big = cv2.imread(str(HERE / "design-2x.png")).astype(np.float32)
+
+# ---- Panel: black out everything left and right of the ghosts, inside the frame ----
+panel = big.copy()
+bg = np.array([2.6, 0.6, 0.8], np.float32)        # the design's own near-black
+h, w = panel.shape[:2]
+yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) / 2
+inside = np.minimum.reduce([yy - 24, 1000 - yy])
+left = np.minimum.reduce([xx - 24, 345 - xx, inside])
+right = np.minimum.reduce([xx - 1200, 1512 - xx, inside])
+mask = np.clip(np.maximum(left, right) / 6, 0, 1)[..., None]
+panel = panel * (1 - mask) + bg * mask
+cv2.imwrite(str(OUT / "panel.jpg"), np.clip(panel + 0.5, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
+
+# ---- Knob: the design's three knobs unrolled (angle x radius), averaged and cleaned ----
+CENTRES = [(1345.15, 352.07), (196.0, 741.0), (1340.7, 741.43)]
+A, RMAX, FINE = 1440, 125, 4
+ang = np.radians(np.arange(A) * 360 / A)[:, None]              # clockwise from the top
+rad = (np.arange(RMAX * FINE) / FINE)[None, :]
+polar = []
+for cx, cy in CENTRES:
+    x, y = (cx + rad * np.sin(ang) + 0.5) * 2 - 0.5, (cy - rad * np.cos(ang) + 0.5) * 2 - 0.5
+    polar.append(np.stack([map_coordinates(big[..., c], [y, x], order=1) for c in range(3)], -1))
+polar = np.median(polar, 0)
+grey = polar @ np.array([0.114, 0.587, 0.299], np.float32)
+
+deg = np.arange(A) * 360 / A
+R = lambda r: int(r * FINE)
+
+# The pointer: bridge the metal from one side of it to the other.
+a0, a1 = 22, 60
+i0, i1 = int(a0 * A / 360), int(a1 * A / 360)
+t = np.linspace(0, 1, i1 - i0)[:, None]
+bridge = grey[i0 - 8:i0].mean(0) * (1 - t) + grey[i1:i1 + 8].mean(0) * t
+where = np.clip((rad - 22) / 10, 0, 1) * np.clip((84 - rad) / 3, 0, 1)
+grey[i0:i1] += where * (bridge - grey[i0:i1])
+
+# The light on the left also tints the rim: mirror the unlit right side there.
+mirror = grey[(-np.arange(A)) % A]
+side = np.clip(np.minimum((deg - 255) / 8, 1), 0, 1)
+side = np.maximum(side, np.clip((6 - deg) / 6, 0, 1))[:, None]
+edge = np.clip((rad - 79) / 3, 0, 1)
+grey = grey * (1 - side * edge) + mirror * side * edge
+top = np.abs((deg + 180) % 360 - 180) < 6                      # the light's round end
+for i in np.where(top)[0]:
+    grey[i, R(79):] = grey[int(6.5 * A / 360), R(79):]
+
+grey = gaussian_filter(grey, (3, 0.6), mode=("wrap", "nearest"))
+
+S = 3
+n = 250 * S
+yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / S - 125
+r, a = np.hypot(xx, yy), (np.degrees(np.arctan2(xx, -yy)) % 360) * A / 360
+wrapped = np.vstack([grey, grey[:2]])
+knob = map_coordinates(wrapped, [a, np.minimum(r, RMAX - 1) * FINE], order=1)
+alpha = np.clip((108.6 - r) / 1.6, 0, 1)
+knob = np.clip(knob, 0, 255)
+cv2.imwrite(str(OUT / "knob.png"), np.dstack([knob, knob, knob, alpha * 255]).round().astype(np.uint8))

@@ -34,5 +34,5 @@ namespace Layout
 
     inline constexpr Area rhythmBox { 107.8f, 446.6f, 175.8f, 53.0f };
     inline constexpr Area bypassButton { 156.2f, 838.0f, 76.0f, 25.0f };      // in the gap under Color
-    inline constexpr Area presetBar { 613.7f, 901.0f, 312.0f, 42.0f };
+    inline constexpr Area presetBar { 613.0f, 22.0f, 310.0f, 36.0f };
 }

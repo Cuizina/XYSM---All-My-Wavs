@@ -446,7 +446,7 @@ void GhostEchoEditor::PresetBar::paint (juce::Graphics& g)
 {
     const auto area = rect (Layout::presetBar);
     useDesignPixels (g, *this, area);
-    drawBox (g, area.reduced (0.5f), 11.0f);
+    drawBox (g, area.reduced (0.5f), 10.0f);
 
     g.setColour (cyan);
     for (float side : { -1.0f, 1.0f })
@@ -460,7 +460,7 @@ void GhostEchoEditor::PresetBar::paint (juce::Graphics& g)
     }
 
     g.setGradientFill (silver (area.getCentreY() - 8.0f, area.getCentreY() + 10.0f));
-    g.setFont (static_cast<GhostLook&> (getLookAndFeel()).fontWithCapHeight (14.0f));
+    g.setFont (static_cast<GhostLook&> (getLookAndFeel()).fontWithCapHeight (13.0f));
     g.drawText (shownText, area.reduced (40.0f, 0.0f), juce::Justification::centred, true);
 }
 

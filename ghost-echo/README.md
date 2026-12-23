@@ -10,7 +10,7 @@ Works in Logic Pro and Ableton Live.
 | Feedback | How many times the echo repeats. 0% is a single echo. It can't run away. |
 | Color | An arch-shaped EQ: both ends gently trimmed, with a wide +3 dB in the middle. Left slides the whole curve down (darker), right slides it up (brighter). Each repeat softens a little more. |
 | Bypass | Small button under Color. Lit means Color is off and every repeat is an exact copy. |
-| Widen | A chorus that makes a mono echo stereo. The two sides cancel out in mono, so nothing goes missing on a phone speaker. |
+| Widen | A chorus that makes a mono echo stereo. The two sides cancel out in mono, so nothing goes missing on a phone speaker. Also takes up to 2 dB off under 600 Hz as it goes up. |
 | Reverb | A 2 second vintage-style hall on the echoes. Nothing under 400 Hz goes in, and it has less high end. |
 | Sidechain | Turns the wet down while the dry is sounding, and lets it swell back in the gaps. All the way left is off; all the way right dips 26 dB. No routing needed. |
 | Presence | Brings back punch and clarity: compression that lets the front of each echo through, new upper harmonics from subtle saturation (more of them the darker Color is), and a small lift around 2.8 kHz. The lows are never saturated. |

@@ -13,7 +13,7 @@
 class Reverb
 {
 public:
-    static constexpr double seconds = 2.0, brightSeconds = 0.95;
+    static constexpr double seconds = 2.0, brightSeconds = 0.85;
 
     void prepare (double sampleRate)
     {
@@ -23,7 +23,7 @@ public:
         {
             cut[ch][0].setHighPass (sr, 400.0, 0.5412);
             cut[ch][1].setHighPass (sr, 400.0, 1.3066);
-            shelf[ch].setShelf (sr, 5000.0, 0.6, -3.5, true);
+            shelf[ch].setShelf (sr, 5000.0, 0.6, -6.0, true);
             early[ch].prepare ((int) (0.014 * sr) + 1);
             for (int i = 0; i < 4; ++i)
             {

@@ -273,6 +273,10 @@ int main (int argc, char** argv)
                    "Color bypassed: every repeat is an exact copy");
         }
 
+        const double middle = rmsDb (run ({ 0, 1, 0.4f }, phrase), 0, sec);
+        for (float knob : { -1.0f, -0.75f, -0.5f, 0.5f, 0.75f, 1.0f })
+            std::cout << "     Color " << juce::String (knob, 2) << ": voice loudness against the middle " << db (rmsDb (run ({ 0, 1, 0.4f, knob }, phrase), 0, sec) - middle) << "\n";
+
         for (float knob : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f })
             for (int repeat : { 1, 4 })
             {
@@ -331,7 +335,31 @@ int main (int argc, char** argv)
         std::cout << "     Widener " << v << ": left/right alike " << juce::String (a, 2) << ", loudness " << db (rmsDb (out, 0, sec) - rmsDb (plain, 0, sec))
                   << " / " << db (rmsDb (out, 1, sec) - rmsDb (plain, 1, sec)) << ", summed to mono " << db (kept) << "\n";
         if (v == 0.0f) check (a > 0.9999, "Widener off leaves a mono echo mono");
-        if (v == 1.0f) check (a < 0.5 && kept > -3.0, "Widener full makes a mono sound clearly stereo, and survives mono");
+        if (v == 1.0f) check (a < 0.5 && kept > -3.0 - 1.5, "Widener full makes a mono sound clearly stereo, and survives mono");
+    }
+
+    for (float v : { 0.5f, 1.0f })
+    {
+        // The chorus itself cancels in mono, so left + right shows just the shelf.
+        auto click = silence (sec);
+        click.setSample (0, 0, 0.5f); click.setSample (1, 0, 0.5f);
+        Settings s; s.plain = true; s.widener = v; s.rhythm = 0;
+        const auto out = run (s, click);
+        auto level = [&] (double hz)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < sec / 2; ++i)
+            {
+                const double m = out.getSample (0, sec / 8 + i) + out.getSample (1, sec / 8 + i), w = twoPi * hz * i / sec;
+                re += m * std::cos (w); im += m * std::sin (w);
+            }
+            return 10.0 * std::log10 (re * re + im * im);
+        };
+        const double top = level (12000);
+        std::cout << "     Widener " << v << ", tone:";
+        for (double hz : { 50., 100., 200., 400., 600., 1000., 2000., 5000. }) std::cout << "  " << hz << ":" << juce::String (level (hz) - top, 2);
+        std::cout << "\n";
+        check (std::abs (level (100) - top + 2.0 * v) < 0.15 && std::abs (level (5000) - top) < 0.15, "Widener lightens the lows by " + db (2.0 * v));
     }
 
     // ---- Reverb ------------------------------------------------------------------------
@@ -357,7 +385,7 @@ int main (int argc, char** argv)
             std::cout << "  " << lo << "-" << hi << ": " << juce::String (level (lo, hi) - m, 1);
         std::cout << "\n";
         check (level (80, 160) - m < -20.0, "nothing much under 400 Hz in the reverb");
-        check (level (5000, 8000) - m < -3.0 && level (5000, 8000) - m > -16.0, "less high end, but still there");
+        check (level (5000, 8000) - m < -3.0 && level (5000, 8000) - m > -18.0, "less high end, but still there");
         std::cout << "     Reverb left/right alike: " << juce::String (alike (tail, 8000), 2) << "\n";
 
         const double base = rmsDb (run ({}, phrase), 0, sec);

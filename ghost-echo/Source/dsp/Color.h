@@ -30,9 +30,12 @@ struct SweepFilter
 // wherever the knob is.
 //
 //                 low cut    boost     high cut
-//   full left       32 Hz     230 Hz    1.5 kHz
+//   full left       32 Hz     260 Hz    850 Hz
 //   middle          51 Hz     670 Hz    8.7 kHz
-//   full right     480 Hz     2.9 kHz    17 kHz
+//   full right     1.1 kHz    4.5 kHz    20 kHz
+//
+// The last stretch at either end moves faster and cuts more sharply, so the ends
+// sound clearly filtered while the middle stays gentle.
 //
 // Bypassed, echoes and repeats are exact copies.
 class Color
@@ -69,10 +72,13 @@ public:
             return;
         count = controlStep;
         const float knob = position.next();
-        const double lowCut = slide (knob, 32.0, 51.1, 480.0), highCut = slide (knob, 1500.0, 8700.0, 17000.0);
+        const double lowCut = slide (knob, 32.0, 51.1, 1100.0), highCut = slide (knob, 850.0, 8700.0, 20000.0);
         lowG   = tuned (lowCut);
-        boostG = tuned (slide (knob, 230.0, 670.0, 2900.0));
+        boostG = tuned (slide (knob, 260.0, 670.0, 4500.0));
         highG  = tuned (highCut);
+        const float far = std::abs (knob * knob * knob);
+        lowDamp  = 1.0f / (0.396f + (knob > 0 ? 0.35f * far : 0.0f));
+        highDamp = 1.0f / (0.365f + (knob < 0 ? 0.35f * far : 0.0f));
         loopLowG  = tuned (lowCut * 0.4);
         loopHighG = tuned (highCut * 2.0);
     }
@@ -81,9 +87,9 @@ public:
     float shape (int channel, float x)
     {
         auto& c = curve[channel];
-        float y = c.lowCut.process (x, lowG, 1.0f / 0.396f).high;
+        float y = c.lowCut.process (x, lowG, lowDamp).high;
         y += boostDamp * (boostAmp * boostAmp - 1.0f) * c.boost.process (y, boostG, boostDamp).band;
-        y = c.highCut.process (y, highG, 1.0f / 0.365f).low;
+        y = c.highCut.process (y, highG, highDamp).low;
         return blend (x, y);
     }
 
@@ -104,7 +110,7 @@ private:
 
     static double slide (float knob, double left, double middle, double right)
     {
-        return middle * std::pow ((knob < 0 ? left : right) / middle, (double) std::abs (knob));
+        return middle * std::pow ((knob < 0 ? left : right) / middle, std::pow ((double) std::abs (knob), 1.4));
     }
 
     float tuned (double hz) const { return (float) std::tan (juce::MathConstants<double>::pi * juce::jmin (hz, 0.45 * sr) / sr); }
@@ -114,6 +120,6 @@ private:
     double sr = 44100.0;
     Curve curve[2], loop[2];
     Smooth position, on;
-    float lowG = 0, boostG = 0, highG = 1, loopLowG = 0, loopHighG = 1;
+    float lowG = 0, boostG = 0, highG = 1, loopLowG = 0, loopHighG = 1, lowDamp = 2.5f, highDamp = 2.7f;
     int count = 0;
 };

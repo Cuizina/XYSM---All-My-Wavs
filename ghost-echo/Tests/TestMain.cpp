@@ -437,6 +437,31 @@ int main (int argc, char** argv)
         Buffer quiet (in); quiet.applyGain (0.3f);
         check (rmsDb (run (soft, quiet), 0, sec / 2, 2400) - rmsDb (open, 0, sec / 2, 2400) < -30.0, "a quieter track still dips fully");
 
+        // How fast it is: a note of half a second, then nothing or only quiet room sound.
+        for (float level : { 0.5f, 0.2f, 0.06f })
+            for (float room : { 0.0f, level * 0.04f })
+            {
+                Sidechain sc;
+                sc.setAmount (1.0f);
+                sc.prepare (sec);
+                const int stop = sec / 2;
+                int down = -1, back = -1;
+                float shallowest = 0, last = 1, steepest = 0;
+                for (int i = 0; i < sec; ++i)
+                {
+                    const float x = (i < stop ? level : room) * (float) std::sin (i * juce::MathConstants<double>::twoPi * 80.0 / sec);
+                    const float g = sc.next (x, x);
+                    if (down < 0 && g < 0.1f) down = i;
+                    if (i > sec / 4 && i < stop) shallowest = juce::jmax (shallowest, g);
+                    if (i > stop && back < 0 && g > 0.89f) back = i - stop;
+                    steepest = juce::jmax (steepest, std::abs (g - last));
+                    last = g;
+                }
+                std::cout << "     Sidechain, note at " << db (juce::Decibels::gainToDecibels (level)) << (room > 0 ? " with room sound" : "") << ": ducked in " << down / 48.0
+                          << " ms, back in " << back / 48.0 << " ms, steepest " << steepest << ", held at " << db (juce::Decibels::gainToDecibels (shallowest)) << "\n";
+                check (down >= 0 && down < sec / 80 && back > 0 && back < sec * 7 / 100 && shallowest < 0.056f && steepest < 0.02f, "Sidechain is quick, steady on low notes, and smooth");
+            }
+
         const auto dryOnly = run ({ 1, 0, 0.9f, 0, 1, 1, 1, 0, false, 1 }, phrase);
         double worst = 0;
         for (int i = 0; i < phrase.getNumSamples(); ++i) worst = juce::jmax (worst, (double) std::abs (dryOnly.getSample (0, i) - phrase.getSample (0, i)));

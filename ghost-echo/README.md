@@ -12,7 +12,7 @@ Works in Logic Pro and Ableton Live.
 | Bypass | Small button under Color. Lit means Color is off and every repeat is an exact copy. |
 | Widen | A chorus that makes a mono echo stereo. The two sides cancel out in mono, so nothing goes missing on a phone speaker. Also takes up to 2 dB off under 600 Hz as it goes up. |
 | Reverb | A 2 second vintage-style hall on the echoes. Nothing under 400 Hz goes in, and it has less high end. |
-| Sidechain | Turns the wet down while the dry is sounding, and lets it swell back in the gaps. All the way left is off; all the way right dips 26 dB. No routing needed. |
+| Sidechain | Turns the wet down while the dry is sounding, and brings it back almost at once when the dry drops. All the way left is off; all the way right dips 26 dB. No routing needed. |
 | Presence | Gives the echoes back their punch: mostly 3:1 compression, plus a little rounding of the peaks. Adds no high end, and nothing under 150 Hz is saturated. |
 
 Signal order: Echo > Color > Presence > Widen > Reverb > Sidechain > Wet.

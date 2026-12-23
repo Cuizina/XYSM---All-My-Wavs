@@ -1,0 +1,100 @@
+name: Ghost Echo plugin
+
+on:
+  push:
+    paths:
+      - "ghost-echo/**"
+      - ".github/workflows/ghost-echo.yml"
+  pull_request:
+    paths:
+      - "ghost-echo/**"
+      - ".github/workflows/ghost-echo.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S ghost-echo -B build -DCMAKE_BUILD_TYPE=Release -DGHOST_ECHO_TESTS=ON
+          cmake --build build --target GhostEchoTests -j4
+      - name: Run checks
+        run: xvfb-run -a build/GhostEchoTests_artefacts/Release/GhostEchoTests "$PWD/test-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghost-Echo-test-output
+          path: test-output
+
+  mac:
+    # GitHub's Mac pools sometimes drop queued jobs (capacity), so ask three of
+    # them, once per push. Each one's result is universal (checked below).
+    if: github.event_name != 'pull_request'
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S ghost-echo -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target GhostEcho_AU GhostEcho_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component/Contents/MacOS/Ghost Echo"
+          lipo -info "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component/Contents/MacOS/Ghost Echo" | grep -q arm64
+          lipo -info "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component/Contents/MacOS/Ghost Echo" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component"
+          codesign --force --deep --sign - "build/GhostEcho_artefacts/Release/VST3/Ghost Echo.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Ghec Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component" plugins/
+          cp -R "build/GhostEcho_artefacts/Release/VST3/Ghost Echo.vst3" plugins/
+          ghost-echo/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.2.0
+          cp ghost-echo/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/Ghost Echo Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghost-Echo-Mac-${{ matrix.os }}
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S ghost-echo -B build -A x64
+          cmake --build build --config Release --target GhostEcho_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/Ghost Echo Windows"
+          cp -R "build/GhostEcho_artefacts/Release/VST3/Ghost Echo.vst3" "dist/Ghost Echo Windows/"
+          cp ghost-echo/INSTALL-WINDOWS.txt "dist/Ghost Echo Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghost-Echo-Windows
+          path: dist

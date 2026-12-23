@@ -26,11 +26,14 @@ namespace Layout
     inline constexpr float pointerInner = 39.5f, pointerOuter = 74.5f, pointerWidth = 6.6f;
     inline constexpr float knobPicture = 250.0f;        // what knob.png covers
 
-    // Dry and Wet
-    inline constexpr float faderX[2] = { 117.0f, 273.4f };
-    inline constexpr float faderTop = 250.0f, faderBottom = 397.6f;     // middle of the handle at 100% and 0%
-    inline constexpr float faderLabelY = 209.6f, faderLabelHeight = 18.5f;
-    inline constexpr float faderLabelWidth[2] = { 58.0f, 63.5f };
+    // Dry, Wet and Sidechain are one slider design. x and y are the middle of its travel.
+    struct Fader { float x, y; bool horizontal; float labelY, labelHeight, labelWidth; };
+    enum FaderIndex { dry, wet, sidechain, numFaders };
+    inline constexpr Fader faders[numFaders] = {
+        { 117.0f, 323.8f, false, 209.6f, 18.5f, 58.0f },
+        { 273.4f, 323.8f, false, 209.6f, 18.5f, 63.5f },
+        { 769.6f, 930.0f, true,  876.0f, 14.0f, 128.0f } };
+    inline constexpr float faderTravel = 147.6f;         // of the handle, 0% to 100%
 
     inline constexpr Area rhythmBox { 107.8f, 446.6f, 175.8f, 53.0f };
     inline constexpr Area bypassButton { 156.2f, 838.0f, 76.0f, 25.0f };      // in the gap under Color

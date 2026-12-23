@@ -39,11 +39,11 @@ struct GhostKnob : juce::Slider
 
 struct GhostFader : juce::Slider
 {
-    explicit GhostFader (int index);
+    explicit GhostFader (const Layout::Fader&);
     void paint (juce::Graphics&) override;
     juce::Rectangle<float> getArea() const;
 
-    const float centre;
+    const Layout::Fader place;
 };
 
 class GhostEchoEditor : public juce::AudioProcessorEditor,
@@ -68,6 +68,7 @@ private:
         void mouseDown (const juce::MouseEvent&) override;
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
         void choose (int index);
+        void step (int delta);       // through the menu's order
         void refresh();
 
         GhostEchoProcessor& proc;

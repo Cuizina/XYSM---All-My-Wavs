@@ -10,7 +10,7 @@ namespace
     constexpr double twoPi = juce::MathConstants<double>::twoPi;
     constexpr int sec = 48000;
 
-    struct Settings { float dry = 0, wet = 1, feedback = 0, color = 0, widener = 0, reverb = 0, presence = 0; int rhythm = 6; bool plain = false; };
+    struct Settings { float dry = 0, wet = 1, feedback = 0, color = 0, widener = 0, reverb = 0, presence = 0; int rhythm = 6; bool plain = false; float sidechain = 0; };
 
     void apply (GhostEchoProcessor& p, const Settings& s)
     {
@@ -18,6 +18,7 @@ namespace
         set (ParamIDs::dry, s.dry);           set (ParamIDs::wet, s.wet);         set (ParamIDs::feedback, s.feedback);
         set (ParamIDs::color, s.color);       set (ParamIDs::widener, s.widener); set (ParamIDs::reverb, s.reverb);
         set (ParamIDs::presence, s.presence); set (ParamIDs::rhythm, (float) s.rhythm);
+        set (ParamIDs::sidechain, s.sidechain);
         set (ParamIDs::colorBypass, s.plain ? 1.0f : 0.0f);
     }
 
@@ -373,6 +374,42 @@ int main (int argc, char** argv)
         check (worst - mean / n < 9.0, "Reverb doesn't ring");
     }
 
+    // ---- Sidechain -----------------------------------------------------------------------
+    {
+        // One second of dry tone, one second of silence, with a steady echo underneath.
+        const Settings base { 0, 1, 0.9f, 0, 0, 0, 0, 0, true };
+        auto in = sine (440.0, 0.2f, sec * 5);
+        in.clear (sec, sec);
+        in.clear (sec * 3, sec * 2);
+        const auto open = run (base, in);
+        auto dipAt = [&] (const Buffer& b, int at) { return rmsDb (b, 0, at, 2400) - rmsDb (open, 0, at, 2400); };
+        for (float amount : { 0.0f, 0.25f, 0.5f, 1.0f })
+        {
+            Settings s = base; s.sidechain = amount;
+            const auto out = run (s, in);
+            const double during = dipAt (out, sec / 2), early = dipAt (out, sec + 7200), after = dipAt (out, sec * 2 - 2400);
+            std::cout << "     Sidechain " << amount << ": while the dry plays " << db (during) << ", 150 ms after it stops " << db (early) << ", 1 s after " << db (after) << "\n";
+            if (amount == 0.0f)
+            {
+                double worst = 0;
+                for (int i = 0; i < out.getNumSamples(); ++i) worst = juce::jmax (worst, (double) std::abs (out.getSample (0, i) - open.getSample (0, i)));
+                check (worst == 0.0, "Sidechain off changes nothing");
+            }
+            else
+                check (std::abs (during + 26.0 * amount) < 1.0 && after > -2.0, "wet dips under the dry and comes back");
+        }
+        Settings soft = base; soft.sidechain = 1;
+        Buffer quiet (in); quiet.applyGain (0.3f);
+        check (rmsDb (run (soft, quiet), 0, sec / 2, 2400) - rmsDb (open, 0, sec / 2, 2400) < -30.0, "a quieter track still dips fully");
+
+        const auto dryOnly = run ({ 1, 0, 0.9f, 0, 1, 1, 1, 0, false, 1 }, phrase);
+        double worst = 0;
+        for (int i = 0; i < phrase.getNumSamples(); ++i) worst = juce::jmax (worst, (double) std::abs (dryOnly.getSample (0, i) - phrase.getSample (0, i)));
+        check (worst < 1e-12, "Sidechain full never touches the dry");
+        writeWav (run ({ 1, 0.5f, 0.6f, 0, 0.3f, 0.3f, 0.3f, 5 }, phrase), outDir.getChildFile ("sidechain-off.wav"));
+        writeWav (run ({ 1, 0.5f, 0.6f, 0, 0.3f, 0.3f, 0.3f, 5, false, 0.6f }, phrase), outDir.getChildFile ("sidechain-60.wav"));
+    }
+
     // ---- Feedback never runs away ----------------------------------------------------------
     {
         Settings s { 1, 1, 1, 0, 1, 1, 1, 0 };
@@ -395,7 +432,7 @@ int main (int argc, char** argv)
         const auto turn = run ({}, in, 48000, 256, 120, [] (GhostEchoProcessor& p, Tempo&, int at)
         {
             const float v = 0.5f - 0.5f * (float) std::cos (at * 0.0002);
-            Settings s; s.color = 2 * v - 1; s.widener = v; s.reverb = v; s.wet = v; s.feedback = 0.5f * v; s.plain = (at / 20000) % 2 == 1;
+            Settings s; s.color = 2 * v - 1; s.widener = v; s.reverb = v; s.wet = v; s.feedback = 0.5f * v; s.sidechain = 1 - v; s.plain = (at / 20000) % 2 == 1;
             apply (p, s);
         });
         std::cout << "     roughest step: held " << steady << ", changing rhythm " << worstStep (swap, sec * 2, sec * 6)
@@ -426,6 +463,31 @@ int main (int argc, char** argv)
         juce::MidiBuffer midi;
         for (int i = 0; i + 512 <= sec; i += 512) { Buffer v (b.getArrayOfWritePointers(), channels, i, 512); p.processBlock (v, midi); }
         check (ok && b.getRMSLevel (channels - 1, 6000, 4000) > 0.001f, juce::String ("works mono in, ") + (channels == 1 ? "mono" : "stereo") + " out");
+    }
+
+    // ---- The rhythm menu, and songs saved with version 1.0 ------------------------------------
+    {
+        juce::String menu;
+        bool seen[numRhythms] {};
+        for (int i : rhythmOrder) { menu << (menu.isEmpty() ? "" : ", ") << rhythms[i].name; seen[i] = true; }
+        check (std::all_of (std::begin (seen), std::end (seen), [] (bool b) { return b; }), "rhythm menu: " + menu);
+
+        const char* first[] = { "1/16", "1/8 triplet", "1/16 dotted", "1/8", "1/4 triplet", "1/8 dotted", "1/4", "1/2 triplet", "1/4 dotted", "1/2", "1/1 triplet", "1/2 dotted", "1/1" };
+        bool same = numRhythms == 13;
+        for (int i = 0; i < 13; ++i) same = same && juce::String (first[i]) == rhythms[i].name;
+        check (same, "songs saved with version 1.0 keep their rhythm");
+
+        GhostEchoProcessor p;
+        apply (p, { 1, 1, 0, 0, 0, 0, 0, 5, false, 1 });
+        auto old = p.apvts.copyState();
+        for (int i = old.getNumChildren(); --i >= 0;)
+            if (old.getChild (i)["id"].toString() == ParamIDs::sidechain) old.removeChild (i, nullptr);
+        juce::MemoryBlock data;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), data);
+        GhostEchoProcessor q;
+        q.setStateInformation (data.getData(), (int) data.getSize());
+        check (q.apvts.getRawParameterValue (ParamIDs::sidechain)->load() == 0.0f && q.apvts.getRawParameterValue (ParamIDs::rhythm)->load() == 5.0f,
+               "and open with Sidechain off");
     }
 
     // ---- Presets and saving --------------------------------------------------------------------
@@ -467,11 +529,11 @@ int main (int argc, char** argv)
             editor.refresh();
             writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale), outDir.getChildFile (name));
         };
-        shoot ("ui-design.png", { 0.62f, 0.62f, 0.64f, 0.28f, 0.64f, 0.64f, 0.64f, 6 }, 1536);
+        shoot ("ui-design.png", { 0.62f, 0.62f, 0.64f, 0.28f, 0.64f, 0.64f, 0.64f, 6, false, 0.62f }, 1536);
         shoot ("ui-zero.png", { 0, 0, 0, 0, 0, 0, 0, 5 }, 1536);
-        shoot ("ui-full.png", { 1, 1, 1, 1, 1, 1, 1, 2 }, 1536);
+        shoot ("ui-full.png", { 1, 1, 1, 1, 1, 1, 1, 2, false, 1 }, 1536);
         shoot ("ui-bypass.png", { 1, 0.35f, 0.35f, -0.5f, 0.3f, 0.2f, 0.5f, 9, true }, 1536);
-        shoot ("ui-small.png", { 1, 0.35f, 0.35f, -0.5f, 0.3f, 0.2f, 0.5f, 9 }, 900);
+        shoot ("ui-small.png", { 1, 0.35f, 0.35f, -0.5f, 0.3f, 0.2f, 0.5f, 9, false, 0.4f }, 900);
         p.setCurrentProgram (3);
         shoot ("ui-retina.png", settingsOf (factoryPresets[3]), 1536, 2.0f);
 

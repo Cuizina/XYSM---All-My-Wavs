@@ -66,7 +66,7 @@ jobs:
           mkdir -p plugins
           cp -R "build/GhostEcho_artefacts/Release/AU/Ghost Echo.component" plugins/
           cp -R "build/GhostEcho_artefacts/Release/VST3/Ghost Echo.vst3" plugins/
-          ghost-echo/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.0.0
+          ghost-echo/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.1.0
           cp ghost-echo/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/Ghost Echo Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4

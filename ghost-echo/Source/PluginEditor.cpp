@@ -10,8 +10,8 @@ namespace
     // Same order as Layout::KnobIndex.
     const char* const knobIds[numKnobs]    = { ParamIDs::color, ParamIDs::reverb, ParamIDs::widener, ParamIDs::feedback, ParamIDs::presence };
     const char* const knobWords[numKnobs]  = { "COLOR", "REVERB", "WIDEN", "FEEDBACK", "PRESENCE" };
-    const char* const faderIds[2]   = { ParamIDs::dry, ParamIDs::wet };
-    const char* const faderWords[2] = { "DRY", "WET" };
+    const char* const faderIds[numFaders]   = { ParamIDs::dry, ParamIDs::wet, ParamIDs::sidechain };
+    const char* const faderWords[numFaders] = { "DRY", "WET", "SIDECHAIN" };
 
     // Paint in design pixels inside a component that covers `area` of the design.
     void useDesignPixels (juce::Graphics& g, const juce::Component& c, juce::Rectangle<float> area)
@@ -172,9 +172,9 @@ juce::Slider::SliderLayout GhostLook::getSliderLayout (juce::Slider& s)
     auto layout = juce::LookAndFeel_V4::getSliderLayout (s);
     if (auto* f = dynamic_cast<GhostFader*> (&s))      // the handle follows the mouse exactly
     {
-        const auto area = f->getArea();
-        const float scale = (float) s.getHeight() / area.getHeight();
-        layout.sliderBounds = { 0, juce::roundToInt ((faderTop - area.getY()) * scale), s.getWidth(), juce::roundToInt ((faderBottom - faderTop) * scale) };
+        const int travel = juce::roundToInt (faderTravel * (float) s.getHeight() / f->getArea().getHeight());
+        layout.sliderBounds = f->place.horizontal ? s.getLocalBounds().withSizeKeepingCentre (travel, s.getHeight())
+                                                  : s.getLocalBounds().withSizeKeepingCentre (s.getWidth(), travel);
     }
     return layout;
 }
@@ -276,33 +276,42 @@ void GhostKnob::paint (juce::Graphics& g)
 
 // ---- Fader ------------------------------------------------------------------
 
-GhostFader::GhostFader (int index) : centre (faderX[index])
+GhostFader::GhostFader (const Layout::Fader& f) : place (f)
 {
     prepareSlider (*this);
-    setSliderStyle (juce::Slider::LinearVertical);
+    setSliderStyle (f.horizontal ? juce::Slider::LinearHorizontal : juce::Slider::LinearVertical);
     setSliderSnapsToMousePosition (false);
 }
 
-juce::Rectangle<float> GhostFader::getArea() const { return { centre - 44.0f, 222.0f, 88.0f, 208.0f }; }
+juce::Rectangle<float> GhostFader::getArea() const
+{
+    const juce::Rectangle<float> r (place.horizontal ? 214.0f : 90.0f, place.horizontal ? 90.0f : 214.0f);
+    return r.withCentre ({ place.x, place.y });
+}
 
 void GhostFader::paint (juce::Graphics& g)
 {
     useDesignPixels (g, *this, getArea());
-    g.addTransform (juce::AffineTransform::translation (centre, 0.0f));
+    g.addTransform (juce::AffineTransform::translation (place.x, place.y));
     const float v = (float) valueToProportionOfLength (getValue());
-    const float y = faderBottom + v * (faderTop - faderBottom);
+    const float y = faderTravel * (0.5f - v);
+
+    // Drawn upright around (0, 0); a sideways slider is the same drawing on its side.
+    g.saveState();
+    if (place.horizontal)
+        g.addTransform (juce::AffineTransform::rotation (juce::MathConstants<float>::halfPi));
 
     // Ticks
     g.setColour (juce::Colour (0xfff4f4f6));
     for (int i = 0; i < 7; ++i)
     {
-        const float ty = faderTop + (faderBottom - faderTop) * (float) i / 6.0f;
+        const float ty = faderTravel * ((float) i / 6.0f - 0.5f);
         g.drawLine (-35.2f, ty, -24.8f, ty, 2.6f);
         g.drawLine (25.0f, ty, 35.4f, ty, 2.6f);
     }
 
     // Slot
-    const juce::Rectangle<float> slot (-11.8f, 233.4f, 23.6f, 188.4f);
+    const juce::Rectangle<float> slot (-11.8f, -90.4f, 23.6f, 188.4f);
     g.setGradientFill ({ juce::Colour (0xff0c0b0b), 0.0f, slot.getY(), juce::Colour (0xff2b2a2a), 0.0f, slot.getY() + 50.0f, false });
     g.fillRoundedRectangle (slot, 11.8f);
     g.setGradientFill ({ juce::Colour (0x00ffffff), 0.0f, slot.getBottom() - 9.0f, juce::Colour (0x88cfe8ec), 0.0f, slot.getBottom(), false });
@@ -311,7 +320,7 @@ void GhostFader::paint (juce::Graphics& g)
     g.fillRoundedRectangle (slot.reduced (6.6f, 7.0f), 5.2f);
 
     // Light, from the bottom up to the handle
-    const float bottom = 413.6f;
+    const float bottom = 89.8f;
     {
         const juce::Rectangle<float> light (-3.7f, y, 7.4f, bottom - y);
         for (int i = 0; i < 8; ++i)
@@ -324,22 +333,26 @@ void GhostFader::paint (juce::Graphics& g)
         g.fillRoundedRectangle (light, 3.7f);
     }
 
-    // Handle
-    const auto handle = juce::Rectangle<float> (68.4f, 35.4f).withCentre ({ 0.0f, y });
+    g.restoreState();
+
+    // Handle, always lit from above
+    const juce::Point<float> middle (place.horizontal ? -y : 0.0f, place.horizontal ? 0.0f : y);
+    const auto handle = (place.horizontal ? juce::Rectangle<float> (35.4f, 68.4f) : juce::Rectangle<float> (68.4f, 35.4f)).withCentre (middle);
     g.setGradientFill ({ juce::Colours::black.withAlpha (0.55f), 0.0f, handle.getBottom() - 3.0f, juce::Colours::transparentBlack, 0.0f, handle.getBottom() + 7.0f, false });
     g.fillRoundedRectangle (handle.translated (0.0f, 6.0f), 6.0f);
     g.setColour (juce::Colour (0xff171616));
     g.fillRoundedRectangle (handle, 6.4f);
     juce::ColourGradient rim (juce::Colour (0xfff6f6f6), 0.0f, handle.getY() + 1.0f, juce::Colour (0xff4a4848), 0.0f, handle.getBottom(), false);
-    rim.addColour (0.10, juce::Colour (0xffb0aeae));
-    rim.addColour (0.24, juce::Colour (0xff454343));
+    const double lip = 3.5 / handle.getHeight();
+    rim.addColour (lip, juce::Colour (0xffb0aeae));
+    rim.addColour (2.4 * lip, juce::Colour (0xff454343));
     rim.addColour (0.80, juce::Colour (0xff2a2828));
     g.setGradientFill (rim);
     g.fillRoundedRectangle (handle.reduced (1.0f), 5.6f);
     juce::ColourGradient body (juce::Colour (0xff3c3a3a), 0.0f, handle.getY() + 3.0f, juce::Colour (0xff232121), 0.0f, handle.getBottom() - 2.0f, false);
     g.setGradientFill (body);
     g.fillRoundedRectangle (handle.reduced (2.4f, 2.9f).translated (0.0f, 0.5f), 4.4f);
-    const juce::Rectangle<float> mark (-2.9f, y - 11.9f, 5.8f, 23.8f);
+    const auto mark = (place.horizontal ? juce::Rectangle<float> (23.8f, 5.8f) : juce::Rectangle<float> (5.8f, 23.8f)).withCentre (middle);
     g.setColour (juce::Colour (0xff100f0f));
     g.fillRoundedRectangle (mark.expanded (1.0f), 3.9f);
     g.setGradientFill (silver (mark.getY(), mark.getBottom() + 10.0f));
@@ -383,6 +396,12 @@ void GhostEchoEditor::RhythmBox::choose (int index)
     refresh();
 }
 
+void GhostEchoEditor::RhythmBox::step (int delta)
+{
+    const auto* here = std::find (std::begin (rhythmOrder), std::end (rhythmOrder), shown);
+    choose (rhythmOrder[juce::jlimit (0, numRhythms - 1, (int) (here - rhythmOrder) + delta)]);
+}
+
 void GhostEchoEditor::RhythmBox::refresh()
 {
     const int now = juce::jlimit (0, numRhythms - 1, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::rhythm)->load()));
@@ -396,8 +415,15 @@ void GhostEchoEditor::RhythmBox::refresh()
 void GhostEchoEditor::RhythmBox::mouseDown (const juce::MouseEvent&)
 {
     juce::PopupMenu menu;
-    for (int i = 0; i < numRhythms; ++i)
+    juce::String group;
+    for (int i : rhythmOrder)
+    {
+        const auto note = juce::String (rhythms[i].name).upToFirstOccurrenceOf (" ", false, false);
+        if (group.isNotEmpty() && note != group)
+            menu.addSeparator();
+        group = note;
         menu.addItem (i + 1, rhythms[i].name, true, i == shown);
+    }
 
     juce::Component::SafePointer<RhythmBox> safe (this);
     menu.setLookAndFeel (&getLookAndFeel());
@@ -410,7 +436,7 @@ void GhostEchoEditor::RhythmBox::mouseWheelMove (const juce::MouseEvent&, const 
     wheel += w.isReversed ? -w.deltaY : w.deltaY;
     if (std::abs (wheel) >= 0.12f)
     {
-        choose (shown + (wheel > 0 ? 1 : -1));
+        step (wheel > 0 ? 1 : -1);
         wheel = 0.0f;
     }
 }
@@ -535,8 +561,8 @@ GhostEchoEditor::GhostEchoEditor (GhostEchoProcessor& p)
         attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (processor.apvts, id, s));
         s.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
     };
-    for (int i = 0; i < 2; ++i)
-        setUp (*faders.add (new GhostFader (i)), faderIds[i]);
+    for (int i = 0; i < numFaders; ++i)
+        setUp (*faders.add (new GhostFader (Layout::faders[i])), faderIds[i]);
     for (int i = 0; i < numKnobs; ++i)
         setUp (*knobs.add (new GhostKnob (Layout::knobs[i], i == color)), knobIds[i]);
 
@@ -576,8 +602,11 @@ void GhostEchoEditor::drawLabels (juce::Graphics& g) const
         const auto& k = Layout::knobs[i];
         drawWord (g, look, knobWords[i], k.x, k.labelY, k.labelHeight, k.labelWidth);
     }
-    for (int i = 0; i < 2; ++i)
-        drawWord (g, look, faderWords[i], faderX[i] - 1.0f, faderLabelY, faderLabelHeight, faderLabelWidth[i]);
+    for (int i = 0; i < numFaders; ++i)
+    {
+        const auto& f = Layout::faders[i];
+        drawWord (g, look, faderWords[i], f.x - (f.horizontal ? 0.0f : 1.0f), f.labelY, f.labelHeight, f.labelWidth);
+    }
 }
 
 void GhostEchoEditor::paint (juce::Graphics& g)

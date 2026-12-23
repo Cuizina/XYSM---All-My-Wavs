@@ -10,7 +10,7 @@ knob.png   one clean knob without pointer, light or ticks, at 3 pixels per desig
 from pathlib import Path
 import cv2
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import distance_transform_edt, gaussian_filter, label, map_coordinates
 
 HERE = Path(__file__).parent
 OUT = HERE.parent / "Resources"
@@ -26,6 +26,17 @@ left = np.minimum.reduce([xx - 24, 345 - xx, inside])
 right = np.minimum.reduce([xx - 1200, 1512 - xx, inside])
 mask = np.clip(np.maximum(left, right) / 6, 0, 1)[..., None]
 panel = panel * (1 - mask) + bg * mask
+
+# The blue ghosts are 10% darker than in the design. The main ghost is the big pale shape
+# around (700, 600); next to it, anything pale (its outline and smoke) is left alone.
+red = gaussian_filter(big[..., 2], 1)
+parts, _ = label(red > 110)
+near = distance_transform_edt(parts != parts[1200, 1400]) / 2          # design pixels away from it
+pale = np.clip((red - 35) / 45, 0, 1) * np.clip((60 - near) / 15, 0, 1)
+edge = np.interp(yy, [200, 290, 360, 440, 500, 590, 640], [690, 690, 740, 780, 790, 760, 850])
+blue = np.clip((xx - edge) / 4, 0, 1) * np.clip((yy - 211) / 4, 0, 1) * np.clip((640 - yy) / 8, 0, 1)
+panel *= 1 - 0.10 * (blue * (1 - pale))[..., None]
+
 cv2.imwrite(str(OUT / "panel.jpg"), np.clip(panel + 0.5, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
 
 # ---- Knob: the design's three knobs unrolled (angle x radius), averaged and cleaned ----

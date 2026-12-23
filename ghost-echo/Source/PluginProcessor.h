@@ -4,6 +4,7 @@
 #include "dsp/Echo.h"
 #include "dsp/Presence.h"
 #include "dsp/Reverb.h"
+#include "dsp/Sidechain.h"
 #include "dsp/Widener.h"
 
 namespace ParamIDs
@@ -17,9 +18,11 @@ namespace ParamIDs
     inline constexpr const char* widener  = "widener";
     inline constexpr const char* reverb   = "reverb";
     inline constexpr const char* presence = "presence";
+    inline constexpr const char* sidechain = "sidechain";
 }
 
-// Echo times, short to long. "beats" are quarter notes.
+// Echo times. "beats" are quarter notes. Songs and automation remember the place in this
+// list, so never reorder it; the order people see is rhythmOrder.
 struct Rhythm
 {
     const char* name;       // in the list and in the host
@@ -44,15 +47,19 @@ inline constexpr Rhythm rhythms[] = {
 };
 inline constexpr int numRhythms = (int) (sizeof (rhythms) / sizeof (rhythms[0]));
 
+// The menu, grouped by note: straight, dotted, triplet.
+inline constexpr int rhythmOrder[numRhythms] = { 0, 2,   3, 5, 1,   6, 8, 4,   9, 11, 7,   12, 10 };
+
 struct FactoryPreset
 {
     const char* name;
     const char* use;
-    int rhythm;             // place in the list above
+    int rhythm;             // place in the rhythms list
     float dry, wet, feedback, color, widener, reverb, presence;
 };
 
 // The first one is the plain starting point; the other eight are the presets.
+// Sidechain and Color Bypass are off in all of them.
 inline constexpr FactoryPreset factoryPresets[] = {
     { "Fresh Ghost",    "clean start",         6, 1.0f, 0.35f, 0.35f,  0.00f, 0.00f, 0.00f, 0.00f },
     { "Lead Haunt",     "lead vocals",         6, 1.0f, 0.24f, 0.32f, -0.45f, 0.25f, 0.20f, 0.45f },
@@ -107,7 +114,7 @@ private:
     void readParameters();
     float get (const std::atomic<float>* p) const { return p->load (std::memory_order_relaxed); }
 
-    std::atomic<float> *dry, *wet, *rhythm, *feedback, *color, *colorBypass, *widener, *reverb, *presence;
+    std::atomic<float> *dry, *wet, *rhythm, *feedback, *color, *colorBypass, *widener, *reverb, *presence, *sidechain;
     std::atomic<int> currentPreset { 0 };
 
     double tempo = 120.0;
@@ -118,6 +125,7 @@ private:
     Presence presenceStage;
     Widener widenerStage;
     Reverb reverbStage;
+    Sidechain sidechainStage;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostEchoProcessor)
 };

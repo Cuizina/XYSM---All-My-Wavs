@@ -33,7 +33,7 @@ namespace Layout
     inline constexpr Fader faders[numFaders] = {
         { 117.0f, 323.8f, false, 1.0f, 209.6f, 18.5f, 58.0f },
         { 273.4f, 323.8f, false, 1.0f, 209.6f, 18.5f, 63.5f },
-        { 769.6f, 922.0f, true,  1.3f, 867.0f, 14.0f, 128.0f } };
+        { 769.6f, 922.0f, true,  1.43f, 867.0f, 14.0f, 128.0f } };
     inline constexpr float faderTravel = 147.6f;         // of the handle, 0% to 100%, at length 1
 
     inline constexpr Area rhythmBox { 107.8f, 446.6f, 175.8f, 53.0f };

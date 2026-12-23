@@ -84,9 +84,8 @@ void GhostEchoProcessor::readParameters()
     const auto& r = rhythms[juce::jlimit (0, numRhythms - 1, juce::roundToInt (get (rhythm)))];
     echo.setTime (r.beats * 60.0 / tempo);
     echo.setFeedback (get (feedback));
-    const bool plain = get (colorBypass) > 0.5f;
-    echo.setColor (get (color), plain);
-    presenceStage.setAmount (get (presence), get (color), plain);
+    echo.setColor (get (color), get (colorBypass) > 0.5f);
+    presenceStage.setAmount (get (presence));
     widenerStage.setAmount (get (widener));
     reverbStage.setAmount (get (reverb));
     sidechainStage.setAmount (get (sidechain));

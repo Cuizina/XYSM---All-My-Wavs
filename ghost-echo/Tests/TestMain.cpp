@@ -305,8 +305,10 @@ int main (int argc, char** argv)
             s.presence = v;
             const auto on = run (s, phrase);
             const double all = rmsDb (on, 0, sec, sec * 3) - all0;
+            const double highs = bandDb (on, 3000, 9000, sec, sec * 3) - high0;
+            check (highs < 0.3, "Presence adds no high end");
             std::cout << "     Color " << juce::String (c, 1) << " Presence " << v << ": loudness " << db (all)
-                      << ", lows " << db (bandDb (on, 150, 500, sec, sec * 3) - low0) << ", clarity (3-9 kHz) " << db (bandDb (on, 3000, 9000, sec, sec * 3) - high0)
+                      << ", lows " << db (bandDb (on, 150, 500, sec, sec * 3) - low0) << ", highs (3-9 kHz) " << db (bandDb (on, 3000, 9000, sec, sec * 3) - high0)
                       << ", peaks " << db (juce::Decibels::gainToDecibels (on.getMagnitude (0, sec, sec * 3) / top0)) << "\n";
             check (std::abs (all) < 3.0, "Presence holds the loudness");
         }
@@ -316,7 +318,12 @@ int main (int argc, char** argv)
         Settings s; s.presence = 1; s.color = -0.5f;
         const double t = thdDb (run (s, sine (hz, 0.15f, sec * 3)), hz, sec * 2);
         std::cout << "     Presence full, " << hz << " Hz: distortion " << db (t) << "\n";
-        check (t < (hz <= 100.0 ? -40.0 : -16.0), hz <= 100.0 ? "lows stay clean" : "saturation stays subtle");
+        const auto held = run (s, sine (hz, 0.15f, sec * 3));
+        double top = -200;
+        for (int h = 2; h * hz < 20000; ++h) if (h * hz > 4900) top = juce::jmax (top, toneDb (held, h * hz, sec * 2) - toneDb (held, hz, sec * 2));
+        std::cout << "       loudest thing it adds over 4.9 kHz: " << db (top) << "\n";
+        check (top < -60.0, "no new highs");
+        check (t < (hz <= 100.0 ? -40.0 : -24.0), hz <= 100.0 ? "lows stay clean" : "saturation stays subtle");
     }
 
     // ---- Widener --------------------------------------------------------------------

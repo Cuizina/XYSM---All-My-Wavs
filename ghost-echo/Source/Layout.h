@@ -38,5 +38,6 @@ namespace Layout
 
     inline constexpr Area rhythmBox { 107.8f, 446.6f, 175.8f, 53.0f };
     inline constexpr Area bypassButton { 156.2f, 838.0f, 76.0f, 25.0f };      // in the gap under Color
+    inline constexpr Area ghostTrail { 690.0f, 150.0f, 540.0f, 530.0f };     // same as BOX in tools/ghosts.py
     inline constexpr Area presetBar { 613.0f, 22.0f, 310.0f, 36.0f };
 }

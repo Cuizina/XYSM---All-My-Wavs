@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(GhostEcho VERSION 1.1.1 LANGUAGES C CXX)
+project(GhostEcho VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,6 +49,8 @@ juce_add_plugin(GhostEcho
 
 juce_add_binary_data(GhostEchoAssets SOURCES
     Resources/panel.jpg
+    Resources/ghosts.jpg
+    Resources/smoke.jpg
     Resources/knob.png
     Resources/Montserrat-SemiBold.ttf)
 

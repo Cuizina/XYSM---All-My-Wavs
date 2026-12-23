@@ -593,6 +593,33 @@ GhostEchoEditor::~GhostEchoEditor()
 
 void GhostEchoEditor::refresh()
 {
+    refreshNames();
+    showGhosts (wantedGhosts());
+}
+
+void GhostEchoEditor::timerCallback()
+{
+    refreshNames();
+    showGhosts (ghosts.towards (wantedGhosts()));
+}
+
+GhostTrail::Look GhostEchoEditor::wantedGhosts() const
+{
+    auto get = [this] (const char* id) { return processor.apvts.getParameter (id)->getValue(); };
+    return { get (ParamIDs::wet), get (ParamIDs::feedback), get (ParamIDs::reverb) };
+}
+
+void GhostEchoEditor::showGhosts (GhostTrail::Look look)
+{
+    if (look != ghosts)
+    {
+        ghosts = look;
+        repaint ((rect (ghostTrail) * ((float) getWidth() / width)).getSmallestIntegerContainer());
+    }
+}
+
+void GhostEchoEditor::refreshNames()
+{
     rhythmBox.refresh();
     knobs[color]->setDimmed (processor.apvts.getRawParameterValue (ParamIDs::colorBypass)->load() > 0.5f);
     presetBar.refresh();
@@ -621,10 +648,17 @@ void GhostEchoEditor::paint (juce::Graphics& g)
         faceScale = scale;
         const int w = juce::jmin (panelArt.getWidth(), juce::roundToInt (scale));
         const int h = juce::roundToInt ((float) w * height / width);
-        face = shrink (panelArt, w, h).createCopy();
+        face = shrink (panelArt, w, h).convertedToFormat (juce::Image::ARGB).createCopy();
         juce::Graphics f (face);
         f.addTransform (juce::AffineTransform::scale ((float) face.getWidth() / width, (float) face.getHeight() / height));
         drawLabels (f);
+        trail.prepare (face, shrink);
+        drawnGhosts.wet = -1.0f;
+    }
+    if (ghosts != drawnGhosts)
+    {
+        drawnGhosts = ghosts;
+        trail.draw (face, ghosts);
     }
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     g.drawImage (face, getLocalBounds().toFloat());

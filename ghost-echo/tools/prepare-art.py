@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Cuts the design into the two pictures the plug-in needs.
+"""Cuts the design into the pictures the plug-in needs.
 
     prepare-art.py            (run from anywhere; needs numpy, scipy, opencv)
 
-panel.jpg  the frame, title and ghosts at twice the design's size, with the controls
+panel.jpg  the frame, title and main ghost at twice the design's size, with the controls
            taken out. The plug-in draws the controls itself, sharp at any size.
+ghosts.jpg, smoke.jpg  the blue ghosts, see ghosts.py.
 knob.png   one clean knob without pointer, light or ticks, at 3 pixels per design pixel.
 """
 from pathlib import Path
 import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter, label, map_coordinates
+from ghosts import split
 
 HERE = Path(__file__).parent
 OUT = HERE.parent / "Resources"
@@ -44,7 +46,9 @@ layer = (panel - bg) * ghosts
 move = np.float32([[GHOST_SIZE, 0, 2 * GHOST_X * (1 - GHOST_SIZE)], [0, GHOST_SIZE, 2 * GHOST_Y * (1 - GHOST_SIZE)]])
 panel = panel - layer + cv2.warpAffine(layer, move, (w, h), flags=cv2.INTER_CUBIC)
 
-cv2.imwrite(str(OUT / "panel.jpg"), np.clip(panel + 0.5, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
+# The blue ghosts go on pictures of their own, because the knobs change them.
+for name, picture in zip(("panel.jpg", "ghosts.jpg", "smoke.jpg"), split(np.clip(panel, 0, 255))):
+    cv2.imwrite(str(OUT / name), np.clip(picture + 0.5, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
 
 # ---- Knob: the design's three knobs unrolled (angle x radius), averaged and cleaned ----
 CENTRES = [(1345.15, 352.07), (196.0, 741.0), (1340.7, 741.43)]

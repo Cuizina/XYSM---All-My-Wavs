@@ -597,6 +597,13 @@ int main (int argc, char** argv)
         p.setCurrentProgram (3);
         shoot ("ui-retina.png", settingsOf (factoryPresets[3]), 1536, 2.0f);
 
+        // The blue ghosts: gone without Wet, one without Feedback, and as in the video.
+        shoot ("ghosts-dry.png",   { 0.7f, 0, 1, 0, 0.35f, 1, 0.4f }, 1536);
+        shoot ("ghosts-one.png",   { 0.7f, 0.7f, 0, 0, 0.35f, 0, 0.4f }, 1536);
+        shoot ("ghosts-sharp.png", { 0.7f, 1, 1, 0, 0.35f, 0, 0.4f }, 1536, 2.0f);
+        shoot ("ghosts-soft.png",  { 0.7f, 0.7f, 1, 0, 0.35f, 0.4f, 0.4f }, 1536);
+        shoot ("ghosts-smoke.png", { 0.7f, 0.7f, 1, 0, 0.35f, 1, 0.4f }, 1536);
+
         juce::Image screen (juce::Image::ARGB, 1800, 1200, true, juce::SoftwareImageType());
         editor.setSize (900, 600);
         const auto draw = [&] { juce::Graphics g (screen); g.addTransform (juce::AffineTransform::scale (2.0f)); editor.paintEntireComponent (g, true); };
@@ -604,6 +611,16 @@ int main (int argc, char** argv)
         const auto t0 = juce::Time::getHighResolutionTicks();
         for (int i = 0; i < 20; ++i) draw();
         std::cout << "     drawing the whole window once (Retina): " << juce::String (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 50.0, 1) << " ms\n";
+
+        for (float reverb : { 0.0f, 0.06f, 0.9f })
+        {
+            const auto t1 = juce::Time::getHighResolutionTicks();
+            for (int i = 0; i < 20; ++i) { apply (p, { 0.7f, i % 2 == 0 ? 0.7f : 0.71f, 1, 0, 0.35f, reverb, 0.4f }); editor.refresh(); draw(); }
+            std::cout << "     the same with the blue ghosts changing, Reverb " << reverb << ": " << juce::String (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t1) * 50.0, 1) << " ms\n";
+        }
+        const auto t2 = juce::Time::getHighResolutionTicks();
+        { GhostEchoEditor another (p); juce::Graphics g (screen); g.addTransform (juce::AffineTransform::scale (2.0f)); another.paintEntireComponent (g, true); }
+        std::cout << "     opening another window: " << juce::String (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t2) * 1000.0, 0) << " ms\n";
     }
 
     std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << std::endl;

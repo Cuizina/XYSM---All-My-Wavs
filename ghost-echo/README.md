@@ -15,6 +15,9 @@ Works in Logic Pro and Ableton Live.
 | Sidechain | Turns the wet down while the dry is sounding, and brings it back almost at once when the dry drops. All the way left is off; all the way right dips 26 dB. No routing needed. |
 | Presence | Gives the echoes back their punch: mostly 3:1 compression, plus a little rounding of the peaks. Adds no high end, and nothing under 150 Hz is saturated. |
 
+The blue ghosts show the echo: Wet fades them in, Feedback adds them one by one, and Reverb
+softens them into smoke. They are only redrawn while one of those moves.
+
 Signal order: Echo > Color > Presence > Widen > Reverb > Sidechain > Wet.
 The dry sound is never processed, and the plug-in adds no delay to the track.
 

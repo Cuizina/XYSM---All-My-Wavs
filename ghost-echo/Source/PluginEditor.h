@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "Layout.h"
+#include "GhostTrail.h"
 
 // Shared look: the design's lettering, its cyan, and dark menus.
 struct GhostLook : juce::LookAndFeel_V4
@@ -56,7 +57,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    // Brings the preset and rhythm names up to date. Public for tests.
+    // Brings the names and the blue ghosts up to date at once. Public for tests.
     void refresh();
 
 private:
@@ -101,13 +102,18 @@ private:
         juce::String shownText;
     };
 
-    void timerCallback() override { refresh(); }
+    void timerCallback() override;
+    void refreshNames();
+    GhostTrail::Look wantedGhosts() const;
+    void showGhosts (GhostTrail::Look);
     void drawLabels (juce::Graphics&) const;
 
     GhostEchoProcessor& processor;
     GhostLook look;
     juce::Image panelArt, face;                  // as loaded; at screen resolution, with the words
     float faceScale = 0.0f;
+    GhostTrail trail;
+    GhostTrail::Look ghosts, drawnGhosts;        // as they should be; as they are on the face
 
     juce::OwnedArray<GhostKnob> knobs;
     juce::OwnedArray<GhostFader> faders;

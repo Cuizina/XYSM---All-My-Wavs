@@ -39,7 +39,7 @@ See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).
 
 ## Build
 Builds run on GitHub Actions (`.github/workflows/ghost-echo.yml`) for every push that
-touches `ghost-echo/`. Download "Ghost-Echo-Mac" or "Ghost-Echo-Windows" from the run's
+touches `ghost-echo/`. Download "Ghost-Echo-Mac-..." (any of them) or "Ghost-Echo-Windows" from the run's
 Artifacts section.
 
 Locally (CMake 3.22+, JUCE is fetched automatically):

@@ -35,10 +35,15 @@ jobs:
           path: test-output
 
   mac:
-    # GitHub's Apple-chip Mac pool kept dropping queued jobs (capacity), so
-    # build on the Intel pool. The result is still universal (checked below).
-    name: Mac (AU + VST3)
-    runs-on: macos-15-intel
+    # GitHub's Mac pools sometimes drop queued jobs (capacity), so ask three of
+    # them, once per push. Each one's result is universal (checked below).
+    if: github.event_name != 'pull_request'
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -71,7 +76,7 @@ jobs:
           pkgutil --payload-files "upload/Ghost Echo Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4
         with:
-          name: Ghost-Echo-Mac
+          name: Ghost-Echo-Mac-${{ matrix.os }}
           path: upload
 
   windows:

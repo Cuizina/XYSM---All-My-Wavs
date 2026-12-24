@@ -28,12 +28,14 @@ Rest the mouse on the small "i" by a character slider for what both ends do.
   Clip eases the whole sound down when the bass alone is well over the line, then clips the rest.
 - **Inflate and Clip run at about 384 kHz**, and only the change they make is brought back
   down. What they don't touch passes through bit for bit.
-- **Limit** looks 3 ms ahead, reads peaks between samples (8x), and has a quick release, so
-  the gain you add shows up as loudness.
-- With Limit off, its engine still trims the little that clipped peaks grow back when the
+- **Limit** is three steps. It rides the gain, looking 3 ms ahead, reading peaks between samples
+  (8x) and letting go quickly. It leaves part of each peak to be shaved off at about 384 kHz, a
+  small part at first and more the harder it is pushed, so the body keeps rising. A last guard
+  catches the little that grows back, so the true-peak ceiling holds. Bass is shaved less.
+- With Limit off, its guard still trims the little that clipped peaks grow back when the
   ultrasonics are filtered out, so Clip's ceiling holds.
 
-Latency is 225 samples at 48 kHz, reported to the host.
+Latency is 354 samples at 48 kHz, reported to the host.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

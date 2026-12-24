@@ -22,6 +22,8 @@ struct Column
 };
 
 // The whole path: input gain > (Inflate, Clip in either order, oversampled) > Limit > meters.
+// Limit is three steps: gain that rides the peaks, a shave of what is still over the ceiling
+// (oversampled), and a guard for the little that grows back when that is brought back down.
 class Engine
 {
 public:
@@ -31,13 +33,19 @@ public:
     {
         rate = sampleRate; channels = channelCount;
         const int stages = rate < 60000 ? 3 : rate < 120000 ? 2 : 1;        // about 384 kHz inside
-        over = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) channels, (size_t) stages,
+        for (auto* o : { &over, &overLimit })
+        {
+            *o = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) channels, (size_t) stages,
                     juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
-        over->initProcessing ((size_t) maxBlock);
+            (*o)->initProcessing ((size_t) maxBlock);
+        }
         factor = 1 << stages;
         overDelay = (int) std::lround (over->getLatencyInSamples());
         for (auto& s : shapers) s.prepare (rate * factor);
-        limit.prepare (rate);
+        limit.prepare (rate, 0.003, false); guard.prepare (rate, 0.001, true);
+        lineSize = 1; while (lineSize < afterRide() + maxBlock + 1) lineSize *= 2;
+        ridden.setSize (channels, lineSize); going.assign ((size_t) lineSize, 0.0f); held.assign ((size_t) lineSize, 1.0f);
+        roofs.assign ((size_t) maxBlock, 0.0f);
         delaySize = 1; while (delaySize < getLatency() + maxBlock + 1) delaySize *= 2;
         dry.setSize (channels, delaySize);
         tapA.setSize (1, maxBlock); tapB.setSize (1, maxBlock); tapC.setSize (1, maxBlock); tapD.setSize (1, maxBlock);
@@ -53,12 +61,13 @@ public:
     {
         push();
         active = now.clipFirst ? 1 : 0; fade = 0;
-        over->reset(); for (auto& s : shapers) s.reset();
-        limit.reset(); dry.clear(); dryAt = 0; inMeter.reset(); outMeter.reset(); peakSeen = 0;
+        over->reset(); overLimit->reset(); for (auto& s : shapers) s.reset();
+        ridden.clear(); std::fill (going.begin(), going.end(), 0.0f); std::fill (held.begin(), held.end(), 1.0f); lineAt = 0;
+        limit.reset(); guard.reset(); dry.clear(); dryAt = 0; inMeter.reset(); outMeter.reset(); peakSeen = 0;
         match.target = 1; match.snap(); bypassMix.snap(); input.snap(); differenceMix.snap(); column = {}; columnAt = 0;
     }
 
-    int getLatency() const { return overDelay + limit.latency(); }
+    int getLatency() const { return overDelay + limit.latency() + afterRide(); }
 
     template <typename Emit>
     void process (float* const* data, int n, Emit&& emit)
@@ -80,22 +89,25 @@ public:
         for (int c = 0; c < channels; ++c)
             for (int i = 0; i < n; ++i) data[c][i] += dry.getSample (c, (dryAt + i - overDelay) & mask);
 
+        shave (data, n);
+
         for (int i = 0; i < n; ++i)
         {
-            float x[2] = {}, before[2] = {}, plain[2] = {};
+            float x[2] = {}, before[2] = {}, plain[2] = {}, roof = 0;
             for (int c = 0; c < channels; ++c)
             {
                 x[c] = data[c][i];
                 plain[c] = dry.getSample (c, (dryAt + i - getLatency()) & mask);
             }
-            const float used = limit.process (x, channels, before);
+            const float last = guard.process (x, channels, before, roof);
+            const size_t then = (size_t) ((lineAt + i - afterRide()) & (lineSize - 1));
 
             inMeter.add (plain, channels); outMeter.add (x, channels);
             const float m = match.next(), b = bypassMix.next(), d = differenceMix.next();
-            float loudest = 0, going = 0;
+            float loudest = 0;
             for (int c = 0; c < channels; ++c)
             {
-                loudest = std::max (loudest, std::abs (x[c])); going = std::max (going, std::abs (before[c]));
+                loudest = std::max (loudest, std::abs (x[c]));
                 const float same = plain[c] * m;
                 float y = x[c] + d * (x[c] - same - x[c]);
                 y += b * (same - y);
@@ -106,11 +118,11 @@ public:
             auto keep = [] (float& a, float v) { a = std::max (a, v); };
             keep (column.stage[0], tapA.getSample (0, i)); keep (column.stage[1], tapB.getSample (0, i));
             keep (column.beforeClip, tapC.getSample (0, i)); keep (column.stage[2], tapD.getSample (0, i));
-            keep (column.beforeLimit, going); keep (column.stage[3], loudest);
-            column.reduction = std::min (column.reduction, used);
+            keep (column.beforeLimit, going[then]); keep (column.stage[3], loudest);
+            column.reduction = std::min (column.reduction, held[then] * last);
             if (++columnAt >= columnLength) { column.clipFirst = active == 1; emit (column); column = {}; columnAt = 0; }
         }
-        dryAt = (dryAt + n) & mask;
+        dryAt = (dryAt + n) & mask; lineAt = (lineAt + n) & (lineSize - 1);
 
         // Same loudness for the untouched sound, from the last three seconds of both.
         if (inMeter.shortEnergy > 1.0e-7 && outMeter.shortEnergy > 1.0e-7)
@@ -171,6 +183,38 @@ private:
         }
     }
 
+    int afterRide() const { return overDelay + guard.latency(); }
+
+    // Limit's gain, then the tops it left, cut off at the ceiling. As above, only the change is resampled.
+    void shave (float* const* data, int n)
+    {
+        const int mask = lineSize - 1;
+        for (int i = 0; i < n; ++i)
+        {
+            const size_t at = (size_t) ((lineAt + i) & mask);
+            float x[2] = {}, before[2] = {};
+            for (int c = 0; c < channels; ++c) x[c] = data[c][i];
+            held[at] = limit.process (x, channels, before, roofs[(size_t) i]);
+            going[at] = top (before, channels);
+            for (int c = 0; c < channels; ++c) { data[c][i] = x[c]; ridden.setSample (c, (int) at, x[c]); }
+        }
+        juce::dsp::AudioBlock<float> block (data, (size_t) channels, (size_t) n);
+        auto up = overLimit->processSamplesUp (block);
+        for (int i = 0; i < n; ++i)
+        {
+            const float roof = roofs[(size_t) i]; float most = roof;
+            for (int c = 0; c < channels; ++c)
+            {
+                float* x = up.getChannelPointer ((size_t) c) + i * factor;
+                for (int k = 0; k < factor; ++k) { most = std::max (most, std::abs (x[k])); x[k] = juce::jlimit (-roof, roof, x[k]) - x[k]; }
+            }
+            held[(size_t) ((lineAt + i) & mask)] *= roof / most;
+        }
+        overLimit->processSamplesDown (block);
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < n; ++i) data[c][i] += ridden.getSample (c, (lineAt + i - overDelay) & mask);
+    }
+
     void push()
     {
         for (auto& s : shapers)
@@ -180,11 +224,13 @@ private:
             s.clip.hard.target = now.clipStyle; s.clip.on.target = now.clipOn ? 1.0f : 0.0f;
         }
         // Clipped peaks grow back a little once the ultrasonics are filtered out. Limit deals with
-        // that. With Limit off, its engine still trims just that regrowth to Clip's ceiling, because
+        // that. With Limit off, its guard still trims just that regrowth to Clip's ceiling, because
         // cutting it off here would bring back the aliasing that the oversampling removed.
         const bool trim = now.clipOn && ! now.limitOn && ! now.clipFirst;
-        limit.gain.target = trim ? 1.0f : dbToGain (now.limitGain); limit.ceiling.target = dbToGain (trim ? now.clipCeiling : now.limitCeiling);
-        limit.punch.target = trim ? 1.0f : now.limitStyle; limit.on.target = now.limitOn || trim ? 1.0f : 0.0f;
+        limit.gain.target = dbToGain (now.limitGain); limit.punch.target = now.limitStyle; limit.on.target = now.limitOn ? 1.0f : 0.0f;
+        limit.ceiling.target = dbToGain (now.limitCeiling);
+        guard.gain.target = guard.punch.target = 1.0f; guard.on.target = now.limitOn || trim ? 1.0f : 0.0f;
+        guard.ceiling.target = dbToGain (trim ? now.clipCeiling : now.limitCeiling);
         input.target = dbToGain (now.input);
         bypassMix.target = now.bypass ? 1.0f : 0.0f; differenceMix.target = now.difference ? 1.0f : 0.0f;
     }
@@ -193,9 +239,12 @@ private:
     double rate = 48000;
     int channels = 2, factor = 8, overDelay = 0, delaySize = 1, dryAt = 0, active = 0, columnLength = 256, columnAt = 0;
     float fade = 0;
-    std::unique_ptr<juce::dsp::Oversampling<float>> over;
+    std::unique_ptr<juce::dsp::Oversampling<float>> over, overLimit;
     Shaper shapers[2];              // 0: Inflate then Clip. 1: Clip then Inflate.
-    Limit limit;
+    Limit limit, guard;
+    int lineSize = 1, lineAt = 0;
+    juce::AudioBuffer<float> ridden;
+    std::vector<float> going, held, roofs;
     juce::AudioBuffer<float> dry, tapA, tapB, tapC, tapD;
     Glide input, match, bypassMix, differenceMix;
     Column column;

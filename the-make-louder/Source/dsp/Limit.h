@@ -3,6 +3,12 @@
 
 // Look-ahead true-peak limiter with a release that adapts to the music.
 //
+// Turning the whole sound down for every peak runs out of road: once the peaks come faster than
+// the gain can come back, pushing harder changes nothing. So the gain only does part of the work,
+// and leaves the tops of the peaks for the engine to shave off right after. The harder it is
+// pushed, the larger that part, so it is clean at first and keeps getting louder to the end.
+// Bass gets much less of it, because a shaved 808 crackles.
+//
 // 1. The peaks between samples are measured (8x), and the gain needed is found ahead of time.
 // 2. A quick release gets out of the way after a drum hit, so the gain you add is heard.
 // 3. It never lets go further than the bass allows. A held 808 gets one steady gain instead of
@@ -15,9 +21,10 @@ struct Limit
 {
     static constexpr int taps = 32, phases = 8;      // between-sample detector, delay 16 samples
 
-    void prepare (double sampleRate)
+    // As a guard it only catches what is left over, and leaves nothing for later.
+    void prepare (double sampleRate, double lookahead, bool isGuard)
     {
-        rate = sampleRate;
+        rate = sampleRate; guard = isGuard;
         for (auto& l : low) l.prepare (rate, 75.0);
         bass.prepare (rate, 0.015);
         for (auto* g : { &gain, &ceiling, &punch, &on }) g->prepare (rate);
@@ -56,8 +63,12 @@ struct Limit
     // The detector's delay plus the hold and both smoothing windows.
     int latency() const { return taps / 2 + window; }
 
+    // How much of the gain needed is left to be shaved off, all in dB.
+    static float leftOver (float need, float share) { return share * need * need / (need + 4.0f); }
+
     // Returns the gain used on this sample. `before` gets the sound going in, lined up with x.
-    float process (float* x, int channels, float* before)
+    // `roof` is where to shave afterwards. A guard does its own, which is next to nothing.
+    float process (float* x, int channels, float* before, float& roof)
     {
         const float g = gain.next(), c = ceiling.next(), w = on.next(), p = punch.next();
         float in[2], most = 0;
@@ -91,12 +102,12 @@ struct Limit
         hist = (hist + 1) % taps;
 
         const float need = peak > line ? gainToDb (peak / line) : 0.0f;
-        const float held = hold (need);
+        const float bassNeed = bassPeak > line ? gainToDb (bassPeak / line) : 0.0f, share = guard ? 0.0f : 0.5f + 0.5f * p;
+        const float held = hold (std::max (need - leftOver (need, share), std::min (need, bassNeed - 0.4f * leftOver (bassNeed, share))));
 
         // Quick part: 60 ms (smooth), 15 ms (middle), 4 ms (punchy), down to what the bass needs.
         const float fall = 1.0f / (0.06f * std::exp (-2.708f * p) * (float) rate);
-        const float bassNeed = bassPeak > line ? gainToDb (bassPeak / line) : 0.0f;
-        const float floor = std::min (quick, std::max (bassNeed, 0.5f * slow));
+        const float floor = std::min (quick, std::max (bassNeed - 0.4f * leftOver (bassNeed, share), 0.5f * slow));
         quick = held > quick ? held : std::max (held, quick - (quick - floor) * fall);
         slow += (held - slow) * (held > slow ? 1.0f / (0.18f * (float) rate) : 1.0f / (0.3f * (float) rate));
 
@@ -107,19 +118,18 @@ struct Limit
         // never cuts into sound that was prepared for the old setting.
         const int read = (write - latency() + size) & (size - 1);
         const float then = delay[3][(size_t) read], used = 1.0f + then * (reduce - 1.0f);
-        const float top = delay[2][(size_t) read] + (1.0f - then) * 100.0f;
+        roof = delay[2][(size_t) read] + (1.0f - then) * 100.0f;
         for (int i = 0; i < channels; ++i)
         {
             const float d = delay[i][(size_t) read];
             before[i] = d;
             const float y = d * used;
-            x[i] = std::min (top, std::max (-top, y));
+            x[i] = guard ? std::min (roof, std::max (-roof, y)) : y;
         }
         write = (write + 1) & (size - 1);
         return used;
     }
 
-    static constexpr double lookahead = 0.003;
     Glide gain, ceiling, punch, on;
 
 private:
@@ -143,6 +153,7 @@ private:
     }
 
     double rate = 48000;
+    bool guard = false;
     LowEnd low[2];
     Peak bass;
     float quick = 0, slow = 0;

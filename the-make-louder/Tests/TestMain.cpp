@@ -188,6 +188,12 @@ void sound()
             auto s = only (which, 5, which == 1 ? 0.7f : 0.5f); s.clipCeiling = -1; auto o = run (s, *mixes[m]).out;
             const double louder = loudness (o) - loudness (*mixes[m]), moved = lows (o) - lows (*mixes[m]);
             const auto name = juce::String (names[m]) + " (" + f (loudness (*mixes[m])) + "), " + (which == 1 ? "Clip" : "Limit") + " +5 dB: ";
+            if (which == 2)
+            {   // Pushing harder must keep making it louder, all the way up.
+                double was = 0; juce::String all; bool rising = true;
+                for (float g : { 3.0f, 6.0f, 9.0f, 12.0f }) { const double now = loudness (run (only (2, g), *mixes[m]).out) - loudness (*mixes[m]); all << " " << f (now); rising = rising && now > was + 0.4; was = now; }
+                check (rising, juce::String (names[m]) + ", Limit +3 +6 +9 +12 dB adds" + all);
+            }
             check (louder > (m == 0 ? 2.8 : 1.2), name + f (louder) + " dB louder"); check (std::abs (moved) < 1.5, name + "lows moved " + f (moved) + " dB against the rest");
         }
     }

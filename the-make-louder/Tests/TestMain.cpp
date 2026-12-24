@@ -177,6 +177,21 @@ void sound()
     }
     { juce::Random r (2); auto noise = make (3 * sec, [&r] (int i) { return (i / 4800) % 3 == 0 ? r.nextFloat() * 2 - 1 : 0.05f * (r.nextFloat() - 0.5f); }); auto o = run (only (2, 12, 1), noise).out; check (truePeakDb (o) <= -0.7, "worst case, +12 dB of noise bursts: true peak " + f (truePeakDb (o), 2)); }
 
+    std::cout << "Gain and lows\n";
+    {   // Gain has to be heard as loudness, and the lows have to stay where they were against the rest.
+        // Something already limited to -10 LUFS has little room left: other limiters get 1 to 2 dB there.
+        auto ready = only (1, 5, 1); ready.limitOn = true; ready.limitGain = 3; auto dense = run (ready, song).out; dense.applyGain (dbToGain (-1) / dense.getMagnitude (0, dense.getNumSamples()));
+        auto lows = [] (const Buffer& b) { const double bin = sec / 32768.0; double low = 0, rest = 0; for (int at = sec; at + 32768 < b.getNumSamples(); at += 32768) { auto e = spectrum (b, at); for (size_t i = 0; i < e.size(); ++i) { const double hz = (double) i * bin; if (hz > 25 && hz < 120) low += e[i]; else if (hz > 300 && hz < 8000) rest += e[i]; } } return 10 * std::log10 (low / rest); };
+        const Buffer* mixes[] = { &song, &dense }; const char* names[] = { "beat", "already loud beat" };
+        for (int m = 0; m < 2; ++m) for (int which : { 1, 2 })
+        {
+            auto s = only (which, 5, which == 1 ? 0.7f : 0.5f); s.clipCeiling = -1; auto o = run (s, *mixes[m]).out;
+            const double louder = loudness (o) - loudness (*mixes[m]), moved = lows (o) - lows (*mixes[m]);
+            const auto name = juce::String (names[m]) + " (" + f (loudness (*mixes[m])) + "), " + (which == 1 ? "Clip" : "Limit") + " +5 dB: ";
+            check (louder > (m == 0 ? 2.8 : 1.2), name + f (louder) + " dB louder"); check (std::abs (moved) < 1.5, name + "lows moved " + f (moved) + " dB against the rest");
+        }
+    }
+
     std::cout << "Together\n";
     for (bool first : { false, true })
     {

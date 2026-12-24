@@ -4,16 +4,17 @@
 // Shaves peaks at the ceiling, from a wide soft knee to a hard edge.
 //
 // Short spikes are simply cut, which the ear hardly notices. A long bass wave would be cut
-// for milliseconds at a time, which is what crackles, so bass that is over the ceiling on its
-// own is mostly turned down smoothly first. What is left still gets clipped.
+// for milliseconds at a time, which is what crackles, so when the bass is well over the ceiling
+// on its own, everything is turned down smoothly first. Everything, because turning down only
+// the bass would thin out the mix. What is left still gets clipped.
 struct Clip
 {
     void prepare (double rate)
     {
         for (auto& l : low) l.prepare (rate, 140.0);
-        bass.prepare (rate, 0.12);
+        bass.prepare (rate, 0.015);
         for (auto* g : { &gain, &ceiling, &hard, &on }) g->prepare (rate);
-        bassGain.prepare (rate, 0.0005);
+        bassGain.prepare (rate, 0.003);
     }
     void reset()
     {
@@ -34,21 +35,20 @@ struct Clip
     void process (float* x, int channels, float* before)
     {
         const float g = gain.next(), c = ceiling.next(), w = on.next(), knee = 0.3f + 0.6999f * hard.next();
-        float u[2], lows[2], most = 0;
+        float u[2], most = 0;
         for (int i = 0; i < channels; ++i)
         {
             u[i] = x[i] * g / c;
-            lows[i] = low[i].next (u[i]);
-            most = std::max (most, std::abs (lows[i]));
+            most = std::max (most, std::abs (low[i].next (u[i])));
         }
         const float b = bass.next (most);
         if ((tick++ & 15) == 0)
-            bassGain.target = b > 0.85f ? std::pow (0.85f / b, 0.85f) : 1.0f;
-        const float down = 1.0f - bassGain.next();
+            bassGain.target = b > 1.1f ? 1.1f / b : 1.0f;
+        const float ease = bassGain.next();
         for (int i = 0; i < channels; ++i)
         {
             before[i] = x[i] + w * (x[i] * g - x[i]);
-            x[i] += w * (c * shape (u[i] - lows[i] * down, knee) - x[i]);
+            x[i] += w * (c * shape (u[i] * ease, knee) - x[i]);
         }
     }
 

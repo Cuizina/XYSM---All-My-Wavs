@@ -8,7 +8,7 @@ Windows. Works in Logic Pro and Ableton Live.
 | Input | Level into the first panel, up or down 18 dB. |
 | Inflate, Amount | Lifts the quiet and middle levels and leaves full-scale peaks where they are. Clean follows the level and adds next to no harmonics; Thick follows the waveform, which adds harmonics and density. |
 | Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft starts bending well below the ceiling, Hard cuts flat at it. |
-| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 140 to 15 ms, longer under loud bass). |
+| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 60 to 4 ms, and never further than the bass allows). |
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
@@ -22,13 +22,14 @@ how far the level is held back, from the top, in Limit.
 Rest the mouse on the small "i" by a character slider for what both ends do.
 
 ## How it sounds the way it does
-- **Bass is handled apart.** In all three stages the level of the bass is read as a smooth
-  envelope, so an 808 doesn't wobble the vocals and hats. In Clip and Limit, bass that is over
-  on its own is eased down smoothly instead of being squared off or ducking the whole mix.
+- **Bass is read apart, but never turned down apart.** Its level is taken as a smooth envelope,
+  so an 808 doesn't wobble the vocals and hats, and Limit holds one steady gain under a held
+  note. Whatever is turned down is turned down as a whole, so the lows keep their place in the mix.
+  Clip eases the whole sound down when the bass alone is well over the line, then clips the rest.
 - **Inflate and Clip run at about 384 kHz**, and only the change they make is brought back
   down. What they don't touch passes through bit for bit.
-- **Limit** looks 3 ms ahead, reads peaks between samples (8x), and has a quick release that
-  falls towards a slow one, so loud parts don't pump.
+- **Limit** looks 3 ms ahead, reads peaks between samples (8x), and has a quick release, so
+  the gain you add shows up as loudness.
 - With Limit off, its engine still trims the little that clipped peaks grow back when the
   ultrasonics are filtered out, so Clip's ceiling holds.
 

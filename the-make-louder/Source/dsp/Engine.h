@@ -185,7 +185,6 @@ private:
         const bool trim = now.clipOn && ! now.limitOn && ! now.clipFirst;
         limit.gain.target = trim ? 1.0f : dbToGain (now.limitGain); limit.ceiling.target = dbToGain (trim ? now.clipCeiling : now.limitCeiling);
         limit.punch.target = trim ? 1.0f : now.limitStyle; limit.on.target = now.limitOn || trim ? 1.0f : 0.0f;
-        limit.bassCare.target = trim ? 0.0f : 1.0f;
         input.target = dbToGain (now.input);
         bypassMix.target = now.bypass ? 1.0f : 0.0f; differenceMix.target = now.difference ? 1.0f : 0.0f;
     }

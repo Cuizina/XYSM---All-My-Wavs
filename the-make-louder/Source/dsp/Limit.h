@@ -3,12 +3,14 @@
 
 // Look-ahead true-peak limiter with a release that adapts to the music.
 //
-// 1. Bass that is close to the ceiling on its own is eased down by itself, so an 808 does
-//    not pull the whole song down with it.
-// 2. The peaks between samples are measured (8x), and the gain needed is found ahead of time.
-// 3. A quick release gets out of the way after a drum hit. A slow one holds steady through
-//    dense parts. The quick one falls towards the slow one, so loud parts don't pump.
+// 1. The peaks between samples are measured (8x), and the gain needed is found ahead of time.
+// 2. A quick release gets out of the way after a drum hit, so the gain you add is heard.
+// 3. It never lets go further than the bass allows. A held 808 gets one steady gain instead of
+//    being let go and caught again on every cycle, which is what makes fast limiters crackle.
+//    A slow release adds a little steadiness through dense parts.
 // 4. The gain is smoothed over exactly the look-ahead, so it is always down in time.
+//
+// Everything is turned down together, lows included, so the balance of the mix stays put.
 struct Limit
 {
     static constexpr int taps = 32, phases = 8;      // between-sample detector, delay 16 samples
@@ -16,10 +18,9 @@ struct Limit
     void prepare (double sampleRate)
     {
         rate = sampleRate;
-        for (auto& l : low) l.prepare (rate, 120.0);
-        bass.prepare (rate, 0.12);
-        bassGain.prepare (rate, 0.0015);
-        for (auto* g : { &gain, &ceiling, &punch, &on, &bassCare }) g->prepare (rate);
+        for (auto& l : low) l.prepare (rate, 75.0);
+        bass.prepare (rate, 0.015);
+        for (auto* g : { &gain, &ceiling, &punch, &on }) g->prepare (rate);
         half = std::max (8, (int) std::lround (rate * lookahead * 0.5));
         window = 2 * half;
         size = 1; while (size < window + taps + 8) size *= 2;
@@ -44,12 +45,12 @@ struct Limit
     void reset()
     {
         for (auto& l : low) l.reset();
-        for (auto* g : { &gain, &ceiling, &punch, &on, &bassCare }) g->snap();
+        for (auto* g : { &gain, &ceiling, &punch, &on }) g->snap();
         for (auto& d : delay) std::fill (d.begin(), d.end(), 0.0f);
         for (auto& h : history) std::fill (h.begin(), h.end(), 0.0f);
         std::fill (box1.begin(), box1.end(), 0.0); std::fill (box2.begin(), box2.end(), 0.0);
         sum1 = sum2 = 0; at1 = at2 = 0; first = count = 0; now = 0; write = hist = 0; quick = slow = 0;
-        bass.reset(); bassGain.target = 1; bassGain.snap();
+        bass.reset();
     }
 
     // The detector's delay plus the hold and both smoothing windows.
@@ -59,21 +60,18 @@ struct Limit
     float process (float* x, int channels, float* before)
     {
         const float g = gain.next(), c = ceiling.next(), w = on.next(), p = punch.next();
-        float in[2], lows[2], most = 0;
+        float in[2], most = 0;
         for (int i = 0; i < channels; ++i)
         {
             in[i] = x[i] + w * (x[i] * g - x[i]);
-            lows[i] = low[i].next (in[i]);
-            most = std::max (most, std::abs (lows[i]));
+            most = std::max (most, std::abs (low[i].next (in[i])));
         }
-        const float b = bass.next (most) / c;
-        bassGain.target = b > 0.75f ? std::sqrt (0.75f / b) : 1.0f;
-        const float down = w * bassCare.next() * (1.0f - bassGain.next());
+        const float bassPeak = bass.next (most), line = c * 0.99f;
 
         float peak = 0;
         for (int i = 0; i < channels; ++i)
         {
-            const float v = in[i] - lows[i] * down;
+            const float v = in[i];
             delay[i][(size_t) write] = v;
             auto& h = history[i];
             h[(size_t) hist] = h[(size_t) (hist + taps)] = v;
@@ -89,27 +87,32 @@ struct Limit
                 peak = std::max (peak, std::abs (y));
             }
         }
+        delay[2][(size_t) write] = c; delay[3][(size_t) write] = w;
         hist = (hist + 1) % taps;
 
-        const float need = peak > c * 0.99f ? gainToDb (peak / (c * 0.99f)) : 0.0f;
+        const float need = peak > line ? gainToDb (peak / line) : 0.0f;
         const float held = hold (need);
 
-        // Fast part: 15 ms (punchy) to 140 ms (smooth), longer when the bass is what is loud.
-        const float seconds = (0.14f + p * (0.015f - 0.14f)) * (1.0f + 2.0f * std::min (1.0f, b));
-        const float fall = 1.0f / (seconds * (float) rate);
-        quick = held > quick ? held : std::max (held, quick - (quick - std::min (slow, quick)) * fall);
+        // Quick part: 60 ms (smooth), 15 ms (middle), 4 ms (punchy), down to what the bass needs.
+        const float fall = 1.0f / (0.06f * std::exp (-2.708f * p) * (float) rate);
+        const float bassNeed = bassPeak > line ? gainToDb (bassPeak / line) : 0.0f;
+        const float floor = std::min (quick, std::max (bassNeed, 0.5f * slow));
+        quick = held > quick ? held : std::max (held, quick - (quick - floor) * fall);
         slow += (held - slow) * (held > slow ? 1.0f / (0.18f * (float) rate) : 1.0f / (0.3f * (float) rate));
 
         const float db = smooth (std::max (quick, held));
         const float reduce = db > 1.0e-4f ? dbToGain (-db) : 1.0f;
-        const float used = 1.0f + w * (reduce - 1.0f);
 
+        // The ceiling and the power switch as they were when this sample came in, so changing them
+        // never cuts into sound that was prepared for the old setting.
         const int read = (write - latency() + size) & (size - 1);
+        const float then = delay[3][(size_t) read], used = 1.0f + then * (reduce - 1.0f);
+        const float top = delay[2][(size_t) read] + (1.0f - then) * 100.0f;
         for (int i = 0; i < channels; ++i)
         {
             const float d = delay[i][(size_t) read];
             before[i] = d;
-            const float y = d * used, top = c + (1.0f - w) * 100.0f;
+            const float y = d * used;
             x[i] = std::min (top, std::max (-top, y));
         }
         write = (write + 1) & (size - 1);
@@ -117,7 +120,7 @@ struct Limit
     }
 
     static constexpr double lookahead = 0.003;
-    Glide gain, ceiling, punch, on, bassCare;
+    Glide gain, ceiling, punch, on;
 
 private:
     float hold (float v)        // highest value, held for the whole look-ahead
@@ -142,10 +145,9 @@ private:
     double rate = 48000;
     LowEnd low[2];
     Peak bass;
-    Glide bassGain;
     float quick = 0, slow = 0;
     float fir[phases][taps] = {};
-    std::vector<float> delay[2], history[2], heldValue;
+    std::vector<float> delay[4], history[2], heldValue;
     std::vector<long long> heldTime;
     std::vector<double> box1, box2;
     double sum1 = 0, sum2 = 0;

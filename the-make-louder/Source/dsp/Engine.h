@@ -1,0 +1,203 @@
+#pragma once
+#include <juce_dsp/juce_dsp.h>
+#include "Inflate.h"
+#include "Clip.h"
+#include "Limit.h"
+#include "Loudness.h"
+
+struct Settings
+{
+    float inflate = 0, inflateStyle = 0.5f, clipGain = 0, clipCeiling = 0, clipStyle = 0.7f,
+          limitGain = 0, limitCeiling = -1, limitStyle = 0.5f;
+    bool inflateOn = true, clipOn = true, limitOn = true, clipFirst = false, bypass = false, difference = false;
+    float input = 0;
+};
+
+// One sliver of the picture: the highest level at each point along the way.
+struct Column
+{
+    float stage[4] = {};            // coming in, after the first, second and third panel
+    float beforeClip = 0, beforeLimit = 0, reduction = 1;
+    bool clipFirst = false;
+};
+
+// The whole path: input gain > (Inflate, Clip in either order, oversampled) > Limit > meters.
+class Engine
+{
+public:
+    static constexpr double columnsPerSecond = 40.0;
+
+    void prepare (double sampleRate, int maxBlock, int channelCount)
+    {
+        rate = sampleRate; channels = channelCount;
+        const int stages = rate < 60000 ? 3 : rate < 120000 ? 2 : 1;        // about 384 kHz inside
+        over = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) channels, (size_t) stages,
+                    juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        over->initProcessing ((size_t) maxBlock);
+        factor = 1 << stages;
+        overDelay = (int) std::lround (over->getLatencyInSamples());
+        for (auto& s : shapers) s.prepare (rate * factor);
+        limit.prepare (rate);
+        delaySize = 1; while (delaySize < getLatency() + maxBlock + 1) delaySize *= 2;
+        dry.setSize (channels, delaySize);
+        tapA.setSize (1, maxBlock); tapB.setSize (1, maxBlock); tapC.setSize (1, maxBlock); tapD.setSize (1, maxBlock);
+        inMeter.prepare (rate); outMeter.prepare (rate);
+        match.prepare (rate, 0.25); bypassMix.prepare (rate); input.prepare (rate); differenceMix.prepare (rate);
+        columnLength = std::max (1, (int) std::lround (rate / columnsPerSecond));
+        reset();
+    }
+
+    void set (const Settings& s) { now = s; push(); }
+
+    void reset()
+    {
+        push();
+        active = now.clipFirst ? 1 : 0; fade = 0;
+        over->reset(); for (auto& s : shapers) s.reset();
+        limit.reset(); dry.clear(); dryAt = 0; inMeter.reset(); outMeter.reset(); peakSeen = 0;
+        match.target = 1; match.snap(); bypassMix.snap(); input.snap(); differenceMix.snap(); column = {}; columnAt = 0;
+    }
+
+    int getLatency() const { return overDelay + limit.latency(); }
+
+    template <typename Emit>
+    void process (float* const* data, int n, Emit&& emit)
+    {
+        const int mask = delaySize - 1;
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = input.next();
+            for (int c = 0; c < channels; ++c) { data[c][i] *= g; dry.setSample (c, (dryAt + i) & mask, data[c][i]); }
+        }
+
+        juce::dsp::AudioBlock<float> block (data, (size_t) channels, (size_t) n);
+        auto up = over->processSamplesUp (block);
+        float* os[2] = { up.getChannelPointer (0), channels > 1 ? up.getChannelPointer (1) : nullptr };
+        shape (os, n);
+        // Only the change comes back down, on top of the sound as it was. So whatever is left alone
+        // stays exactly as it came in, highs included.
+        over->processSamplesDown (block);
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < n; ++i) data[c][i] += dry.getSample (c, (dryAt + i - overDelay) & mask);
+
+        for (int i = 0; i < n; ++i)
+        {
+            float x[2] = {}, before[2] = {}, plain[2] = {};
+            for (int c = 0; c < channels; ++c)
+            {
+                x[c] = data[c][i];
+                plain[c] = dry.getSample (c, (dryAt + i - getLatency()) & mask);
+            }
+            const float used = limit.process (x, channels, before);
+
+            inMeter.add (plain, channels); outMeter.add (x, channels);
+            const float m = match.next(), b = bypassMix.next(), d = differenceMix.next();
+            float loudest = 0, going = 0;
+            for (int c = 0; c < channels; ++c)
+            {
+                loudest = std::max (loudest, std::abs (x[c])); going = std::max (going, std::abs (before[c]));
+                const float same = plain[c] * m;
+                float y = x[c] + d * (x[c] - same - x[c]);
+                y += b * (same - y);
+                data[c][i] = y;
+            }
+            peakSeen = std::max (peakSeen, loudest);
+
+            auto keep = [] (float& a, float v) { a = std::max (a, v); };
+            keep (column.stage[0], tapA.getSample (0, i)); keep (column.stage[1], tapB.getSample (0, i));
+            keep (column.beforeClip, tapC.getSample (0, i)); keep (column.stage[2], tapD.getSample (0, i));
+            keep (column.beforeLimit, going); keep (column.stage[3], loudest);
+            column.reduction = std::min (column.reduction, used);
+            if (++columnAt >= columnLength) { column.clipFirst = active == 1; emit (column); column = {}; columnAt = 0; }
+        }
+        dryAt = (dryAt + n) & mask;
+
+        // Same loudness for the untouched sound, from the last three seconds of both.
+        if (inMeter.shortEnergy > 1.0e-7 && outMeter.shortEnergy > 1.0e-7)
+            match.target = (float) std::sqrt (juce::jlimit (0.001, 100.0, outMeter.shortEnergy / inMeter.shortEnergy));
+    }
+
+    Loudness inMeter, outMeter;
+    float peakSeen = 0;
+
+private:
+    struct Shaper
+    {
+        void prepare (double r) { inflate.prepare (r); clip.prepare (r); }
+        void reset() { inflate.reset(); clip.reset(); }
+        Inflate inflate; Clip clip;
+    };
+
+    static float top (const float* x, int ch) { return ch > 1 ? std::max (std::abs (x[0]), std::abs (x[1])) : std::abs (x[0]); }
+
+    void run (int which, float* x, float& middle, float& beforeClip)
+    {
+        auto& s = shapers[which]; float pre[2] = {};
+        if (which == 0) { s.inflate.process (x, channels); middle = top (x, channels); s.clip.process (x, channels, pre); }
+        else            { s.clip.process (x, channels, pre); middle = top (x, channels); s.inflate.process (x, channels); }
+        beforeClip = top (pre, channels);
+    }
+
+    void shape (float* const* os, int n)
+    {
+        const int wanted = now.clipFirst ? 1 : 0;
+        if (wanted != active && fade <= 0)      // swap: both orders run for a moment and cross over
+        {
+            shapers[wanted] = shapers[active];
+            active = wanted; fade = 1;
+        }
+        const float step = 1.0f / (0.02f * (float) (rate * factor));
+        for (int i = 0; i < n; ++i)
+        {
+            float a = 0, b = 0, p = 0, d = 0;
+            for (int k = 0; k < factor; ++k)
+            {
+                const int j = i * factor + k;
+                float x[2] = { os[0][j], channels > 1 ? os[1][j] : 0.0f }, mid = 0, pre = 0;
+                const float was[2] = { x[0], x[1] };
+                a = std::max (a, top (x, channels));
+                if (fade > 0)
+                {
+                    float old[2] = { x[0], x[1] }, u1, u2;
+                    run (1 - active, old, u1, u2); run (active, x, mid, pre);
+                    for (int c = 0; c < channels; ++c) x[c] += fade * (old[c] - x[c]);
+                    fade -= step;
+                }
+                else run (active, x, mid, pre);
+                b = std::max (b, mid); p = std::max (p, pre); d = std::max (d, top (x, channels));
+                for (int c = 0; c < channels; ++c) os[c][j] = x[c] - was[c];
+            }
+            tapA.setSample (0, i, a); tapB.setSample (0, i, b); tapC.setSample (0, i, p); tapD.setSample (0, i, d);
+        }
+    }
+
+    void push()
+    {
+        for (auto& s : shapers)
+        {
+            s.inflate.amount.target = now.inflateOn ? now.inflate : 0.0f; s.inflate.style.target = now.inflateStyle;
+            s.clip.gain.target = dbToGain (now.clipGain); s.clip.ceiling.target = dbToGain (now.clipCeiling);
+            s.clip.hard.target = now.clipStyle; s.clip.on.target = now.clipOn ? 1.0f : 0.0f;
+        }
+        // Clipped peaks grow back a little once the ultrasonics are filtered out. Limit deals with
+        // that. With Limit off, its engine still trims just that regrowth to Clip's ceiling, because
+        // cutting it off here would bring back the aliasing that the oversampling removed.
+        const bool trim = now.clipOn && ! now.limitOn && ! now.clipFirst;
+        limit.gain.target = trim ? 1.0f : dbToGain (now.limitGain); limit.ceiling.target = dbToGain (trim ? now.clipCeiling : now.limitCeiling);
+        limit.punch.target = trim ? 1.0f : now.limitStyle; limit.on.target = now.limitOn || trim ? 1.0f : 0.0f;
+        limit.bassCare.target = trim ? 0.0f : 1.0f;
+        input.target = dbToGain (now.input);
+        bypassMix.target = now.bypass ? 1.0f : 0.0f; differenceMix.target = now.difference ? 1.0f : 0.0f;
+    }
+
+    Settings now;
+    double rate = 48000;
+    int channels = 2, factor = 8, overDelay = 0, delaySize = 1, dryAt = 0, active = 0, columnLength = 256, columnAt = 0;
+    float fade = 0;
+    std::unique_ptr<juce::dsp::Oversampling<float>> over;
+    Shaper shapers[2];              // 0: Inflate then Clip. 1: Clip then Inflate.
+    Limit limit;
+    juce::AudioBuffer<float> dry, tapA, tapB, tapC, tapD;
+    Glide input, match, bypassMix, differenceMix;
+    Column column;
+};

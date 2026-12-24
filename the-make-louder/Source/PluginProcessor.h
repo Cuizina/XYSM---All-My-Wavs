@@ -1,0 +1,66 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "dsp/Engine.h"
+
+namespace ParamIDs
+{
+    inline constexpr const char *inflate = "inflate", *inflateStyle = "inflateStyle", *inflateOn = "inflateOn",
+        *clipGain = "clipGain", *clipCeiling = "clipCeiling", *clipStyle = "clipStyle", *clipOn = "clipOn",
+        *limitGain = "limitGain", *limitCeiling = "limitCeiling", *limitStyle = "limitStyle", *limitOn = "limitOn",
+        *clipFirst = "clipFirst", *input = "input", *bypass = "bypass", *difference = "difference";
+}
+
+class MakeLouderProcessor : public juce::AudioProcessor
+{
+public:
+    MakeLouderProcessor();
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    void reset() override;
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "The Make Louder"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // For the window. Loudness starts over when asked to, and each time the song starts.
+    void restartLoudness() { restart = true; }
+    template <typename Take> void readColumns (Take&& take)
+    {
+        const auto scope = fifo.read (fifo.getNumReady());
+        for (int i = 0; i < scope.blockSize1; ++i) take (columns[(size_t) (scope.startIndex1 + i)]);
+        for (int i = 0; i < scope.blockSize2; ++i) take (columns[(size_t) (scope.startIndex2 + i)]);
+    }
+    std::atomic<float> momentary { Loudness::silence }, shortTerm { Loudness::silence }, whole { Loudness::silence }, peak { 0 };
+
+    juce::AudioProcessorValueTreeState apvts;
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    Settings readSettings() const;
+
+    std::atomic<float>* values[15] = {};
+    Engine engine;
+    int preparedBlock = 512;
+    bool wasPlaying = false;
+    std::atomic<bool> restart { false };
+    juce::AbstractFifo fifo { 1024 };
+    std::array<Column, 1024> columns;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MakeLouderProcessor)
+};

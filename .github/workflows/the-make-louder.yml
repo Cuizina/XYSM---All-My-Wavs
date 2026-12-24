@@ -1,0 +1,100 @@
+name: The Make Louder plugin
+
+on:
+  push:
+    paths:
+      - "the-make-louder/**"
+      - ".github/workflows/the-make-louder.yml"
+  pull_request:
+    paths:
+      - "the-make-louder/**"
+      - ".github/workflows/the-make-louder.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S the-make-louder -B build -DCMAKE_BUILD_TYPE=Release -DMAKE_LOUDER_TESTS=ON
+          cmake --build build --target MakeLouderTests -j4
+      - name: Run checks
+        run: xvfb-run -a build/MakeLouderTests_artefacts/Release/MakeLouderTests "$PWD/test-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Louder-test-output
+          path: test-output
+
+  mac:
+    # GitHub's Mac pools sometimes drop queued jobs (capacity), so ask three of
+    # them, once per push. Each one's result is universal (checked below).
+    if: github.event_name != 'pull_request'
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S the-make-louder -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target MakeLouder_AU MakeLouder_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/MakeLouder_artefacts/Release/AU/The Make Louder.component/Contents/MacOS/The Make Louder"
+          lipo -info "build/MakeLouder_artefacts/Release/AU/The Make Louder.component/Contents/MacOS/The Make Louder" | grep -q arm64
+          lipo -info "build/MakeLouder_artefacts/Release/AU/The Make Louder.component/Contents/MacOS/The Make Louder" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/MakeLouder_artefacts/Release/AU/The Make Louder.component"
+          codesign --force --deep --sign - "build/MakeLouder_artefacts/Release/VST3/The Make Louder.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/MakeLouder_artefacts/Release/AU/The Make Louder.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Mklr Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/MakeLouder_artefacts/Release/AU/The Make Louder.component" plugins/
+          cp -R "build/MakeLouder_artefacts/Release/VST3/The Make Louder.vst3" plugins/
+          the-make-louder/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.0.0
+          cp the-make-louder/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/The Make Louder Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Louder-Mac-${{ matrix.os }}
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S the-make-louder -B build -A x64
+          cmake --build build --config Release --target MakeLouder_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/The Make Louder Windows"
+          cp -R "build/MakeLouder_artefacts/Release/VST3/The Make Louder.vst3" "dist/The Make Louder Windows/"
+          cp the-make-louder/INSTALL-WINDOWS.txt "dist/The Make Louder Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Louder-Windows
+          path: dist

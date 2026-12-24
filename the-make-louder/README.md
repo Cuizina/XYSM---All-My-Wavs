@@ -1,0 +1,50 @@
+# The Make Louder
+
+Inflator, clipper and limiter in one plug-in, by All My Wavs. AU + VST3 for Mac, VST3 for
+Windows. Works in Logic Pro and Ableton Live.
+
+| Control | What it does |
+| --- | --- |
+| Input | Level into the first panel, up or down 18 dB. |
+| Inflate, Amount | Lifts the quiet and middle levels and leaves full-scale peaks where they are. Clean to Thick chooses how close to the peaks the lift reaches. |
+| Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft to Hard sets the edge. |
+| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go. |
+| Power buttons | Take one panel out. |
+| Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
+| Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
+| Bypass at same loudness | Plays the untouched sound at the loudness of the processed one (3 second average). |
+| LUFS | Bar: 400 ms. Big number: 3 s. White line and "Whole song": since playback started. Click to start over. |
+
+## How it sounds the way it does
+- **Bass is handled apart.** In all three stages the level of the bass is read as a smooth
+  envelope, so an 808 doesn't wobble the vocals and hats. In Clip and Limit, bass that is over
+  on its own is eased down smoothly instead of being squared off or ducking the whole mix.
+- **Inflate and Clip run at about 384 kHz**, and only the change they make is brought back
+  down. What they don't touch passes through bit for bit.
+- **Limit** looks 3 ms ahead, reads peaks between samples (8x), and has a quick release that
+  falls towards a slow one, so loud parts don't pump.
+- With Limit off, its engine still trims the little that clipped peaks grow back when the
+  ultrasonics are filtered out, so Clip's ceiling holds.
+
+Latency is 225 samples at 48 kHz, reported to the host.
+
+## Install
+See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).
+
+## Build
+GitHub Actions (`.github/workflows/the-make-louder.yml`) builds every push that touches this
+folder. Download "The-Make-Louder-Mac-..." (any of them) or "The-Make-Louder-Windows" from the
+run's Artifacts section.
+
+Locally (CMake 3.22+, JUCE is fetched automatically):
+
+```
+cmake -S the-make-louder -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+Add `-DMAKE_LOUDER_TESTS=ON` and build `MakeLouderTests` for the offline checks. Run it with a
+folder name for pictures too, and `pictures` after it for pictures only.
+
+Lettering is Montserrat (SIL Open Font License, `Resources/Montserrat-OFL.txt`). JUCE is used
+under its AGPLv3 / JUCE licence terms; check the JUCE licence before selling the plug-in.

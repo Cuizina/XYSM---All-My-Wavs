@@ -1,0 +1,248 @@
+// Offline checks for The Make Louder: runs audio through the plug-in, measures it, times it,
+// and renders pictures of the window. Build with -DMAKE_LOUDER_TESTS=ON.
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+namespace
+{
+using Buffer = juce::AudioBuffer<float>;
+constexpr double twoPi = juce::MathConstants<double>::twoPi;
+constexpr int sec = 48000;
+int failures = 0;
+
+void check (bool ok, const juce::String& what) { std::cout << (ok ? "  ok    " : "  FAIL  ") << what << std::endl; if (! ok) ++failures; }
+void note (const juce::String& what) { std::cout << "        " << what << std::endl; }
+juce::String f (double v, int d = 1) { return juce::String (v, d); }
+
+void apply (MakeLouderProcessor& p, const Settings& s)
+{
+    auto set = [&p] (const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+    using namespace ParamIDs;
+    set (input, s.input); set (inflate, s.inflate); set (inflateStyle, s.inflateStyle); set (inflateOn, s.inflateOn);
+    set (clipGain, s.clipGain); set (clipCeiling, s.clipCeiling); set (clipStyle, s.clipStyle); set (clipOn, s.clipOn);
+    set (limitGain, s.limitGain); set (limitCeiling, s.limitCeiling); set (limitStyle, s.limitStyle); set (limitOn, s.limitOn);
+    set (clipFirst, s.clipFirst); set (bypass, s.bypass); set (difference, s.difference);
+}
+Settings off() { Settings s; s.inflateOn = s.clipOn = s.limitOn = false; return s; }
+Settings only (int which, float amount, float style = 0.5f)
+{
+    auto s = off();
+    if (which == 0) { s.inflateOn = true; s.inflate = amount; s.inflateStyle = style; }
+    if (which == 1) { s.clipOn = true; s.clipGain = amount; s.clipStyle = style; }
+    if (which == 2) { s.limitOn = true; s.limitGain = amount; s.limitStyle = style; }
+    return s;
+}
+
+struct Result { Buffer out; int latency; float whole; };
+Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 512, std::function<void (MakeLouderProcessor&, int)> during = {})
+{
+    MakeLouderProcessor p;
+    apply (p, s);
+    p.setPlayConfigDetails (2, 2, fs, block);
+    p.prepareToPlay (fs, block);
+    const int late = p.getLatencySamples();
+    Buffer b (2, in.getNumSamples() + late); b.clear();
+    for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, in, c, 0, in.getNumSamples());
+    juce::MidiBuffer midi;
+    for (int at = 0; at < b.getNumSamples(); at += block)
+    {
+        if (during) during (p, at);
+        Buffer view (b.getArrayOfWritePointers(), 2, at, juce::jmin (block, b.getNumSamples() - at));
+        p.processBlock (view, midi);
+    }
+    Buffer out (2, in.getNumSamples());
+    for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, b, c, late, in.getNumSamples());
+    return { out, late, p.whole };
+}
+
+Buffer make (int n, std::function<float (int)> g) { Buffer b (2, n); for (int i = 0; i < n; ++i) { const float v = g (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; }
+Buffer sine (double hz, float level, int n = 2 * sec, double fs = sec) { return make (n, [=] (int i) { return level * (float) std::sin (twoPi * hz * i / fs); }); }
+
+// A rough trap beat: kick, snare, hats, 808, a pad and a buzzy lead. Peaks at -1 dB.
+Buffer beat (int n, bool drums = true, bool bass = true, bool music = true, bool scale = true)
+{
+    juce::Random r (4); Buffer b (2, n); double p808 = 0, lead = 0; float hp = 0, last = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / (double) sec, step = std::fmod (t, 0.5), bar = std::fmod (t, 2.0);
+        const int q = (int) (bar / 0.5);
+        const float noise = r.nextFloat() * 2 - 1; hp = 0.7f * (hp + noise - last); last = noise;
+        double d = 0;
+        if (q == 0 || q == 2) d += 0.9 * std::sin (twoPi * (48 * step + 9 * (1 - std::exp (-step * 30)) / 3)) * std::exp (-step * 9) + 0.5 * noise * std::exp (-step * 900);
+        if (q == 1 || q == 3) d += (0.65 * noise + 0.5 * std::sin (twoPi * 190 * step)) * std::exp (-step * 20);
+        d += 0.22 * hp * std::exp (-std::fmod (t, 0.125) * 55);
+        p808 += (bar < 1 ? 43.65 : 51.9) / sec;
+        const double low = 0.55 * std::sin (twoPi * p808) * std::exp (-std::fmod (t, 1.0) * 0.9);
+        lead += 220.0 * (1 + 0.003 * std::sin (twoPi * 5 * t)) / sec;
+        double m = 0; for (int h = 1; h < 24; ++h) m += std::sin (twoPi * lead * h) / h * 0.09;
+        const double wide = 0.06 * std::sin (twoPi * 329.6 * t) + 0.06 * std::sin (twoPi * 415.3 * t);
+        const double mid = (drums ? d : 0) + (bass ? low : 0) + (music ? m : 0);
+        b.setSample (0, i, (float) (mid + (music ? wide : 0))); b.setSample (1, i, (float) (mid - (music ? wide : 0)));
+    }
+    if (scale) b.applyGain (dbToGain (-1) / b.getMagnitude (0, n));
+    return b;
+}
+
+double loudness (const Buffer& b) { Loudness l; l.prepare (sec); for (int i = 0; i < b.getNumSamples(); ++i) { float x[2] = { b.getSample (0, i), b.getSample (1, i) }; l.add (x, 2); } return l.whole; }
+
+double truePeakDb (const Buffer& b)     // 16x, windowed sinc
+{
+    double most = 0; const int half = 24;
+    for (int c = 0; c < 2; ++c) for (int i = half; i < b.getNumSamples() - half; ++i)
+    {
+        if (std::abs (b.getSample (c, i)) < 0.6f * b.getMagnitude (c, i - 2, 5) || std::abs (b.getSample (c, i)) < 0.5f * (float) most) continue;
+        for (int p = 0; p < 16; ++p)
+        {
+            double y = 0;
+            for (int k = -half + 1; k <= half; ++k) { const double t = k - p / 16.0; y += b.getSample (c, i + k) * (std::abs (t) < 1e-9 ? 1.0 : std::sin (twoPi / 2 * t) / (twoPi / 2 * t)) * (0.5 + 0.5 * std::cos (twoPi / 2 * t / (half + 1))); }
+            most = std::max (most, std::abs (y));
+        }
+    }
+    return 20 * std::log10 (most + 1e-12);
+}
+
+std::vector<double> spectrum (const Buffer& b, int from, int order = 15, int ch = 0)
+{
+    const int n = 1 << order; juce::dsp::FFT fft (order); std::vector<float> d ((size_t) n * 2, 0.0f);
+    for (int i = 0; i < n; ++i) { const double u = twoPi * i / n; d[(size_t) i] = b.getSample (ch, from + i) * (float) (0.35875 - 0.48829 * std::cos (u) + 0.14128 * std::cos (2 * u) - 0.01168 * std::cos (3 * u)); }
+    fft.performFrequencyOnlyForwardTransform (d.data());
+    std::vector<double> e ((size_t) n / 2); for (int i = 0; i < n / 2; ++i) e[(size_t) i] = (double) d[(size_t) i] * d[(size_t) i]; return e;
+}
+// Loudest thing that is not a harmonic of the tone, against the tone.
+double aliasAt = 0;
+double aliasDb (const Buffer& b, double hz)
+{
+    auto e = spectrum (b, sec / 2); const double bin = sec / 32768.0; double tone = 0, worst = 0;
+    for (size_t i = 8; i < e.size(); ++i)
+    {
+        const double at = (double) i * bin, k = std::round (at / hz);
+        const bool harmonic = k >= 1 && std::abs (at - k * hz) < 8 * bin;
+        if (harmonic) { if (k == 1) tone = std::max (tone, e[i]); } else if (at > 30 && at < 20000) { if (e[i] > worst) { worst = e[i]; aliasAt = at; } }
+    }
+    return 10 * std::log10 (worst / tone + 1e-30);
+}
+double thdDb (const Buffer& b, double hz)
+{
+    auto e = spectrum (b, sec / 2); const double bin = sec / 32768.0; double tone = 0, rest = 0;
+    for (size_t i = 4; i < e.size(); ++i) (std::abs ((double) i * bin - hz) < 6 * bin ? tone : rest) += e[i];
+    return 10 * std::log10 (rest / tone + 1e-30);
+}
+// How much a steady quiet high tone is wobbled by a loud bass note: sidebands against the tone.
+double wobbleDb (const Buffer& b, double hz)
+{
+    auto e = spectrum (b, sec / 2); const double bin = sec / 32768.0; double tone = 0, side = 0;
+    for (size_t i = 0; i < e.size(); ++i) { const double d = std::abs ((double) i * bin - hz); if (d < 6 * bin) tone += e[i]; else if (d < 400) side += e[i]; }
+    return 10 * std::log10 (side / tone + 1e-30);
+}
+Buffer mix (const Buffer& a, const Buffer& b) { Buffer m (a); for (int c = 0; c < 2; ++c) m.addFrom (c, 0, b, c, 0, juce::jmin (a.getNumSamples(), b.getNumSamples())); return m; }
+double worstDifference (const Buffer& a, const Buffer& b, int from = 4800) { double m = 0; for (int c = 0; c < 2; ++c) for (int i = from; i < a.getNumSamples() - from; ++i) m = std::max (m, (double) std::abs (a.getSample (c, i) - b.getSample (c, i))); return 20 * std::log10 (m + 1e-12); }
+// Peak against loudness: how much the drums stand out.
+double crest (const Buffer& b) { return truePeakDb (b) - loudness (b); }
+
+void sound()
+{
+    const auto song = beat (8 * sec);
+    std::cout << "Clean path\n";
+    check (worstDifference (run (off(), song).out, song) < -120, "everything off is bit-exact, latency " + juce::String (run (off(), song).latency) + " samples");
+    { Settings s; s.limitCeiling = 0; auto quiet = song; quiet.applyGain (0.5f); check (worstDifference (run (s, quiet).out, quiet) < -60, "a new instance leaves a normal mix alone (" + f (worstDifference (run (s, quiet).out, quiet)) + " dB)"); }
+
+    { auto s = off(); s.input = -6; auto down = song; down.applyGain (dbToGain (-6)); check (worstDifference (run (s, song).out, down) < -100, "input gain turns the level down by exactly that much"); }
+    std::cout << "Inflate\n";
+    for (float st : { 0.0f, 0.5f, 1.0f })
+    {
+        auto o = run (only (0, 1, st), song).out;
+        note ("style " + f (st) + ": loudness " + f (loudness (song)) + " to " + f (loudness (o)) + ", peak " + f (truePeakDb (o)) + ", THD 1k -6dB " + f (thdDb (run (only (0, 1, st), sine (997, 0.5f)).out, 997)) + ", bass wobble " + f (wobbleDb (run (only (0, 1, st), mix (sine (45, 0.6f), sine (2000, 0.1f))).out, 2000)));
+        check (o.getMagnitude (0, o.getNumSamples()) < 1.06f, "peaks stay around full scale");
+        check (loudness (o) > loudness (song) + 1, "louder without the peaks going up");
+    }
+    check (aliasDb (run (only (0, 1, 1), sine (5003, 0.9f)).out, 5003) < -90, "no aliasing: " + f (aliasDb (run (only (0, 1, 1), sine (5003, 0.9f)).out, 5003)) + " dB");
+
+    std::cout << "Clip\n";
+    for (float st : { 0.0f, 0.7f, 1.0f })
+    {
+        const auto s = only (1, 6, st); auto o = run (s, song).out;
+        note ("style " + f (st) + ": loudness +" + f (loudness (o) - loudness (song)) + ", peak " + f (truePeakDb (o)) + ", alias 5k " + f (aliasDb (run (s, sine (5003, 0.9f)).out, 5003)) + ", alias 11k " + f (aliasDb (run (s, sine (11003, 0.9f)).out, 11003)) + ", THD 45 Hz " + f (thdDb (run (s, sine (45, 0.9f)).out, 45)) + ", THD 1k " + f (thdDb (run (s, sine (997, 0.9f)).out, 997)) + ", bass wobble " + f (wobbleDb (run (s, mix (sine (45, 0.8f), sine (2000, 0.1f))).out, 2000)));
+        check (o.getMagnitude (0, o.getNumSamples()) <= 1.0001f, "holds the ceiling with Limit off");
+    }
+    check (aliasDb (run (only (1, 6, 1), sine (5003, 0.9f)).out, 5003) < -70, "hard clipping stays clean of aliasing");
+
+    std::cout << "Limit\n";
+    for (float g : { 3.0f, 6.0f, 10.0f }) for (float st : { 0.0f, 0.5f, 1.0f })
+    {
+        const auto s = only (2, g, st); auto o = run (s, song).out;
+        note ("+" + f (g, 0) + " dB style " + f (st) + ": loudness " + f (loudness (o)) + ", true peak " + f (truePeakDb (o), 2) + ", crest " + f (crest (o)) + ", THD 45 Hz " + f (thdDb (run (s, sine (45, 0.9f)).out, 45)) + ", THD 100 Hz " + f (thdDb (run (s, sine (100, 0.9f)).out, 100)) + ", THD 1k " + f (thdDb (run (s, sine (997, 0.9f)).out, 997)) + ", bass wobble " + f (wobbleDb (run (s, mix (sine (45, 0.8f), sine (2000, 0.1f))).out, 2000)));
+        check (truePeakDb (o) <= -0.95, "true peaks stay under the -1 dB ceiling");
+    }
+    { juce::Random r (2); auto noise = make (3 * sec, [&r] (int i) { return (i / 4800) % 3 == 0 ? r.nextFloat() * 2 - 1 : 0.05f * (r.nextFloat() - 0.5f); }); auto o = run (only (2, 12, 1), noise).out; check (truePeakDb (o) <= -0.7, "worst case, +12 dB of noise bursts: true peak " + f (truePeakDb (o), 2)); }
+
+    std::cout << "Together\n";
+    for (bool first : { false, true })
+    {
+        Settings s; s.inflate = 0.5f; s.clipGain = 3; s.clipCeiling = -1; s.limitGain = 3; s.clipFirst = first;
+        auto o = run (s, song); note (juce::String (first ? "Clip, Inflate, Limit" : "Inflate, Clip, Limit") + ": " + f (loudness (song)) + " to " + f (loudness (o.out)) + " LUFS, true peak " + f (truePeakDb (o.out), 2) + ", crest " + f (crest (o.out)));
+        check (truePeakDb (o.out) <= -0.95, "ceiling holds"); check (std::abs (o.whole - loudness (o.out)) < 0.3, "meter agrees with the sound");
+        auto same = s; same.bypass = true; auto q = run (same, song).out; Buffer end (2, 3 * sec), endOut (2, 3 * sec);
+        for (int c = 0; c < 2; ++c) { end.copyFrom (c, 0, q, c, 5 * sec - 100, 3 * sec); endOut.copyFrom (c, 0, o.out, c, 5 * sec - 100, 3 * sec); }
+        check (std::abs (loudness (end) - loudness (endOut)) < 0.5, "bypass plays at the same loudness (" + f (loudness (end) - loudness (endOut), 2) + " dB apart)");
+    }
+    {   // Same loudness, stages sharing the work or Limit alone: which keeps the drums?
+        Settings team; team.inflate = 0.4f; team.clipGain = 4; team.clipCeiling = -1; team.limitGain = 2; auto a = run (team, song).out; const double goal = loudness (a);
+        float g = 4; for (int k = 0; k < 8; ++k) g = juce::jlimit (0.0f, 12.0f, g + (float) (goal - loudness (run (only (2, g), song).out)));
+        auto b = run (only (2, g), song).out; auto drum = [] (const Buffer& x) { double hit = 0, rest = 0; for (int i = 4 * sec; i < 8 * sec; ++i) { const int k = i % (sec / 2); const double e = x.getSample (0, i) * x.getSample (0, i); if (k < 480) hit += e / 480; else if (k > 9600) rest += e / (sec / 2 - 9600); } return 10 * std::log10 (hit / rest); };
+        note ("at " + f (goal) + " LUFS, hits over the body: untouched " + f (drum (song)) + ", three stages " + f (drum (a)) + ", Limit alone (+" + f (g) + ") " + f (drum (b)) + " dB");
+    }
+
+    { const double l = loudness (sine (997, dbToGain (-23))); check (std::abs (l + 23) < 0.1, "loudness of the standard's test tone, should be -23: " + f (l, 2)); }
+    std::cout << "Clicks\n";
+    {
+        // A steady low tone: anything switched while it plays must not leave a tick up high.
+        auto tone = sine (200, 0.3f, 3 * sec);
+        auto tick = [&] (std::function<void (MakeLouderProcessor&, int)> change, Settings s) { auto o = run (s, tone, sec, 480, change).out; double m = 0; for (int i = sec; i < 2 * sec; ++i) { const double d = o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1); m = std::max (m, std::abs (d)); } return 20 * std::log10 (m + 1e-12); };
+        Settings s; s.inflate = 0.6f; s.clipGain = 6; s.clipCeiling = -4; s.limitGain = 3;
+        auto flip = [] (const char* id) { return [id] (MakeLouderProcessor& p, int at) { if (at == 72000) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.0f : 1.0f); } }; };
+        note ("steady " + f (tick ({}, s)));
+        for (auto* id : { ParamIDs::clipFirst, ParamIDs::inflateOn, ParamIDs::clipOn, ParamIDs::limitOn, ParamIDs::bypass, ParamIDs::clipGain }) { auto after = s; if (juce::String (id) == ParamIDs::clipGain) after.clipGain = 12; const double t = tick (flip (id), s); check (t < std::max (-55.0, tick ({}, after) + 1), juce::String ("no tick when changing ") + id + " (" + f (t) + " dB)"); }
+    }
+
+    std::cout << "Rates and blocks\n";
+    for (double fs : { 44100.0, 88200.0, 96000.0, 192000.0 }) for (int block : { 1, 33, 1024 })
+    {
+        if (block == 1 && fs > 50000) continue;
+        Settings s; s.inflate = 0.5f; s.clipGain = 6; s.limitGain = 6; auto o = run (s, sine (440, 0.8f, 40000, fs), fs, block).out;
+        const float m = o.getMagnitude (0, 40000); check (m > 0.5f && m <= dbToGain (-1) + 0.001f, f (fs, 0) + " Hz, blocks of " + juce::String (block) + ": peak " + f (gainToDb (m), 2));
+    }
+    std::cout << "Speed\n";
+    { Settings s; s.inflate = 0.5f; s.clipGain = 6; s.limitGain = 6; const auto t = juce::Time::getMillisecondCounterHiRes(); run (s, song); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 15, f (pc, 2) + "% of one core at 48 kHz stereo"); }
+}
+
+void pictures (const juce::File& folder)
+{
+    folder.createDirectory();
+    auto snap = [&] (const juce::String& name, const Settings& s, float scale)
+    {
+        MakeLouderProcessor p; apply (p, s); p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480);
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); e->setSize (MakeLouderEditor::designWidth, 800);
+        auto song = beat (9 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
+        for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
+        dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
+        const auto t = juce::Time::getMillisecondCounterHiRes(); auto image = e->createComponentSnapshot (e->getLocalBounds(), true, scale);
+        note (name + ": full repaint " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms");
+        auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
+    };
+    Settings s; s.inflate = 0.45f; s.clipGain = 3; s.clipCeiling = -2; s.limitGain = 3; s.input = 2; snap ("all-on", s, 2);
+    s.clipFirst = true; snap ("clip-first", s, 1);
+    s.clipFirst = false; s.clipOn = false; snap ("clip-off", s, 1);
+    s.clipOn = true; s.difference = true; snap ("difference", s, 1);
+    snap ("new", Settings(), 1);
+}
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    if (argc < 3) sound();
+    if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
+    std::cout << (failures ? juce::String (failures) + " FAILED" : juce::String ("All good")) << std::endl;
+    return failures ? 1 : 0;
+}

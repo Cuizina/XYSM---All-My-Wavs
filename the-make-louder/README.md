@@ -6,14 +6,18 @@ Windows. Works in Logic Pro and Ableton Live.
 | Control | What it does |
 | --- | --- |
 | Input | Level into the first panel, up or down 18 dB. |
-| Inflate, Amount | Lifts the quiet and middle levels and leaves full-scale peaks where they are. Clean to Thick chooses how close to the peaks the lift reaches. |
-| Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft to Hard sets the edge. |
-| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go. |
+| Inflate, Amount | Lifts the quiet and middle levels and leaves full-scale peaks where they are. Clean follows the level and adds next to no harmonics; Thick follows the waveform, which adds harmonics and density. |
+| Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft starts bending well below the ceiling, Hard cuts flat at it. |
+| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 140 to 15 ms, longer under loud bass). |
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
 | Bypass at same loudness | Plays the untouched sound at the loudness of the processed one (3 second average). |
 | LUFS | Bar: 400 ms. Big number: 3 s. White line and "Whole song": since playback started. Click to start over. |
+
+The graphs show the louder of left and right, and of the wave's upward and downward swings.
+Pale yellow is what a panel is doing: the lift in Inflate, what is over the line in Clip, and
+how far the level is held back, from the top, in Limit.
 
 ## How it sounds the way it does
 - **Bass is handled apart.** In all three stages the level of the bass is read as a smooth

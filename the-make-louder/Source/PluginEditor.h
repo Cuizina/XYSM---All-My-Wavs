@@ -7,7 +7,7 @@ namespace Look
 {
     const juce::Colour window { 0xff1e2329 }, well { 0xff15191e }, groove { 0xff12161a }, button { 0xff262c33 },
         line { 0xff4a525c }, grid { 0xff232930 }, quiet { 0xffa3adb8 }, words { 0xffeef2f5 }, bright { 0xffdfe6ec },
-        wave { 0xff55626f }, change { 0xfff0e3a1 }, cap { 0xffb9c6d3 }, bar { 0xff8fa1b3 };
+        wave { 0xff55626f }, change { 0xfff0e3a1 }, faint { 0xff2b333b }, cap { 0xffb9c6d3 }, bar { 0xff8fa1b3 };
     juce::Font font (float height);
 }
 
@@ -30,7 +30,7 @@ struct FlatLook : juce::LookAndFeel_V4
 // A slider that goes up and down, drawn like a mixer fader, a tag on the graph or a thin line.
 struct Fader : juce::Slider
 {
-    enum Kind { big, ceiling, feel };
+    enum Kind { big, small, ceiling, feel };
     Fader (Kind, const juce::String& name);
     void paint (juce::Graphics&) override;
     double valueToProportionOfLength (double) override;
@@ -64,7 +64,7 @@ struct StageView : juce::Component
     int homeX() const;
 
     static constexpr int width = 360, height = 770;
-    static constexpr float midY = 410.0f, unit = 200.0f;        // the graph's middle, and full scale above it
+    static constexpr float floorY = 670.0f, unit = 420.0f;      // silence, and full scale above it
     const int which;
     bool dragging = false;
 

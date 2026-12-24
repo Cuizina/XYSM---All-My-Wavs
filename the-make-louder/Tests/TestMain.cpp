@@ -156,6 +156,7 @@ void sound()
         check (o.getMagnitude (0, o.getNumSamples()) < 1.06f, "peaks stay around full scale");
         check (loudness (o) > loudness (song) + 1, "louder without the peaks going up");
     }
+    { double t[2]; for (int k = 0; k < 2; ++k) t[k] = thdDb (run (only (0, 1, (float) k), sine (997, 0.5f)).out, 997); check (t[0] < t[1] - 20, "Clean adds far fewer harmonics than Thick"); }
     check (aliasDb (run (only (0, 1, 1), sine (5003, 0.9f)).out, 5003) < -90, "no aliasing: " + f (aliasDb (run (only (0, 1, 1), sine (5003, 0.9f)).out, 5003)) + " dB");
 
     std::cout << "Clip\n";
@@ -185,6 +186,11 @@ void sound()
         auto same = s; same.bypass = true; auto q = run (same, song).out; Buffer end (2, 3 * sec), endOut (2, 3 * sec);
         for (int c = 0; c < 2; ++c) { end.copyFrom (c, 0, q, c, 5 * sec - 100, 3 * sec); endOut.copyFrom (c, 0, o.out, c, 5 * sec - 100, 3 * sec); }
         check (std::abs (loudness (end) - loudness (endOut)) < 0.5, "bypass plays at the same loudness (" + f (loudness (end) - loudness (endOut), 2) + " dB apart)");
+    }
+    {   // Same loudness, only the release differs.
+        auto hits = [] (const Buffer& x) { double hit = 0, rest = 0; for (int i = 4 * sec; i < 8 * sec; ++i) { const int k = i % (sec / 2); const double e = x.getSample (0, i) * x.getSample (0, i); if (k < 480) hit += e / 480; else if (k > 9600) rest += e / (sec / 2 - 9600); } return 10 * std::log10 (hit / rest); };
+        auto to = [&] (float st) { float g = 6; for (int k = 0; k < 9; ++k) g = juce::jlimit (0.0f, 12.0f, g + 1.2f * (float) (-13.2 - loudness (run (only (2, g, st), song).out))); return g; };
+        for (float st : { 0.0f, 0.5f, 1.0f }) { const float g = to (st); auto o = run (only (2, g, st), song).out; note ("Limit style " + f (st) + " at " + f (loudness (o)) + " LUFS needs +" + f (g) + " dB; hits over the body " + f (hits (o)) + " dB"); }
     }
     {   // Same loudness, stages sharing the work or Limit alone: which keeps the drums?
         Settings team; team.inflate = 0.4f; team.clipGain = 4; team.clipCeiling = -1; team.limitGain = 2; auto a = run (team, song).out; const double goal = loudness (a);

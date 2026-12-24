@@ -58,21 +58,22 @@ void Fader::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
     const float at = getPositionOfValue (getValue());
-    if (kind == big)
+    if (kind == big || kind == small)
     {
-        const auto track = r.withSizeKeepingCentre (12, r.getHeight());
-        g.setColour (Look::groove); g.fillRoundedRectangle (track, 6);
+        const float k = kind == big ? 1.0f : 0.5f;
+        const auto track = r.withSizeKeepingCentre (12 * k, r.getHeight());
+        g.setColour (Look::groove); g.fillRoundedRectangle (track, 6 * k);
         g.setColour (lit ? Look::bar : Look::line); 
         if (getMinimum() < 0)       // up or down from the middle
             g.fillRect (track.withTop (std::min (at, r.getCentreY())).withBottom (std::max (at, r.getCentreY())));
         else
             g.fillRoundedRectangle (track.withTop (at), 6);
-        const auto cap = Rect (60, 36).withCentre ({ r.getCentreX(), at });
-        for (int i = 4; i > 0; --i) { g.setColour (juce::Colours::black.withAlpha (0.11f)); g.fillRoundedRectangle (cap.translated (0, 3).expanded ((float) i), 7.0f + (float) i); }
+        const auto cap = Rect (60 * k, 36 * k).withCentre ({ r.getCentreX(), at });
+        for (int i = 4; i > 0; --i) { g.setColour (juce::Colours::black.withAlpha (0.11f)); g.fillRoundedRectangle (cap.translated (0, 3 * k).expanded (k * (float) i), k * (7.0f + (float) i)); }
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a525c), 0, cap.getY(), juce::Colour (0xff22282e), 0, cap.getBottom(), false));
-        g.fillRoundedRectangle (cap, 7);
-        g.setColour (juce::Colour (0xff67717c)); g.drawRoundedRectangle (cap.reduced (0.5f), 7, 1);
-        g.setColour (Look::words); g.fillRect (cap.withSizeKeepingCentre (58, 2.5f));
+        g.fillRoundedRectangle (cap, 7 * k);
+        g.setColour (juce::Colour (0xff67717c)); g.drawRoundedRectangle (cap.reduced (0.5f), 7 * k, 1);
+        g.setColour (Look::words); g.fillRect (cap.withSizeKeepingCentre (60 * k - 2, kind == big ? 2.5f : 2.0f));
     }
     else if (kind == ceiling)
     {
@@ -91,7 +92,7 @@ juce::Slider::SliderLayout FlatLook::getSliderLayout (juce::Slider& s)
 {
     const auto r = s.getLocalBounds();
     if (auto* f = dynamic_cast<Fader*> (&s))
-        return { f->kind == Fader::feel ? r.reduced (6, 0) : r.reduced (0, f->kind == Fader::big ? 18 : 12), {} };
+        return { f->kind == Fader::feel ? r.reduced (6, 0) : r.reduced (0, f->kind == Fader::big ? 18 : f->kind == Fader::small ? 9 : 12), {} };
     return { r, {} };
 }
 
@@ -152,7 +153,7 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h)
     {
         sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, w == 1 ? ParamIDs::clipCeiling : ParamIDs::limitCeiling, ceiling));
         addAndMakeVisible (ceiling);
-        const int top = juce::roundToInt (midY - unit) - 12;
+        const int top = juce::roundToInt (floorY - unit) - 12;
         ceiling.setBounds (298, top, 58, juce::roundToInt (unit * (1.0f - dbToGain (-12))) + 24);
     }
     setSize (width, height);
@@ -211,17 +212,17 @@ void StageView::paint (juce::Graphics& g)
 {
     const auto& w = words[which];
     const bool on = isOn(), diff = value (ParamIDs::difference) > 0.5f;
-    const auto ink = on ? Look::bright : juce::Colour (0xff8a949f);
+    const auto grey = juce::Colour (0xff8a949f), ink = on ? Look::bright : grey;
 
     if (dragging) { g.setColour (Look::window.brighter (0.05f)); g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (84), 14); }
-    g.setColour (Look::line); g.fillRect (Rect (0, midY - 1, (float) width, 2));
+    g.setColour (Look::line); g.fillRect (Rect (0, floorY - 2, (float) width, 2));
 
     if (which < 2)
     {
         g.setColour (Look::quiet);
         for (int x : { 96, 104 }) for (int y : { 109, 116, 123 }) g.fillEllipse ((float) x - 2, (float) y - 2, 4, 4);
     }
-    g.setColour (ink); g.setFont (Look::font (26)); g.drawText (w.name, which < 2 ? 120 : 92, 94, 190, 44, Align::centredLeft, false);
+    g.setColour (on ? Look::change : grey); g.setFont (Look::font (26)); g.drawText (w.name, which < 2 ? 120 : 92, 94, 190, 44, Align::centredLeft, false);
 
     g.setColour (Look::words); g.setFont (Look::font (17));
     const float v = value (w.amount);
@@ -239,29 +240,35 @@ void StageView::paint (juce::Graphics& g)
         if (on)
         {
             g.setColour (Look::grid);
-            for (float db : { 0.0f, -6.0f, -12.0f }) for (float d : { -1.0f, 1.0f }) g.fillRect (Rect (graph.getX(), midY + d * unit * dbToGain (db), graph.getWidth(), 1));
+            for (float db : { 0.0f, -6.0f, -12.0f }) g.fillRect (Rect (graph.getX(), floorY - unit * dbToGain (db), graph.getWidth(), 1));
 
             const int count = (int) graph.getWidth() + 3, behind = juce::jlimit (0, 60, (int) std::ceil (history.newest - history.position));
             const float shift = (float) (history.position + behind - history.newest);        // 0..1 of a slice
             auto x = [&] (int i) { return graph.getX() + (float) i - 1.0f + shift; };
             auto slice = [&] (int i) -> const History::Slice& { return history.ago (i + behind); };
-            auto trace = [&] (juce::Path& p, bool incoming)
+            // The louder of left and right, and of the wave's upward and downward swings.
+            auto shape = [&] (bool incoming)
             {
-                auto level = [&] (int i) { const auto& s = slice (i); return unit * std::min (1.5f, incoming ? s.in[which] : s.out[which]); };
-                p.startNewSubPath (x (0), midY - level (0));
-                for (int i = 1; i < count; ++i) p.lineTo (x (i), midY - level (i));
-                for (int i = count; --i >= 0;) p.lineTo (x (i), midY + level (i));
-                p.closeSubPath();
+                juce::Path p; p.startNewSubPath (x (0), floorY);
+                for (int i = 0; i < count; ++i) { const auto& s = slice (i); p.lineTo (x (i), floorY - unit * std::min (1.5f, incoming ? s.in[which] : s.out[which])); }
+                p.lineTo (x (count - 1), floorY); p.closeSubPath(); return p;
             };
-            const bool lifts = which == 0;
-            if (! diff) { juce::Path p; trace (p, lifts); g.setColour (Look::wave); g.fillPath (p); }
-            juce::Path change; change.setUsingNonZeroWinding (false); trace (change, true); trace (change, false);
-            g.setColour (Look::change); g.fillPath (change);
-
-            if (which > 0)
+            const auto in = shape (true), out = shape (false);
+            if (which == 0)             // what is added, on top of what came in
             {
-                const float y = unit * dbToGain ((float) ceiling.getValue());
-                g.setColour (Look::bright); for (float d : { -1.0f, 1.0f }) g.fillRect (Rect (graph.getX(), midY + d * y - 0.5f, graph.getWidth(), 1));
+                g.setColour (Look::change); g.fillPath (out);
+                g.setColour (diff ? Look::well : Look::wave); g.fillPath (in);
+            }
+            else
+            {
+                const float line = floorY - unit * dbToGain ((float) ceiling.getValue());
+                if (! diff) { g.setColour (Look::faint); g.fillPath (in); g.setColour (Look::wave); g.fillPath (out); }
+                {
+                    juce::Graphics::ScopedSaveState above (g);      // over the line: shaved off by Clip
+                    g.reduceClipRegion (graph.withBottom (line).toNearestInt());
+                    g.setColour (which == 1 ? Look::change : Look::faint); g.fillPath (in);
+                }
+                g.setColour (Look::bright); g.fillRect (Rect (graph.getX(), line - 0.5f, graph.getWidth(), 1));
             }
             if (which == 2)
             {
@@ -281,16 +288,16 @@ void StageView::paint (juce::Graphics& g)
 
 //==============================================================================
 InputView::InputView (MakeLouderProcessor& p)
-    : gain (Fader::big, "Input gain"), attachment (p.apvts, ParamIDs::input, gain)
+    : gain (Fader::small, "Input gain"), attachment (p.apvts, ParamIDs::input, gain)
 {
-    addAndMakeVisible (gain); gain.setBounds (12, 184, 60, 440);
+    addAndMakeVisible (gain); gain.setBounds (22, 184, 40, 220);
 }
 
 void InputView::paint (juce::Graphics& g)
 {
-    g.setColour (Look::bright); g.setFont (Look::font (26)); g.drawText ("Input", 6, 94, 90, 44, Align::centredLeft, false);
-    g.setColour (Look::words); g.setFont (Look::font (17)); g.drawText (decibels ((float) gain.getValue(), true) + " dB", -3, 148, 92, 30, Align::centred, false);
-    g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("GAIN", 0, 634, 84, 24, Align::centred, false);
+    g.setColour (Look::bright); g.setFont (Look::font (18)); g.drawText ("Input", 0, 96, 84, 44, Align::centred, false);
+    g.setColour (Look::words); g.setFont (Look::font (15)); g.drawText (decibels ((float) gain.getValue(), true) + " dB", -3, 148, 92, 30, Align::centred, false);
+    g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("GAIN", 0, 412, 84, 24, Align::centred, false);
 }
 
 //==============================================================================
@@ -330,7 +337,7 @@ void MakeLouderEditor::Page::paint (juce::Graphics& g)
     g.fillAll (Look::window);
     g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make Louder", 36, 22, 400, 44, Align::centredLeft, false);
     g.setFont (Look::font (26)); g.drawText ("LUFS", 1282, 94, 150, 44, Align::centredLeft, false);
-    g.setColour (Look::line); g.fillRect (Rect (0, StageView::midY - 1, 1250, 2));
+    g.setColour (Look::line); g.fillRect (Rect (0, StageView::floorY - 2, 1250, 2));
     g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1234, 754, 200, 20, Align::centredRight, false);
 }
 

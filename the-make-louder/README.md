@@ -13,11 +13,13 @@ Windows. Works in Logic Pro and Ableton Live.
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
 | Bypass at same loudness | Plays the untouched sound at the loudness of the processed one (3 second average). |
-| LUFS | Bar: 400 ms. Big number: 3 s. White line and "Whole song": since playback started. Click to start over. |
+| LUFS | Bar: 400 ms. Big number: 3 s. White line and "Song": since playback started. Click to start over. |
 
 The graphs show the louder of left and right, and of the wave's upward and downward swings.
 Pale yellow is what a panel is doing: the lift in Inflate, what is over the line in Clip, and
 how far the level is held back, from the top, in Limit.
+
+Rest the mouse on the small "i" by a character slider for what both ends do.
 
 ## How it sounds the way it does
 - **Bass is handled apart.** In all three stages the level of the bass is read as a smooth

@@ -232,11 +232,13 @@ void pictures (const juce::File& folder)
         auto song = beat (9 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
+        if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
         const auto t = juce::Time::getMillisecondCounterHiRes(); auto image = e->createComponentSnapshot (e->getLocalBounds(), true, scale);
         note (name + ": full repaint " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms");
         auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
     };
     Settings s; s.inflate = 0.45f; s.clipGain = 3; s.clipCeiling = -2; s.limitGain = 3; s.input = 2; snap ("all-on", s, 2);
+    snap ("info", s, 2);
     s.clipFirst = true; snap ("clip-first", s, 1);
     s.clipFirst = false; s.clipOn = false; snap ("clip-off", s, 1);
     s.clipOn = true; s.difference = true; snap ("difference", s, 1);

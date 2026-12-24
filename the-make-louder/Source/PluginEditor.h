@@ -50,6 +50,22 @@ struct FlatButton : juce::Button
     bool lit = true;
 };
 
+// A small "i". The card beside it explains both ends of a character slider while the mouse is on it.
+struct InfoCard : juce::Component
+{
+    explicit InfoCard (int stage);
+    void paint (juce::Graphics&) override;
+    const int stage;
+};
+struct InfoMark : juce::Component
+{
+    explicit InfoMark (InfoCard& c) : card (c) { setTitle ("What this slider does"); }
+    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override { card.setVisible (true); card.toFront (false); repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { card.setVisible (false); repaint(); }
+    InfoCard& card;
+};
+
 // One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
 struct StageView : juce::Component
 {
@@ -67,6 +83,7 @@ struct StageView : juce::Component
     static constexpr float floorY = 670.0f, unit = 420.0f;      // silence, and full scale above it
     const int which;
     bool dragging = false;
+    void showInfo() { card.setVisible (true); }     // for the test pictures
 
 private:
     bool onName (juce::Point<int>) const;
@@ -77,6 +94,8 @@ private:
     History& history;
     Fader amount, feel, ceiling;
     FlatButton power;
+    InfoCard card;
+    InfoMark info;
     int grabbedAt = 0;
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
@@ -103,12 +122,13 @@ struct MeterView : juce::Component
 class MakeLouderEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int designWidth = 1470, designHeight = 800;
+    static constexpr int designWidth = 1402, designHeight = 800;
 
     explicit MakeLouderEditor (MakeLouderProcessor&);
     ~MakeLouderEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    void showInfo() { inflate.showInfo(); clip.showInfo(); limit.showInfo(); }
     void step (double seconds);         // brings everything up to date. Public for tests.
 
 private:

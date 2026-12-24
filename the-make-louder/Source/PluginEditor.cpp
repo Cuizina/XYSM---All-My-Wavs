@@ -126,12 +126,41 @@ void FlatButton::paintButton (juce::Graphics& g, bool over, bool)
 //==============================================================================
 namespace
 {
-    struct Words { const char *name, *unit, *readout, *low, *high, *amount, *feel, *on; };
+    struct Words { const char *name, *unit, *readout, *low, *high, *amount, *feel, *on, *aboutLow, *aboutHigh; };
     const Words words[] = {
-        { "Inflate", "AMOUNT", "Added",      "Clean",  "Thick",  ParamIDs::inflate,   ParamIDs::inflateStyle, ParamIDs::inflateOn },
-        { "Clip",    "GAIN",   "Shaved off", "Soft",   "Hard",   ParamIDs::clipGain,  ParamIDs::clipStyle,    ParamIDs::clipOn },
-        { "Limit",   "GAIN",   "Held back",  "Smooth", "Punchy", ParamIDs::limitGain, ParamIDs::limitStyle,   ParamIDs::limitOn } };
+        { "Inflate", "AMOUNT", "Added",      "Clean",  "Thick",  ParamIDs::inflate,   ParamIDs::inflateStyle, ParamIDs::inflateOn,
+          "Lifts the body of the sound and adds almost no color.", "Adds harmonics as it lifts. Denser and warmer." },
+        { "Clip",    "GAIN",   "Shaved off", "Soft",   "Hard",   ParamIDs::clipGain,  ParamIDs::clipStyle,    ParamIDs::clipOn,
+          "Rounds peaks off before they reach the line. Warmer.", "Leaves peaks alone until the line, then cuts them flat. Crisper drums." },
+        { "Limit",   "GAIN",   "Held back",  "Smooth", "Punchy", ParamIDs::limitGain, ParamIDs::limitStyle,   ParamIDs::limitOn,
+          "Comes back up slowly after a peak. More even.", "Comes back up fast after a peak. Louder, with more snap." } };
     const Rect graph (92, 150, 268, 520);
+}
+
+InfoCard::InfoCard (int s) : stage (s) { setInterceptsMouseClicks (false, false); }
+
+void InfoCard::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (juce::Colour (0xff2c343c)); g.fillRoundedRectangle (r, 10);
+    g.setColour (Look::line); g.drawRoundedRectangle (r, 10, 1);
+    const auto& w = words[stage];
+    juce::AttributedString text; text.setWordWrap (juce::AttributedString::byWord); text.setLineSpacing (3);
+    text.append (juce::String (w.low) + "\n", Look::font (14), Look::change);
+    text.append (juce::String (w.aboutLow) + "\n", Look::font (13), Look::words);
+    text.append ("\n", Look::font (4), Look::words);
+    text.append (juce::String (w.high) + "\n", Look::font (14), Look::change);
+    text.append (w.aboutHigh, Look::font (13), Look::words);
+    juce::TextLayout layout; layout.createLayout (text, r.getWidth() - 28);
+    layout.draw (g, r.withSizeKeepingCentre (r.getWidth() - 28, layout.getHeight()));
+}
+
+void InfoMark::paint (juce::Graphics& g)
+{
+    const bool over = card.isVisible();
+    const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (16, 16);
+    g.setColour (over ? Look::change : Look::quiet); g.drawEllipse (r, 1.3f);
+    g.setFont (Look::font (11)); g.drawText ("i", r, Align::centred, false);
 }
 
 StageView::StageView (int w, MakeLouderProcessor& p, History& h)
@@ -140,12 +169,15 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h)
       feel (Fader::feel, juce::String (words[w].low) + " to " + words[w].high),
       ceiling (Fader::ceiling, juce::String (words[w].name) + " ceiling"),
       power (juce::String (words[w].name) + " on", true),
+      card (w), info (card),
       powerAttachment (p.apvts, words[w].on, power)
 {
     addAndMakeVisible (amount); amount.setBounds (12, 184, 60, 440);
     addAndMakeVisible (power);  power.setBounds (316, 94, 44, 44);
     addAndMakeVisible (feel);
-    const int left = w == 2 ? 66 : 54, right = w == 2 ? 66 : 54;
+    addAndMakeVisible (info); info.setBounds (338, 726, 24, 24);
+    addChildComponent (card); card.setBounds (92, 556, 268, 158);
+    const int left = w == 2 ? 62 : 50, right = left + 24;
     feel.setBounds (92 + left, 718, 268 - left - right, 40);
     sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, words[w].amount, amount));
     sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, words[w].feel, feel));
@@ -228,7 +260,7 @@ void StageView::paint (juce::Graphics& g)
     const float v = value (w.amount);
     g.drawText (which == 0 ? juce::String (juce::roundToInt (v * 100)) + "%" : decibels (v, true) + " dB", -2, 148, 90, 30, Align::centred, false);
     g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText (w.unit, 0, 634, 84, 24, Align::centred, false);
-    g.drawText (w.low, 92, 718, 70, 40, Align::centredLeft, false); g.drawText (w.high, 290, 718, 70, 40, Align::centredRight, false);
+    g.drawText (w.low, 92, 718, 70, 40, Align::centredLeft, false); g.drawText (w.high, 264, 718, 70, 40, Align::centredRight, false);
     g.setFont (Look::font (14)); g.drawText (w.readout, 92, 680, 130, 30, Align::centredLeft, false);
     g.setColour (ink); g.setFont (Look::font (18)); g.drawText (on ? decibels (reading, true) + " dB" : juce::String ("Off"), 220, 680, 140, 30, Align::centredRight, false);
 
@@ -290,14 +322,14 @@ void StageView::paint (juce::Graphics& g)
 InputView::InputView (MakeLouderProcessor& p)
     : gain (Fader::small, "Input gain"), attachment (p.apvts, ParamIDs::input, gain)
 {
-    addAndMakeVisible (gain); gain.setBounds (22, 184, 40, 220);
+    addAndMakeVisible (gain); gain.setBounds (22, 404, 40, 220);
 }
 
 void InputView::paint (juce::Graphics& g)
 {
-    g.setColour (Look::bright); g.setFont (Look::font (18)); g.drawText ("Input", 0, 96, 84, 44, Align::centred, false);
-    g.setColour (Look::words); g.setFont (Look::font (15)); g.drawText (decibels ((float) gain.getValue(), true) + " dB", -3, 148, 92, 30, Align::centred, false);
-    g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("GAIN", 0, 412, 84, 24, Align::centred, false);
+    g.setColour (Look::bright); g.setFont (Look::font (18)); g.drawText ("Input", 0, 330, 84, 36, Align::centred, false);
+    g.setColour (Look::words); g.setFont (Look::font (15)); g.drawText (decibels ((float) gain.getValue(), true) + " dB", -3, 368, 92, 30, Align::centred, false);
+    g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("GAIN", 0, 634, 84, 24, Align::centred, false);
 }
 
 //==============================================================================
@@ -308,27 +340,29 @@ MeterView::MeterView (MakeLouderProcessor& p) : proc (p)
 
 void MeterView::paint (juce::Graphics& g)
 {
-    const Rect tube (0, 0, 84, 400);
-    auto y = [] (float lufs) { return 8.0f + 384.0f * juce::jlimit (0.0f, 1.0f, -lufs / 30.0f); };
+    const Rect tube (0, 0, 34, 360);
+    auto y = [] (float lufs) { return 8.0f + 344.0f * juce::jlimit (0.0f, 1.0f, -lufs / 30.0f); };
     const float now = proc.momentary, recent = proc.shortTerm, whole = proc.whole, peak = proc.peak;
-    juce::Path shape; shape.addRoundedRectangle (tube, 10);
+    juce::Path shape; shape.addRoundedRectangle (tube, 7);
     {
         juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
         g.setColour (Look::well); g.fillRect (tube);
         if (now > -30) { g.setColour (Look::bar); g.fillRect (tube.withTop (y (now))); }
-        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (0, y (whole) - 1.5f, 84, 3)); }
+        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (0, y (whole) - 1, tube.getWidth(), 2)); }
     }
-    g.setColour (Look::quiet); g.setFont (Look::font (13));
+    const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
+    g.setColour (Look::quiet); g.setFont (Look::font (12));
     for (int l : { 0, -6, -9, -14, -20, -30 })
     {
-        const float at = juce::jlimit (9.0f, 391.0f, y ((float) l));
-        g.fillRect (Rect (90, at - 0.5f, 8, 1)); g.drawText (l == 0 ? juce::String ("0") : juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-l), 106, juce::roundToInt (at) - 9, 46, 18, Align::centredLeft, false);
+        const float at = juce::jlimit (8.0f, 352.0f, y ((float) l));
+        g.fillRect (Rect (39, at - 0.5f, 6, 1)); g.drawText (l == 0 ? juce::String ("0") : minus + juce::String (-l), 51, juce::roundToInt (at) - 8, 33, 16, Align::centredLeft, false);
     }
     auto show = [] (float v) { return v <= Loudness::silence ? juce::String::fromUTF8 ("\xe2\x80\x93") : decibels (v, false); };
-    g.setColour (Look::words); g.setFont (Look::font (44)); g.drawText (show (recent), 0, 410, 152, 54, Align::centredLeft, false);
-    g.setFont (Look::font (14)); g.drawText (show (whole), 80, 494, 72, 22, Align::centredRight, false); g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 80, 520, 72, 22, Align::centredRight, false);
-    g.setColour (Look::quiet); g.drawText ("Right now", 0, 464, 152, 20, Align::centredLeft, false);
-    g.drawText ("Whole song", 0, 494, 100, 22, Align::centredLeft, false); g.drawText ("Peak", 0, 520, 100, 22, Align::centredLeft, false);
+    g.setColour (Look::words); g.setFont (Look::font (28)); g.drawText (show (recent), 0, 368, 84, 36, Align::centredLeft, false);
+    g.setFont (Look::font (12)); g.drawText (show (whole), 40, 432, 44, 18, Align::centredRight, false);
+    g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 40, 454, 44, 18, Align::centredRight, false);
+    g.setColour (Look::quiet); g.drawText ("Right now", 0, 404, 84, 16, Align::centredLeft, false);
+    g.drawText ("Song", 0, 432, 44, 18, Align::centredLeft, false); g.drawText ("Peak", 0, 454, 44, 18, Align::centredLeft, false);
 }
 
 //==============================================================================
@@ -336,9 +370,9 @@ void MakeLouderEditor::Page::paint (juce::Graphics& g)
 {
     g.fillAll (Look::window);
     g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make Louder", 36, 22, 400, 44, Align::centredLeft, false);
-    g.setFont (Look::font (26)); g.drawText ("LUFS", 1282, 94, 150, 44, Align::centredLeft, false);
+    g.setFont (Look::font (18)); g.drawText ("LUFS", 1282, 96, 84, 44, Align::centredLeft, false);
     g.setColour (Look::line); g.fillRect (Rect (0, StageView::floorY - 2, 1250, 2));
-    g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1234, 754, 200, 20, Align::centredRight, false);
+    g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1166, 754, 200, 20, Align::centredRight, false);
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
@@ -348,13 +382,13 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
     for (auto* s : { &limit, &clip, &inflate }) { page.addAndMakeVisible (s); s->setTopLeftPosition (s->homeX(), 0); }
     page.addAndMakeVisible (input); input.setBounds (36, 0, 96, 700);
-    page.addAndMakeVisible (meter); meter.setBounds (1282, 150, 152, 546);
-    page.addAndMakeVisible (difference); difference.setBounds (1024, 22, 180, 44);
-    page.addAndMakeVisible (bypass); bypass.setBounds (1216, 22, 218, 44);
+    page.addAndMakeVisible (meter); meter.setBounds (1282, 150, 84, 480);
+    page.addAndMakeVisible (difference); difference.setBounds (956, 22, 180, 44);
+    page.addAndMakeVisible (bypass); bypass.setBounds (1148, 22, 218, 44);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
-    setResizeLimits (882, 480, 2940, 1600);
-    setSize (1176, 640);
+    setResizeLimits (842, 480, 2804, 1600);
+    setSize (1122, 640);
     step (0);
     startTimerHz (60);
 }

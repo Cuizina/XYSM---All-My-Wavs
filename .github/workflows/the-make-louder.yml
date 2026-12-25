@@ -71,7 +71,7 @@ jobs:
           mkdir -p plugins
           cp -R "build/MakeLouder_artefacts/Release/AU/The Make Louder.component" plugins/
           cp -R "build/MakeLouder_artefacts/Release/VST3/The Make Louder.vst3" plugins/
-          the-make-louder/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.1.0
+          the-make-louder/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.1.1
           cp the-make-louder/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/The Make Louder Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4

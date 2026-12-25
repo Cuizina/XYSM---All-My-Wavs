@@ -354,15 +354,6 @@ MeterView::MeterView (MakeLouderProcessor& p) : proc (p)
 
 void MeterView::paint (juce::Graphics& g)
 {
-    {   // What Clip and Limit add, at the same peak level.
-        const Rect box (0, 0, 84, 56);
-        const bool given = proc.apvts.getRawParameterValue (ParamIDs::bypass)->load() < 0.5f;
-        const float gained = given ? proc.gained.load() : 0.0f;
-        g.setColour (Look::pale); g.fillRoundedRectangle (box, 9);
-        g.setColour (Look::well); g.setFont (Look::font (22)); g.drawText ((gained < 0.05f ? juce::String ("0.0") : decibels (gained, true)), box.withHeight (38).translated (0, 1), Align::centred, false);
-        g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
-    }
-    g.addTransform (juce::AffineTransform::translation (0, 106));       // the LUFS meter, under the box
     const Rect tube (0, 0, 34, 360);
     auto y = [] (float lufs) { return 8.0f + 344.0f * juce::jlimit (0.0f, 1.0f, -lufs / 30.0f); };
     const float now = proc.momentary, recent = proc.shortTerm, whole = proc.whole, peak = proc.peak;
@@ -385,6 +376,15 @@ void MeterView::paint (juce::Graphics& g)
     g.setFont (Look::font (12)); g.drawText (show (whole), 40, 432, 44, 18, Align::centredRight, false);
     g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 40, 454, 44, 18, Align::centredRight, false);
     g.setColour (Look::quiet); g.drawText ("Right now", 0, 404, 84, 16, Align::centredLeft, false);
+    {   // What Clip and Limit add, at the same peak level.
+        const Rect box (0, 494, 84, 60);
+        const bool given = proc.apvts.getRawParameterValue (ParamIDs::bypass)->load() < 0.5f;
+        const float gained = given ? proc.gained.load() : 0.0f;
+        g.setColour (Look::pale); g.fillRoundedRectangle (box, 9);
+        g.setColour (Look::well); g.setFont (Look::font (22)); g.drawText ((gained < 0.05f ? juce::String ("0.0") : decibels (gained, true)), box.withHeight (38).translated (0, 3), Align::centred, false);
+        g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
+        g.setColour (Look::quiet); g.setFont (Look::font (12));
+    }
     g.drawText ("Song", 0, 432, 44, 18, Align::centredLeft, false); g.drawText ("Peak", 0, 454, 44, 18, Align::centredLeft, false);
 }
 
@@ -393,7 +393,7 @@ void MakeLouderEditor::Page::paint (juce::Graphics& g)
 {
     g.fillAll (Look::window);
     g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make Louder", 36, 22, 400, 44, Align::centredLeft, false);
-    g.setFont (Look::font (18)); g.drawText ("LUFS", 1282, 158, 84, 36, Align::centredLeft, false);
+    g.setFont (Look::font (18)); g.drawText ("LUFS", 1282, 96, 84, 44, Align::centredLeft, false);
     g.setColour (Look::line); g.fillRect (Rect (0, StageView::floorY - 2, 1250, 2));
     g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1166, 754, 200, 20, Align::centredRight, false);
 }
@@ -405,7 +405,7 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
     for (auto* s : { &limit, &clip, &inflate }) { page.addAndMakeVisible (s); s->setTopLeftPosition (s->homeX(), 0); }
     page.addAndMakeVisible (input); input.setBounds (36, 0, 96, 700);
-    page.addAndMakeVisible (meter); meter.setBounds (1282, 94, 84, 584);
+    page.addAndMakeVisible (meter); meter.setBounds (1282, 150, 84, 556);
     page.addAndMakeVisible (difference); difference.setBounds (956, 22, 180, 44);
     page.addAndMakeVisible (bypass); bypass.setBounds (1148, 22, 218, 44);
     setResizable (true, true);

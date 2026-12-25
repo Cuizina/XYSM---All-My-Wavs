@@ -29,14 +29,22 @@ struct Loudness
     }
     void restartWhole() { bins.fill (0); whole = silence; }
 
-    void add (const float* x, int channels)
+    // K-weighted power of one sample, for anyone who keeps their own windows.
+    double power (const float* x, int channels)
     {
+        double e = 0;
         for (int c = 0; c < channels; ++c)
         {
             auto& s = state[(size_t) c];
             const double y = run (cut, s[1], run (shelf, s[0], x[c]));
-            energy += y * y * (channels == 1 ? 2.0 : 1.0);     // a mono track plays from both speakers
+            e += y * y * (channels == 1 ? 2.0 : 1.0);     // a mono track plays from both speakers
         }
+        return e;
+    }
+
+    void add (const float* x, int channels)
+    {
+        energy += power (x, channels);
         if (++n < hop) return;
         blocks[(size_t) at] = energy / n; at = (at + 1) % 30; filled = std::min (30, filled + 1);
         energy = 0; n = 0;
@@ -82,4 +90,44 @@ private:
     std::array<int, 800> bins {};
     double energy = 0;
     int hop = 4800, n = 0, at = 0, filled = 0;
+};
+
+// How much louder one stage lets a song be at the same peak level: the change in loudness less the
+// change in peaks, over the last second and a half. Turning up adds nothing by itself, since the
+// peaks rise just as much. Taking 1 dB off the peaks and leaving the rest alone adds 1 dB.
+struct Gained
+{
+    void prepare (double rate) { for (auto& s : sides) s.filter.prepare (rate); hop = std::max (1, (int) std::lround (rate * 0.05)); reset(); }
+    void reset() { for (auto& s : sides) { s.filter.reset(); s.power.fill (0); s.peak.fill (0); s.sum = 0; s.top = 0; } n = at = 0; db = 0; }
+
+    void in  (const float* x, int channels, float peak) { sides[0].add (x, channels, peak); }
+    void out (const float* x, int channels, float peak)
+    {
+        sides[1].add (x, channels, peak);
+        if (++n < hop) return;
+        n = 0;
+        double power[2]; float top[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& s = sides[i];
+            s.power[(size_t) at] = s.sum; s.peak[(size_t) at] = s.top; s.sum = 0; s.top = 0; power[i] = 0; top[i] = 0;
+            for (double e : s.power) power[i] += e;
+            for (float p : s.peak) top[i] = std::max (top[i], p);
+        }
+        at = (at + 1) % blocks;
+        const bool heard = top[0] > 0.001f && top[1] > 0.001f && power[0] > 0 && power[1] > 0;
+        const float fresh = heard ? std::max (0.0f, (float) (10 * std::log10 (power[1] / power[0])) - gainToDb (top[1] / top[0])) : 0.0f;
+        db += (fresh - db) * 0.2f;      // settles in about a quarter of a second
+    }
+    float db = 0;
+
+private:
+    static constexpr int blocks = 30;
+    struct Side
+    {
+        void add (const float* x, int channels, float p) { sum += filter.power (x, channels); top = std::max (top, p); }
+        Loudness filter; std::array<double, blocks> power {}; std::array<float, blocks> peak {}; double sum = 0; float top = 0;
+    };
+    Side sides[2];
+    int hop = 2400, n = 0, at = 0;
 };

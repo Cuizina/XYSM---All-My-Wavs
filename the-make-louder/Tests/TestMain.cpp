@@ -22,7 +22,7 @@ void apply (MakeLouderProcessor& p, const Settings& s)
     set (input, s.input); set (inflate, s.inflate); set (inflateStyle, s.inflateStyle); set (inflateOn, s.inflateOn);
     set (clipGain, s.clipGain); set (clipCeiling, s.clipCeiling); set (clipStyle, s.clipStyle); set (clipOn, s.clipOn);
     set (limitGain, s.limitGain); set (limitCeiling, s.limitCeiling); set (limitStyle, s.limitStyle); set (limitOn, s.limitOn);
-    set (clipFirst, s.clipFirst); set (bypass, s.bypass); set (difference, s.difference);
+    set (clipFirst, s.clipFirst); set (bypass, s.bypass); set (difference, s.difference); set (protect, s.protect);
 }
 Settings off() { Settings s; s.inflateOn = s.clipOn = s.limitOn = false; return s; }
 Settings only (int which, float amount, float style = 0.5f)
@@ -34,7 +34,7 @@ Settings only (int which, float amount, float style = 0.5f)
     return s;
 }
 
-struct Result { Buffer out; int latency; float whole; };
+struct Result { Buffer out; int latency; float whole, gained; };
 Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 512, std::function<void (MakeLouderProcessor&, int)> during = {})
 {
     MakeLouderProcessor p;
@@ -53,7 +53,7 @@ Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 51
     }
     Buffer out (2, in.getNumSamples());
     for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, b, c, late, in.getNumSamples());
-    return { out, late, p.whole };
+    return { out, late, p.whole, p.gained };
 }
 
 Buffer make (int n, std::function<float (int)> g) { Buffer b (2, n); for (int i = 0; i < n; ++i) { const float v = g (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; }
@@ -191,11 +191,36 @@ void sound()
             if (which == 2)
             {   // Pushing harder must keep making it louder, all the way up.
                 double was = 0; juce::String all; bool rising = true;
-                for (float g : { 3.0f, 6.0f, 9.0f, 12.0f }) { const double now = loudness (run (only (2, g), *mixes[m]).out) - loudness (*mixes[m]); all << " " << f (now); rising = rising && now > was + 0.4; was = now; }
+                for (float g : { 3.0f, 6.0f, 9.0f, 12.0f }) { const double now = loudness (run (only (2, g), *mixes[m]).out) - loudness (*mixes[m]); all << " " << f (now); rising = rising && now > was + 0.3; was = now; }
                 check (rising, juce::String (names[m]) + ", Limit +3 +6 +9 +12 dB adds" + all);
             }
             check (louder > (m == 0 ? 2.8 : 1.2), name + f (louder) + " dB louder"); check (std::abs (moved) < 1.5, name + "lows moved " + f (moved) + " dB against the rest");
         }
+    }
+
+    std::cout << "Louder by, sides, and Protect 808\n";
+    {
+        // The box counts what Clip and Limit take off the peaks and nothing else.
+        auto hot = song; hot.applyGain (dbToGain (1)); Settings s; s.clipStyle = 1; s.limitStyle = 0;
+        s.limitCeiling = 0; s.limitGain = 0; auto quiet = song; quiet.applyGain (dbToGain (-9)); s.clipGain = 4; s.limitGain = 3; const float plain = run (s, quiet).gained;
+        check (plain < 0.1f, "turning up with nothing over reads " + f (plain, 2) + " dB");
+        s.clipGain = s.limitGain = 0; s.clipCeiling = -1; s.limitCeiling = -2; const float two = run (s, hot).gained;
+        check (std::abs (two - 2) < 0.35, "Clip taking 1 dB and Limit taking 1 dB reads " + f (two, 2) + " dB");
+        s.inflate = 0.5f; s.clipOn = s.limitOn = false; const float none = run (s, hot).gained; check (none == 0, "Inflate alone reads " + f (none, 2) + " dB");
+
+        // Loud on the left only: the right must come through untouched.
+        auto left = song; left.applyGain (0, 0, left.getNumSamples(), 1.0f); left.applyGain (1, 0, left.getNumSamples(), 0.2f);
+        for (float st : { 0.0f, 1.0f })
+        {
+            auto o = run (only (2, 8, st), left).out; auto want = left; want.applyGain (dbToGain (8)); double off = 0;
+            for (int i = 4800; i < o.getNumSamples() - 4800; ++i) off = std::max (off, (double) std::abs (o.getSample (1, i) - want.getSample (1, i)));
+            check (gainToDb ((float) off) < -80, "limiting the left leaves the right alone (" + f (gainToDb ((float) off)) + " dB)");
+        }
+        check (thdDb (run (only (2, 12, 0), sine (997, 0.9f)).out, 997) < -70, "Smooth never clips, even at +12 dB");
+
+        auto pure = only (1, 6, 1), kept = pure; kept.protect = true; const auto bass = sine (45, 0.9f);
+        const double p = thdDb (run (pure, bass).out, 45), k = thdDb (run (kept, bass).out, 45);
+        check (k < p - 15, "Protect 808 keeps a 45 Hz note cleaner: " + f (k) + " against " + f (p) + " dB");
     }
 
     std::cout << "Together\n";

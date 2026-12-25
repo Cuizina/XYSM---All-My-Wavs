@@ -8,8 +8,8 @@ MakeLouderProcessor::MakeLouderProcessor()
 {
     using namespace ParamIDs;
     const char* ids[] = { inflate, inflateStyle, clipGain, clipCeiling, clipStyle, limitGain, limitCeiling, limitStyle,
-                          inflateOn, clipOn, limitOn, clipFirst, bypass, difference, input };
-    for (int i = 0; i < 15; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
+                          inflateOn, clipOn, limitOn, clipFirst, bypass, difference, input, protect };
+    for (int i = 0; i < 16; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout MakeLouderProcessor::createLayout()
@@ -44,14 +44,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout MakeLouderProcessor::createL
     button (clipFirst,    "Clip Before Inflate", false);
     button (bypass,       "Bypass At Same Loudness", false);
     button (difference,   "Hear The Difference", false);
+    button (protect,      "Clip Protect 808", false);
     return layout;
 }
 
 Settings MakeLouderProcessor::readSettings() const
 {
-    float v[15]; for (int i = 0; i < 15; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
+    float v[16]; for (int i = 0; i < 16; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
     auto on = [&v] (int i) { return v[i] > 0.5f; };
-    return { v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], on (8), on (9), on (10), on (11), on (12), on (13), v[14] };
+    return { v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], on (8), on (9), on (10), on (11), on (12), on (13), v[14], on (15) };
 }
 
 bool MakeLouderProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -91,7 +92,7 @@ void MakeLouderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             if (scope.blockSize1 > 0) columns[(size_t) scope.startIndex1] = c;
         });
     }
-    momentary = engine.outMeter.momentary; shortTerm = engine.outMeter.shortTerm; whole = engine.outMeter.whole; peak = engine.peakSeen;
+    momentary = engine.outMeter.momentary; shortTerm = engine.outMeter.shortTerm; whole = engine.outMeter.whole; peak = engine.peakSeen; gained = engine.gained();
 }
 
 void MakeLouderProcessor::getStateInformation (juce::MemoryBlock& data)

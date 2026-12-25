@@ -3,10 +3,11 @@
 
 // Shaves peaks at the ceiling, from a wide soft knee to a hard edge.
 //
-// Short spikes are simply cut, which the ear hardly notices. A long bass wave would be cut
-// for milliseconds at a time, which is what crackles, so when the bass is well over the ceiling
-// on its own, everything is turned down smoothly first. Everything, because turning down only
-// the bass would thin out the mix. What is left still gets clipped.
+// It only ever shapes the wave and never rides the level, unless `protect` is on. Short spikes
+// are simply cut, which the ear hardly notices. A long bass wave is cut for milliseconds at a
+// time, which is what crackles, so with `protect` on, bass that is well over the ceiling on its
+// own turns everything down smoothly first. Everything, because turning down only the bass would
+// thin out the mix. What is left still gets clipped.
 struct Clip
 {
     void prepare (double rate)
@@ -43,7 +44,7 @@ struct Clip
         }
         const float b = bass.next (most);
         if ((tick++ & 15) == 0)
-            bassGain.target = b > 1.1f ? 1.1f / b : 1.0f;
+            bassGain.target = protect && b > 1.1f ? 1.1f / b : 1.0f;
         const float ease = bassGain.next();
         for (int i = 0; i < channels; ++i)
         {
@@ -56,4 +57,5 @@ struct Clip
     LowEnd low[2];
     Peak bass;
     unsigned tick = 0;
+    bool protect = false;
 };

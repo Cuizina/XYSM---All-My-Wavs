@@ -118,9 +118,12 @@ void FlatButton::paintButton (juce::Graphics& g, bool over, bool)
         g.strokePath (p, { 2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
         return;
     }
-    g.setColour (on ? Look::words : Look::button.brighter (over ? 0.12f : 0.0f)); g.fillRoundedRectangle (r, 10);
-    g.setColour (on ? Look::words : Look::line); g.drawRoundedRectangle (r, 10, 1);
-    g.setColour (on ? Look::well : Look::words.darker (0.1f)); g.setFont (Look::font (14)); g.drawText (getButtonText(), r, Align::centred, false);
+    const bool small = getHeight() < 40;
+    const float corner = small ? 7.0f : 10.0f;
+    const auto shade = [this] (juce::Colour c) { return lit ? c : c.withMultipliedAlpha (0.45f); };
+    g.setColour (shade (on ? Look::words : Look::button.brighter (over ? 0.12f : 0.0f))); g.fillRoundedRectangle (r, corner);
+    g.setColour (shade (on ? Look::words : Look::line)); g.drawRoundedRectangle (r, corner, 1);
+    g.setColour (shade (on ? Look::well : Look::words.darker (0.1f))); g.setFont (Look::font (small ? 12.0f : 14.0f)); g.drawText (getButtonText(), r, Align::centred, false);
 }
 
 //==============================================================================
@@ -133,7 +136,7 @@ namespace
         { "Clip",    "GAIN",   "Shaved off", "Soft",   "Hard",   ParamIDs::clipGain,  ParamIDs::clipStyle,    ParamIDs::clipOn,
           "Rounds peaks off before they reach the line. Warmer.", "Leaves peaks alone until the line, then cuts them flat. Crisper drums." },
         { "Limit",   "GAIN",   "Held back",  "Smooth", "Punchy", ParamIDs::limitGain, ParamIDs::limitStyle,   ParamIDs::limitOn,
-          "Comes back up slowly after a peak. More even.", "Comes back up fast after a peak. Louder, with more snap." } };
+          "Never clips. Comes back up slowly after a peak. Clean and even.", "Lets the attack through and shaves the tops. Louder, with more snap." } };
     const Rect graph (92, 150, 268, 520);
 }
 
@@ -151,6 +154,12 @@ void InfoCard::paint (juce::Graphics& g)
     text.append ("\n", Look::font (4), Look::words);
     text.append (juce::String (w.high) + "\n", Look::font (14), Look::change);
     text.append (w.aboutHigh, Look::font (13), Look::words);
+    if (stage == 1)
+    {
+        text.append ("\n", Look::font (13), Look::words); text.append ("\n", Look::font (4), Look::words);
+        text.append ("Protect 808\n", Look::font (14), Look::change);
+        text.append ("When the bass goes over the line, turns everything down a little first, so it stays clean.", Look::font (13), Look::words);
+    }
     juce::TextLayout layout; layout.createLayout (text, r.getWidth() - 28);
     layout.draw (g, r.withSizeKeepingCentre (r.getWidth() - 28, layout.getHeight()));
 }
@@ -176,11 +185,16 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h)
     addAndMakeVisible (power);  power.setBounds (316, 94, 44, 44);
     addAndMakeVisible (feel);
     addAndMakeVisible (info); info.setBounds (338, 726, 24, 24);
-    addChildComponent (card); card.setBounds (92, 556, 268, 158);
+    addChildComponent (card); card.setBounds (92, w == 1 ? 466 : 556, 268, w == 1 ? 248 : 158);
     const int left = w == 2 ? 62 : 50, right = left + 24;
     feel.setBounds (92 + left, 718, 268 - left - right, 40);
     sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, words[w].amount, amount));
     sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, words[w].feel, feel));
+    if (w == 1)
+    {
+        addAndMakeVisible (protect); protect.setBounds (204, 102, 100, 28);
+        protectAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, ParamIDs::protect, protect);
+    }
     if (w > 0)
     {
         sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, w == 1 ? ParamIDs::clipCeiling : ParamIDs::limitCeiling, ceiling));
@@ -197,7 +211,7 @@ int StageView::homeX() const { return 146 + 360 * (which == 2 ? 2 : (value (Para
 void StageView::refresh (bool readings)
 {
     const bool on = isOn();
-    if (on != amount.lit) { amount.lit = feel.lit = power.lit = on; repaint(); }
+    if (on != amount.lit) { amount.lit = feel.lit = power.lit = protect.lit = on; repaint(); }
     ceiling.setVisible (which > 0 && on);
     if (readings)
     {
@@ -216,7 +230,7 @@ void StageView::refresh (bool readings)
     repaint (graph.toNearestInt());
 }
 
-bool StageView::onName (juce::Point<int> p) const { return which < 2 && juce::Rectangle<int> (92, 94, 200, 44).contains (p); }
+bool StageView::onName (juce::Point<int> p) const { return which < 2 && juce::Rectangle<int> (92, 94, which == 1 ? 108 : 200, 44).contains (p); }
 void StageView::mouseMove (const juce::MouseEvent& e) { setMouseCursor (onName (e.getPosition()) ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor); }
 void StageView::mouseDown (const juce::MouseEvent& e)
 {
@@ -362,6 +376,15 @@ void MeterView::paint (juce::Graphics& g)
     g.setFont (Look::font (12)); g.drawText (show (whole), 40, 432, 44, 18, Align::centredRight, false);
     g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 40, 454, 44, 18, Align::centredRight, false);
     g.setColour (Look::quiet); g.drawText ("Right now", 0, 404, 84, 16, Align::centredLeft, false);
+    {   // What Clip and Limit add, at the same peak level.
+        const Rect box (0, 494, 84, 60);
+        const bool given = proc.apvts.getRawParameterValue (ParamIDs::bypass)->load() < 0.5f;
+        const float gained = given ? proc.gained.load() : 0.0f;
+        g.setColour (Look::pale); g.fillRoundedRectangle (box, 9);
+        g.setColour (Look::well); g.setFont (Look::font (22)); g.drawText ((gained < 0.05f ? juce::String ("0.0") : decibels (gained, true)), box.withHeight (38).translated (0, 3), Align::centred, false);
+        g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
+        g.setColour (Look::quiet); g.setFont (Look::font (12));
+    }
     g.drawText ("Song", 0, 432, 44, 18, Align::centredLeft, false); g.drawText ("Peak", 0, 454, 44, 18, Align::centredLeft, false);
 }
 
@@ -382,7 +405,7 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
     for (auto* s : { &limit, &clip, &inflate }) { page.addAndMakeVisible (s); s->setTopLeftPosition (s->homeX(), 0); }
     page.addAndMakeVisible (input); input.setBounds (36, 0, 96, 700);
-    page.addAndMakeVisible (meter); meter.setBounds (1282, 150, 84, 480);
+    page.addAndMakeVisible (meter); meter.setBounds (1282, 150, 84, 556);
     page.addAndMakeVisible (difference); difference.setBounds (956, 22, 180, 44);
     page.addAndMakeVisible (bypass); bypass.setBounds (1148, 22, 218, 44);
     setResizable (true, true);

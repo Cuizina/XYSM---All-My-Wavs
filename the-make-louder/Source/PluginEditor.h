@@ -7,7 +7,7 @@ namespace Look
 {
     const juce::Colour window { 0xff1e2329 }, well { 0xff15191e }, groove { 0xff12161a }, button { 0xff262c33 },
         line { 0xff4a525c }, grid { 0xff232930 }, quiet { 0xffa3adb8 }, words { 0xffeef2f5 }, bright { 0xffdfe6ec },
-        wave { 0xff55626f }, change { 0xfff0e3a1 }, faint { 0xff2b333b }, cap { 0xffb9c6d3 }, bar { 0xff8fa1b3 };
+        wave { 0xff55626f }, change { 0xfff0e3a1 }, pale { 0xffd8cd96 }, faint { 0xff2b333b }, cap { 0xffb9c6d3 }, bar { 0xff8fa1b3 };
     juce::Font font (float height);
 }
 
@@ -100,6 +100,8 @@ private:
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;
+    FlatButton protect { "Protect 808", false };        // on Clip only
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> protectAttachment;
 };
 
 // Up or down before anything else.

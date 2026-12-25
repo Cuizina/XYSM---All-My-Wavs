@@ -8,11 +8,13 @@ Windows. Works in Logic Pro and Ableton Live.
 | Input | Level into the first panel, up or down 18 dB. |
 | Inflate, Amount | Lifts the quiet and middle levels and leaves full-scale peaks where they are. Clean follows the level and adds next to no harmonics; Thick follows the waveform, which adds harmonics and density. |
 | Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft starts bending well below the ceiling, Hard cuts flat at it. |
-| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 60 to 4 ms, and never further than the bass allows). |
+| Protect 808 | Off: Clip only shapes the wave. On: bass that is well over the line turns everything down a little first, so it stays clean. |
+| Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 60 to 4 ms, and never further than the bass allows) and how much it clips: nothing at Smooth, most at Punchy. |
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
 | Bypass at same loudness | Plays the untouched sound at the loudness of the processed one (3 second average). |
+| dB louder | The yellow box: how much louder Clip and Limit make the song at the same peak level. It is the change in loudness less the change in peaks for each of the two, added up, over 1.5 seconds. Turning up alone reads 0. |
 | LUFS | Bar: 400 ms. Big number: 3 s. White line and "Song": since playback started. Click to start over. |
 
 The graphs show the louder of left and right, and of the wave's upward and downward swings.
@@ -25,13 +27,16 @@ Rest the mouse on the small "i" by a character slider for what both ends do.
 - **Bass is read apart, but never turned down apart.** Its level is taken as a smooth envelope,
   so an 808 doesn't wobble the vocals and hats, and Limit holds one steady gain under a held
   note. Whatever is turned down is turned down as a whole, so the lows keep their place in the mix.
-  Clip eases the whole sound down when the bass alone is well over the line, then clips the rest.
+  With Protect 808 on, Clip eases the whole sound down when the bass alone is well over the line,
+  then clips the rest.
 - **Inflate and Clip run at about 384 kHz**, and only the change they make is brought back
   down. What they don't touch passes through bit for bit.
 - **Limit** is three steps. It rides the gain, looking 3 ms ahead, reading peaks between samples
   (8x) and letting go quickly. It leaves part of each peak to be shaved off at about 384 kHz, a
   small part at first and more the harder it is pushed, so the body keeps rising. A last guard
   catches the little that grows back, so the true-peak ceiling holds. Bass is shaved less.
+  Smooth shaves nothing. Punchy comes down up to 6 ms later, so the attack gets through. The
+  shave has a rounded edge. Left and right are limited apart.
 - With Limit off, its guard still trims the little that clipped peaks grow back when the
   ultrasonics are filtered out, so Clip's ceiling holds.
 

@@ -66,7 +66,7 @@ void Fader::paint (juce::Graphics& g)
         if (getMinimum() < 0 && getMaximum() > 0)       // up or down from the middle
             g.fillRect (track.withTop (std::min (at, r.getCentreY())).withBottom (std::max (at, r.getCentreY())));
         else
-            g.fillRoundedRectangle (track.withTop (at), 6);
+            g.fillRoundedRectangle (track.withTop (at), 6 * k);
         const auto cap = Rect (60 * k, 36 * k).withCentre ({ r.getCentreX(), at });
         for (int i = 4; i > 0; --i) { g.setColour (juce::Colours::black.withAlpha (0.11f)); g.fillRoundedRectangle (cap.translated (0, 3 * k).expanded (k * (float) i), k * (7.0f + (float) i)); }
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a525c), 0, cap.getY(), juce::Colour (0xff22282e), 0, cap.getBottom(), false));
@@ -338,7 +338,6 @@ void StageView::paint (juce::Graphics& g)
     const auto grey = juce::Colour (0xff8a949f), ink = on ? Look::bright : grey;
 
     if (dragging) { g.setColour (Look::window.brighter (0.05f)); g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (84), 14); }
-    g.setColour (Look::line); g.fillRect (Rect (0, floorY - 2, (float) getWidth(), 2));
 
     if (which < 2)
     {
@@ -504,7 +503,6 @@ void MakeLouderEditor::Page::paint (juce::Graphics& g)
     g.fillAll (Look::window);
     g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make Louder", 20, 22, 400, 44, Align::centredLeft, false);
     g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
-    g.setColour (Look::line); g.fillRect (Rect (0, StageView::floorY - 2, 1170, 2));
     g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
 }
 

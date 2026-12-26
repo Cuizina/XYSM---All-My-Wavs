@@ -87,7 +87,7 @@ struct ListenButton : FlatButton, private juce::Timer
 struct Layout { float width[3] = { 360, 360, 360 }, open[3] = { 1, 1, 1 }; };       // open: 1 is all there, 0 put away
 
 // One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
-// A click on a name puts its graph away or brings it back. The space stays until a click on the edge of another graph takes it.
+// A click on a name puts its graph and slider away or brings them back. The space stays until a click on the edge of another graph takes it.
 // Dragging the edge of a graph widens its panel and narrows the others. Dragging the scale on its
 // left up or down makes the wave longer or shorter. A double-click on either puts it back.
 struct StageView : juce::Component
@@ -134,6 +134,7 @@ private:
     MakeLouderProcessor& proc;
     History& history;
     Layout& shown;
+    juce::Component shaft;           // the big slider moves in here, so it goes out of sight behind the name
     Fader amount, feel, ceiling;
     FlatButton power;
     InfoMark info;

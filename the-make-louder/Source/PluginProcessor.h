@@ -52,7 +52,7 @@ public:
 
     // How the window is set up: panel widths and how far each wave is stretched sideways, and which graphs are
     // put away, for Inflate, Clip and Limit. Saved with the song. A panel without its graph can get as slim as a strip.
-    static constexpr float panelsWidth = 1080, narrowest = 262, strip = 164;
+    static constexpr float panelsWidth = 1080, narrowest = 262, strip = 140;
     static constexpr float longest = 4;
     std::atomic<float> width[3] = { 360, 360, 360 }, stretch[3] = { 1, 1, 1 };
     std::atomic<bool> folded[3] = { false, false, false };

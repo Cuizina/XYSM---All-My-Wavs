@@ -291,7 +291,8 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h, Layout& l)
       info (card),
       powerAttachment (p.apvts, words[w].on, power)
 {
-    addAndMakeVisible (amount); amount.setBounds (12, 184, 60, 440);
+    addAndMakeVisible (shaft); shaft.setBounds (0, 146, 92, 500); shaft.setInterceptsMouseClicks (false, true);
+    shaft.addAndMakeVisible (amount); amount.setBounds (12, 38, 60, 440);
     addAndMakeVisible (power);
     addAndMakeVisible (feel);
     addAndMakeVisible (info);
@@ -313,7 +314,7 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h, Layout& l)
 void StageView::resized()
 {
     const int w = getWidth(), wide = w - 92;
-    power.setBounds (w - 44 - juce::roundToInt (slim() * 20), 94 + juce::roundToInt (slim() * 48), 44, 44);     // in a strip, under the name
+    power.setBounds (w - 44 - juce::roundToInt (slim() * 48), 94 + juce::roundToInt (slim() * 48), 44, 44);     // in a strip, under the name
     // With no room left in the title, the button goes over the slider.
     if (w < 354) protect.setBounds (6, 102, 82, 28); else protect.setBounds (w - 156, 102, 100, 28);
     info.setBounds (w - 22, narrow() ? 720 : 726, 24, 24);
@@ -341,7 +342,7 @@ float StageView::nameX() const
 {
     // Inflate, the longest name, starts moving a little earlier to make room for the arrow.
     const float usual = which == 2 ? 92.0f : which == 1 ? 120.0f : 120.0f - juce::jlimit (0.0f, 14.0f, 276.0f - (float) getWidth());
-    return usual + slim() * ((which == 2 ? 16.0f : 35.0f) - usual);
+    return usual + slim() * ((which == 0 ? 29.0f : which == 1 ? 48.0f : 25.0f) - usual);
 }
 
 // This panel takes `by` more than it had. The others make room: first the space of graphs that are put away, then
@@ -380,6 +381,7 @@ void StageView::refresh (bool readings)
     const bool on = isOn();
     if (on != amount.lit) { amount.lit = feel.lit = power.lit = protect.lit = on; repaint(); }
     ceiling.setVisible (which > 0 && on && shown.open[which] > 0.99f && getWidth() >= 250);
+    amount.setTopLeftPosition (12, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount.setVisible (shown.open[which] > 0);
     const float seen = clear();
     for (juce::Component* c : { (juce::Component*) &feel, (juce::Component*) &info, (juce::Component*) &protect }) { c->setAlpha (seen); c->setVisible (seen > 0.05f); }
     if (readings)
@@ -506,20 +508,16 @@ void StageView::paint (juce::Graphics& g)
         for (float x : { 26.0f, 18.0f }) for (int y : { 109, 116, 123 }) g.fillEllipse (nameX() - x, (float) y - 2, 4, 4);
     }
     g.setColour (on ? Look::name : Look::off); g.setFont (Look::font (26)); g.drawText (w.name, Rect (nameX(), 94, 190, 44), Align::centredLeft, false);
-    {   // The arrow points down to the graph, and to the side when it is put away.
+    {   // The arrow always points down.
         juce::Path arrow; arrow.startNewSubPath (-4.6f, -2.3f); arrow.lineTo (0, 2.3f); arrow.lineTo (4.6f, -2.3f);
         g.setColour (hot == name ? Look::change : on ? Look::quiet : Look::off);
         g.strokePath (arrow, { 1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded },
-                      juce::AffineTransform::rotation ((shown.open[which] - 1) * juce::MathConstants<float>::halfPi).translated (nameX() + (float) nameWidth (which) + 13, 118));
+                      juce::AffineTransform::translation (nameX() + (float) nameWidth (which) + 13, 118));
     }
 
-    g.setColour (Look::words); g.setFont (Look::font (17));
-    const float v = value (w.amount);
-    g.drawText (which == 0 ? juce::String (juce::roundToInt (v * 100)) + "%" : decibels (v, true) + " dB", -2, 148, 90, 30, Align::centred, false);
-    g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText (w.unit, 0, 634, 84, 24, Align::centred, false);
     if (shown.open[which] < 0.004f) return;
     const float seen = clear();
-    g.setColour (Look::quiet.withAlpha (seen));
+    g.setColour (Look::quiet.withAlpha (seen)); g.setFont (Look::font (13));
     if (narrow())       // under the slider instead of beside it
     {
         g.setFont (Look::font (12));
@@ -534,6 +532,11 @@ void StageView::paint (juce::Graphics& g)
         g.reduceClipRegion (0, 146, width, height);
         g.addTransform (juce::AffineTransform::translation (0, (shown.open[which] - 1) * 528));
     }
+    g.setColour (Look::words); g.setFont (Look::font (17));
+    const float v = value (w.amount);
+    g.drawText (which == 0 ? juce::String (juce::roundToInt (v * 100)) + "%" : decibels (v, true) + " dB", -2, 148, 90, 30, Align::centred, false);
+    g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText (w.unit, 0, 634, 84, 24, Align::centred, false);
+
     juce::Path box; box.addRoundedRectangle (graph, 13);
     {
         juce::Graphics::ScopedSaveState keep (g);

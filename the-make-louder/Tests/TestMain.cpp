@@ -362,14 +362,14 @@ void hands()
         auto title = [&] (int which) { return juce::Point<float> ((float) view[which]->getX() + (view[which]->getWidth() < 200 ? 50.0f : 130.0f), 116); };
         auto order = [&] { return p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f; };
         click (2, title (2)); check (p.folded[2] && view[2]->getWidth() == 360 && tiled(), "a click on a name puts the graph away and leaves its space");
-        click (1, edge (1)); check (view[2]->getWidth() == 164 && view[1]->getWidth() == 556 && view[0]->getWidth() == 360, "a click on another graph's edge takes the space (" + widths() + ")");
-        twice (1, edge (1)); check (view[2]->getWidth() == 164 && view[0]->getWidth() == 458 && view[1]->getWidth() == 458, "a double-click shares it (" + widths() + ")");
-        drag (1, edge (1), { 60, 0 }); check (std::abs (view[1]->getWidth() - 518) < 2 && view[2]->getWidth() == 164 && tiled(), "an edge still drags (" + widths() + ")");
+        click (1, edge (1)); check (view[2]->getWidth() == 140 && view[1]->getWidth() == 580 && view[0]->getWidth() == 360, "a click on another graph's edge takes the space (" + widths() + ")");
+        twice (1, edge (1)); check (view[2]->getWidth() == 140 && view[0]->getWidth() == 470 && view[1]->getWidth() == 470, "a double-click shares it (" + widths() + ")");
+        drag (1, edge (1), { 60, 0 }); check (std::abs (view[1]->getWidth() - 530) < 2 && view[2]->getWidth() == 140 && tiled(), "an edge still drags (" + widths() + ")");
         click (2, title (2)); check (! p.folded[2] && view[2]->getWidth() == 360 && view[0]->getWidth() >= 262 && tiled(), "the same click brings it back with room to see it (" + widths() + ")");
         const bool before = order(); drag (0, title (0), { 5, 0 }); check (p.folded[0] && order() == before, "a click with a shaky hand is a click"); click (0, title (0));
         drag (0, title (0), { before ? -400.0f : 400.0f, 0 }); check (! p.folded[0] && order() != before, "a drag by the name swaps and doesn't put away"); drag (0, title (0), { before ? 400.0f : -400.0f, 0 }); check (order() == before, "and back");
         for (int i : { 0, 1, 2 }) click (i, title (i)); check (p.folded[0] && p.folded[1] && p.folded[2] && tiled(), "all three can go"); for (int i : { 0, 1, 2 }) click (i, title (i)); check (! p.folded[0] && ! p.folded[1] && ! p.folded[2] && tiled(), "and come back");
-        click (0, title (0)); click (1, edge (1)); check (p.folded[0] && view[0]->getWidth() == 164, "ready to save with one put away");
+        click (0, title (0)); click (1, edge (1)); check (p.folded[0] && view[0]->getWidth() == 140, "ready to save with one put away");
     }
 
     juce::MemoryBlock saved; p.getStateInformation (saved); MakeLouderProcessor again; again.setStateInformation (saved.getData(), (int) saved.getSize());
@@ -405,8 +405,8 @@ void pictures (const juce::File& folder)
     snap ("preset", s, 2, stage); snap ("menu", s, 2, stage); snap ("longest", s, 1, [] (MakeLouderProcessor& p) { p.usePreset (3); p.apvts.getParameter (ParamIDs::clipStyle)->setValueNotifyingHost (0); });
     snap ("info", s, 2);
     snap ("away", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
-    snap ("away-filled", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; p.width[0] = 164; p.width[1] = 556; });
-    snap ("away-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = p.folded[2] = true; p.width[1] = p.width[2] = 164; p.width[0] = 752; });
+    snap ("away-filled", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; p.width[0] = 140; p.width[1] = 580; });
+    snap ("away-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = p.folded[2] = true; p.width[1] = p.width[2] = 140; p.width[0] = 800; });
     snap ("away-gliding", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
     snap ("away-all", s, 2, [] (MakeLouderProcessor& p) { for (auto& f : p.folded) f = true; });
     for (int by : { 2, 4 }) snap ("long-" + juce::String (by), s, 2, [by] (MakeLouderProcessor& p) { for (auto& z : p.stretch) z = (float) by; });

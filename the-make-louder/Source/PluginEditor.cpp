@@ -59,7 +59,7 @@ void Fader::paint (juce::Graphics& g)
     const float at = getPositionOfValue (getValue());
     if (kind == big || kind == small)
     {
-        const float k = kind == big ? 1.0f : 0.5f;
+        const float k = kind == big ? 1.0f : 0.4f;
         const auto track = r.withSizeKeepingCentre (12 * k, r.getHeight());
         g.setColour (Look::groove); g.fillRoundedRectangle (track, 6 * k);
         g.setColour (lit ? Look::bar : Look::line); 
@@ -445,11 +445,12 @@ void StageView::paint (juce::Graphics& g)
 GainView::GainView (MakeLouderProcessor& p, const char* id, const juce::String& n)
     : name (n), gain (Fader::small, n + " gain"), attachment (p.apvts, id, gain)
 {
-    addAndMakeVisible (gain); gain.setBounds (22, 404, 40, 220);
+    addAndMakeVisible (gain); gain.setBounds (26, 452, 32, 176);
 }
 
 void GainView::paint (juce::Graphics& g)
 {
+    g.addTransform (juce::AffineTransform::scale (0.8f, 0.8f, 42, 646));      // GAIN stays level with the big sliders' words
     g.setColour (Look::bright); g.setFont (Look::font (18)); g.drawText (name, 0, 330, 84, 36, Align::centred, false);
     g.setColour (Look::words); g.setFont (Look::font (15)); g.drawText (decibels ((float) gain.getValue(), true) + " dB", -3, 368, 92, 30, Align::centred, false);
     g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("GAIN", 0, 634, 84, 24, Align::centred, false);
@@ -464,7 +465,7 @@ MeterView::MeterView (MakeLouderProcessor& p) : proc (p)
 void MeterView::paint (juce::Graphics& g)
 {
     {   // What Clip and Limit add, at the same peak level.
-        const Rect box (0, 0, 84, 56);
+        const Rect box (18, 0, 84, 56);
         const bool given = proc.apvts.getRawParameterValue (ParamIDs::bypass)->load() < 0.5f;
         const float gained = given ? proc.gained.load() : 0.0f;
         g.setColour (Look::pale); g.fillRoundedRectangle (box, 9);
@@ -472,7 +473,7 @@ void MeterView::paint (juce::Graphics& g)
         g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
     }
     g.addTransform (juce::AffineTransform::translation (0, 106));       // the LUFS meter, under the box
-    const Rect tube (0, 0, 34, 360);
+    const Rect tube (43, 0, 34, 360);        // on the middle of the box
     auto y = [] (float lufs) { return 8.0f + 344.0f * juce::jlimit (0.0f, 1.0f, -lufs / 30.0f); };
     const float now = proc.momentary, recent = proc.shortTerm, whole = proc.whole, peak = proc.peak;
     juce::Path shape; shape.addRoundedRectangle (tube, 7);
@@ -480,21 +481,21 @@ void MeterView::paint (juce::Graphics& g)
         juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
         g.setColour (Look::well); g.fillRect (tube);
         if (now > -30) { g.setColour (Look::bar); g.fillRect (tube.withTop (y (now))); }
-        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (0, y (whole) - 1, tube.getWidth(), 2)); }
+        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (tube.getX(), y (whole) - 1, tube.getWidth(), 2)); }
     }
     const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
     g.setColour (Look::quiet); g.setFont (Look::font (12));
     for (int l : { 0, -6, -9, -14, -20, -30 })
     {
         const float at = juce::jlimit (8.0f, 352.0f, y ((float) l));
-        g.fillRect (Rect (39, at - 0.5f, 6, 1)); g.drawText (l == 0 ? juce::String ("0") : minus + juce::String (-l), 51, juce::roundToInt (at) - 8, 33, 16, Align::centredLeft, false);
+        g.fillRect (Rect (82, at - 0.5f, 6, 1)); g.drawText (l == 0 ? juce::String ("0") : minus + juce::String (-l), 92, juce::roundToInt (at) - 8, 28, 16, Align::centredLeft, false);
     }
     auto show = [] (float v) { return v <= Loudness::silence ? juce::String::fromUTF8 ("\xe2\x80\x93") : decibels (v, false); };
-    g.setColour (Look::words); g.setFont (Look::font (28)); g.drawText (show (recent), 0, 368, 84, 36, Align::centredLeft, false);
-    g.setFont (Look::font (12)); g.drawText (show (whole), 40, 432, 44, 18, Align::centredRight, false);
-    g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 40, 454, 44, 18, Align::centredRight, false);
-    g.setColour (Look::quiet); g.drawText ("Right now", 0, 404, 84, 16, Align::centredLeft, false);
-    g.drawText ("Song", 0, 432, 44, 18, Align::centredLeft, false); g.drawText ("Peak", 0, 454, 44, 18, Align::centredLeft, false);
+    g.setColour (Look::words); g.setFont (Look::font (28)); g.drawText (show (recent), 0, 368, 120, 36, Align::centred, false);
+    g.setFont (Look::font (12)); g.drawText (show (whole), 58, 432, 44, 18, Align::centredRight, false);
+    g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 58, 454, 44, 18, Align::centredRight, false);
+    g.setColour (Look::quiet); g.drawText ("Right now", 0, 404, 120, 16, Align::centred, false);
+    g.drawText ("Song", 18, 432, 44, 18, Align::centredLeft, false); g.drawText ("Peak", 18, 454, 44, 18, Align::centredLeft, false);
 }
 
 //==============================================================================
@@ -502,9 +503,9 @@ void MakeLouderEditor::Page::paint (juce::Graphics& g)
 {
     g.fillAll (Look::window);
     g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make Louder", 20, 22, 400, 44, Align::centredLeft, false);
-    g.setFont (Look::font (18)); g.drawText ("LUFS", 1206, 158, 84, 36, Align::centredLeft, false);
-    g.setColour (Look::line); g.fillRect (Rect (0, StageView::floorY - 2, 1194, 2));
-    g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1174, 754, 200, 20, Align::centredRight, false);
+    g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
+    g.setColour (Look::line); g.fillRect (Rect (0, StageView::floorY - 2, 1170, 2));
+    g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
@@ -514,15 +515,15 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
     for (auto* s : { &limit, &clip, &inflate }) page.addAndMakeVisible (s);
     for (auto* s : { &limit, &clip, &inflate }) page.addChildComponent (s->card);
-    page.addAndMakeVisible (input); input.setBounds (4, 0, 86, 700);
-    page.addAndMakeVisible (output); output.setBounds (1306, 0, 86, 700);
-    page.addAndMakeVisible (meter); meter.setBounds (1206, 94, 84, 584);
-    page.addAndMakeVisible (difference); difference.setBounds (964, 22, 180, 44);
-    page.addAndMakeVisible (bypass); bypass.setBounds (1156, 22, 218, 44);
+    page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
+    page.addAndMakeVisible (output); output.setBounds (1290, 0, 86, 700);
+    page.addAndMakeVisible (meter); meter.setBounds (1168, 169, 120, 584);
+    page.addAndMakeVisible (difference); difference.setBounds (940, 22, 180, 44);
+    page.addAndMakeVisible (bypass); bypass.setBounds (1132, 22, 218, 44);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
-    setResizeLimits (836, 480, 2788, 1600);
-    setSize (1115, 640);
+    setResizeLimits (822, 480, 2740, 1600);
+    setSize (1096, 640);
     step (0);
     startTimerHz (60);
 }

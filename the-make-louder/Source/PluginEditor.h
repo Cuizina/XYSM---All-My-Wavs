@@ -88,7 +88,7 @@ struct StageView : juce::Component
     int homeWidth() const { return homeX (slot() + 1) - homeX(); }
     void widen (float by, const float (&from)[3]);
 
-    static constexpr int left = 90, height = 770;
+    static constexpr int left = 78, height = 770;
     static constexpr float floorY = 670.0f, unit = 420.0f;      // silence, and full scale above it
     const int which;
     bool dragging = false;
@@ -143,7 +143,7 @@ struct MeterView : juce::Component
 class MakeLouderEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int designWidth = 1394, designHeight = 800;
+    static constexpr int designWidth = 1370, designHeight = 800;
 
     explicit MakeLouderEditor (MakeLouderProcessor&);
     ~MakeLouderEditor() override;

@@ -604,7 +604,7 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
 
     g.setColour (Look::name);
     const auto name = juce::Drawable::parseSVGPath (Title::outline);
-    g.fillPath (name, name.getTransformToScaleToFit ({ 20, 11, 480, 66 }, true, Align::centredLeft));
+    g.fillPath (name, juce::AffineTransform::scale (0.053f).translated (20, 15));
     g.setColour (Look::words); g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
     g.setColour (rgb (0xdcf1f6)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
 }

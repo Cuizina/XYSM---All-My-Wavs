@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 #include "Title.h"
+#include "Logo.h"
 
 using Align = juce::Justification;
 
@@ -166,15 +167,16 @@ void FlatButton::paintButton (juce::Graphics& g, bool over, bool)
     const bool on = getToggleState();
     if (kind == headphones)
     {
-        const auto disc = r.reduced (1.5f);
+        const float k = r.getWidth() / 43.0f;
+        const auto disc = r.reduced (1.5f * k);
         if (on) { glow (g, disc, disc.getWidth() / 2, Look::mint, 1.5f, 0.3f); g.setGradientFill (fade (disc, { rgb (0x7dffdf), rgb (0x55ebc6) })); g.fillEllipse (disc); }
         else glass (g, disc, disc.getWidth() / 2, 1.0f);
         if (over) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillEllipse (disc); }
         const auto c = r.getCentre(); juce::Path band;
-        band.addCentredArc (c.x, c.y + 1, 8.5f, 8.5f, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
-        band.lineTo (c.x + 8.5f, c.y + 4); band.startNewSubPath (c.x - 8.5f, c.y + 1); band.lineTo (c.x - 8.5f, c.y + 4);
-        g.setColour (on ? Look::ink : Look::name); g.strokePath (band, { 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
-        for (float side : { -1.0f, 1.0f }) g.fillRoundedRectangle (Rect (5, 9).withCentre ({ c.x + side * 7.2f, c.y + 5 }), 2);
+        band.addCentredArc (c.x, c.y + k, 8.5f * k, 8.5f * k, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+        band.lineTo (c.x + 8.5f * k, c.y + 4 * k); band.startNewSubPath (c.x - 8.5f * k, c.y + k); band.lineTo (c.x - 8.5f * k, c.y + 4 * k);
+        g.setColour (on ? Look::ink : Look::name); g.strokePath (band, { 2.0f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+        for (float side : { -1.0f, 1.0f }) g.fillRoundedRectangle (Rect (5 * k, 9 * k).withCentre ({ c.x + side * 7.2f * k, c.y + 5 * k }), 2 * k);
         return;
     }
     if (kind == power)
@@ -630,7 +632,8 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
     const auto name = juce::Drawable::parseSVGPath (Title::outline);
     g.fillPath (name, juce::AffineTransform::scale (0.053f).translated (20, 15));
     g.setColour (Look::words); g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
-    g.setColour (rgb (0xdcf1f6)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
+    auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false);
+    g.setColour (Look::name); g.fillPath (mark, mark.getTransformToScaleToFit (1188, 769, 150, 18, true, juce::Justification::centredRight));
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
@@ -646,7 +649,7 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
     page.addAndMakeVisible (output); output.setBounds (1290, 0, 86, 700);
     page.addAndMakeVisible (meter); meter.setBounds (1168, 169, 120, 584);
-    page.addAndMakeVisible (listen); listen.setBounds (1206, 94, 44, 44);      // in line with the power buttons
+    page.addAndMakeVisible (listen); listen.setBounds (1213, 101, 31, 31);      // in line with the power buttons
     page.addChildComponent (listen.card); listen.card.setBounds (1066, 146, 268, 214);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);

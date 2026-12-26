@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "Title.h"
 
 using Align = juce::Justification;
 
@@ -123,7 +124,7 @@ void Fader::paint (juce::Graphics& g)
     {
         const auto tag = Rect (r.getWidth(), 24).withCentre ({ r.getCentreX(), at });
         glow (g, tag.reduced (2), 6, Look::change, 2, 0.35f);
-        g.setGradientFill (fade (tag, { rgb (0xe4fffd), rgb (0xb9f3f0), rgb (0xd9fdfa) })); g.fillRoundedRectangle (tag, 7);
+        g.setGradientFill (fade (tag, { rgb (0xd4faf7), Look::name, rgb (0xcbf8f5) })); g.fillRoundedRectangle (tag, 7);
         g.setColour (Look::ink); g.setFont (Look::font (13.5f)); g.drawText (decibels ((float) getValue(), false), tag, Align::centred, false);
     }
     else
@@ -411,9 +412,7 @@ void StageView::paint (juce::Graphics& g)
         g.setColour (Look::quiet);
         for (int x : { 96, 104 }) for (int y : { 109, 116, 123 }) g.fillEllipse ((float) x - 2, (float) y - 2, 4, 4);
     }
-    const Rect title (0, 100, 10, 30);
-    if (on) g.setGradientFill (fade (title, { rgb (0xffffe4), rgb (0xfbeabb) })); else g.setColour (Look::off);
-    g.setFont (Look::font (26)); g.drawText (w.name, which < 2 ? 120 : 92, 94, 190, 44, Align::centredLeft, false);
+    g.setColour (on ? Look::name : Look::off); g.setFont (Look::font (26)); g.drawText (w.name, which < 2 ? 120 : 92, 94, 190, 44, Align::centredLeft, false);
 
     g.setColour (Look::words); g.setFont (Look::font (17));
     const float v = value (w.amount);
@@ -603,8 +602,10 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
     glow (g, { 1211, 275, 34, 360 }, 7, Look::mint, 12, 0.07f);         // and the meter
     g.setColour (Look::edge.withAlpha (0.10f)); g.drawRect (r, 1.5f);
 
-    g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make 'Er Louderer", 20, 22, 500, 44, Align::centredLeft, false);
-    g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
+    g.setColour (Look::name);
+    const auto name = juce::Drawable::parseSVGPath (Title::outline);
+    g.fillPath (name, name.getTransformToScaleToFit ({ 20, 11, 480, 66 }, true, Align::centredLeft));
+    g.setColour (Look::words); g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
     g.setColour (rgb (0xdcf1f6)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
 }
 

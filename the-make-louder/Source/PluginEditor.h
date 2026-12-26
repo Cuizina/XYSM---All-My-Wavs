@@ -7,10 +7,10 @@ using Rect = juce::Rectangle<float>;
 
 namespace Look
 {
-    // Deep navy, teal glass, mint light and cream names.
+    // Deep navy, teal glass, mint light. Names in the light blue of the ceiling tags.
     const juce::Colour window { 0xff031524 }, well { 0xff011a22 }, button { 0xff0a3046 }, line { 0xff2f7488 }, grid { 0xff0b3239 },
         quiet { 0xffcfe6ee }, words { 0xfff4fcfe }, bright { 0xfff2ffff }, off { 0xff64899a }, ink { 0xff02161c },
-        name { 0xfffdf0c4 }, wave { 0xff005a5e }, change { 0xff62ffe9 }, faint { 0xff04474c }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 };
+        name { 0xffbdf4f1 }, wave { 0xff005a5e }, change { 0xff62ffe9 }, faint { 0xff04474c }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 };
     juce::Font font (float height);
 }
 

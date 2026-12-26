@@ -356,8 +356,24 @@ void hands()
         check (opened.apvts.getRawParameterValue ("bypass")->load() > 0.5f && worstDifference (play (opened), play (plain)) < -120, "a song saved with the old bypass on plays normally");
     }
 
+    {   // Putting graphs away.
+        for (auto& w : p.width) w = 360; e.step (0);
+        auto click = [&] (int which, juce::Point<float> at) { drag (which, at, {}); };
+        auto title = [&] (int which) { return juce::Point<float> ((float) view[which]->getX() + (view[which]->getWidth() < 200 ? 50.0f : 130.0f), 116); };
+        auto order = [&] { return p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f; };
+        click (2, title (2)); check (p.folded[2] && view[2]->getWidth() == 360 && tiled(), "a click on a name puts the graph away and leaves its space");
+        click (1, edge (1)); check (view[2]->getWidth() == 164 && view[1]->getWidth() == 556 && view[0]->getWidth() == 360, "a click on another graph's edge takes the space (" + widths() + ")");
+        twice (1, edge (1)); check (view[2]->getWidth() == 164 && view[0]->getWidth() == 458 && view[1]->getWidth() == 458, "a double-click shares it (" + widths() + ")");
+        drag (1, edge (1), { 60, 0 }); check (std::abs (view[1]->getWidth() - 518) < 2 && view[2]->getWidth() == 164 && tiled(), "an edge still drags (" + widths() + ")");
+        click (2, title (2)); check (! p.folded[2] && view[2]->getWidth() == 360 && view[0]->getWidth() >= 262 && tiled(), "the same click brings it back with room to see it (" + widths() + ")");
+        const bool before = order(); drag (0, title (0), { 5, 0 }); check (p.folded[0] && order() == before, "a click with a shaky hand is a click"); click (0, title (0));
+        drag (0, title (0), { before ? -400.0f : 400.0f, 0 }); check (! p.folded[0] && order() != before, "a drag by the name swaps and doesn't put away"); drag (0, title (0), { before ? 400.0f : -400.0f, 0 }); check (order() == before, "and back");
+        for (int i : { 0, 1, 2 }) click (i, title (i)); check (p.folded[0] && p.folded[1] && p.folded[2] && tiled(), "all three can go"); for (int i : { 0, 1, 2 }) click (i, title (i)); check (! p.folded[0] && ! p.folded[1] && ! p.folded[2] && tiled(), "and come back");
+        click (0, title (0)); click (1, edge (1)); check (p.folded[0] && view[0]->getWidth() == 164, "ready to save with one put away");
+    }
+
     juce::MemoryBlock saved; p.getStateInformation (saved); MakeLouderProcessor again; again.setStateInformation (saved.getData(), (int) saved.getSize());
-    check (std::abs (again.width[1] - p.width[1]) < 0.01f && std::abs (again.stretch[1] - p.stretch[1]) < 0.01f && again.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f, "widths, length and order are saved with the song");
+    check (std::abs (again.width[1] - p.width[1]) < 0.01f && again.folded[0] && ! again.folded[1] && std::abs (again.stretch[1] - p.stretch[1]) < 0.01f && again.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f, "widths, length and order are saved with the song");
     if (auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize()))
     {   // up to 1.3.1 the zoom was in height
         xml->removeAttribute ("stretch1"); xml->setAttribute ("zoom1", 6); juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
@@ -372,9 +388,10 @@ void pictures (const juce::File& folder)
     {
         MakeLouderProcessor p; apply (p, s); if (before) before (p); p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480);
         std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); e->setSize (MakeLouderEditor::designWidth, 800);
-        auto song = beat (14 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
+        auto song = beat (18 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
+        if (name == "away-gliding") { p.folded[0] = false; p.folded[2] = true; dynamic_cast<MakeLouderEditor*> (e.get())->step (0.05); }
         if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
         if (name == "menu") { auto& m = dynamic_cast<MakeLouderEditor*> (e.get())->presetMenu; m.point (3); m.setVisible (true); m.toFront (false); }
         if (name == "difference") dynamic_cast<MakeLouderEditor*> (e.get())->listen.timerCallback();
@@ -387,6 +404,11 @@ void pictures (const juce::File& folder)
     auto stage = [] (MakeLouderProcessor& p) { const float was[] = { 0.45f, 0.25f, 0.25f }; p.usePreset (1); int i = 0; for (auto* id : { ParamIDs::inflate, ParamIDs::clipGain, ParamIDs::limitGain }) p.apvts.getParameter (id)->setValueNotifyingHost (was[i++]); };
     snap ("preset", s, 2, stage); snap ("menu", s, 2, stage); snap ("longest", s, 1, [] (MakeLouderProcessor& p) { p.usePreset (3); p.apvts.getParameter (ParamIDs::clipStyle)->setValueNotifyingHost (0); });
     snap ("info", s, 2);
+    snap ("away", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
+    snap ("away-filled", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; p.width[0] = 164; p.width[1] = 556; });
+    snap ("away-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = p.folded[2] = true; p.width[1] = p.width[2] = 164; p.width[0] = 752; });
+    snap ("away-gliding", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
+    snap ("away-all", s, 2, [] (MakeLouderProcessor& p) { for (auto& f : p.folded) f = true; });
     for (int by : { 2, 4 }) snap ("long-" + juce::String (by), s, 2, [by] (MakeLouderProcessor& p) { for (auto& z : p.stretch) z = (float) by; });
     auto wide = [] (int one) { return [one] (MakeLouderProcessor& p) { for (int i = 0; i < 3; ++i) p.width[i] = i == one ? 556.0f : 262.0f; p.stretch[one] = 3; }; };
     s.output = -3; snap ("wide-inflate", s, 2, wide (0)); snap ("wide-clip", s, 2, wide (1)); snap ("wide-limit", s, 2, wide (2)); s.output = 0;

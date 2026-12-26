@@ -50,10 +50,13 @@ public:
     }
     std::atomic<float> momentary { Loudness::silence }, shortTerm { Loudness::silence }, whole { Loudness::silence }, peak { 0 };
 
-    // How the window is set up: panel widths and how far each wave is stretched sideways, for Inflate, Clip and Limit. Saved with the song.
-    static constexpr float panelsWidth = 1080, narrowest = 262;
+    // How the window is set up: panel widths and how far each wave is stretched sideways, and which graphs are
+    // put away, for Inflate, Clip and Limit. Saved with the song. A panel without its graph can get as slim as a strip.
+    static constexpr float panelsWidth = 1080, narrowest = 262, strip = 164;
     static constexpr float longest = 4;
     std::atomic<float> width[3] = { 360, 360, 360 }, stretch[3] = { 1, 1, 1 };
+    std::atomic<bool> folded[3] = { false, false, false };
+    float least (int which) const { return folded[which] ? strip : narrowest; }
 
     // The preset last picked, or -1. Saved with the song. Moving anything it sets, other than the amounts, counts as a change.
     void usePreset (int);

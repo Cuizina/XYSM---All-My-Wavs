@@ -128,7 +128,7 @@ void MakeLouderProcessor::getStateInformation (juce::MemoryBlock& data)
 {
     if (auto xml = apvts.copyState().createXml())
     {
-        for (int i = 0; i < 3; ++i) { xml->setAttribute ("width" + juce::String (i), width[i].load()); xml->setAttribute ("stretch" + juce::String (i), stretch[i].load()); }
+        for (int i = 0; i < 3; ++i) { xml->setAttribute ("width" + juce::String (i), width[i].load()); xml->setAttribute ("stretch" + juce::String (i), stretch[i].load()); xml->setAttribute ("folded" + juce::String (i), folded[i].load()); }
         xml->setAttribute ("preset", preset.load());
         copyXmlToBinary (*xml, data);
     }
@@ -139,16 +139,18 @@ void MakeLouderProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            float w[3], sum = 0;
+            float w[3], sum = 0; bool fits = true;
             for (int i = 0; i < 3; ++i)
             {
                 w[i] = (float) xml->getDoubleAttribute ("width" + juce::String (i), panelsWidth / 3); sum += w[i];
+                folded[i] = xml->getBoolAttribute ("folded" + juce::String (i)); xml->removeAttribute ("folded" + juce::String (i));
+                fits = fits && w[i] >= least (i) - 1;
                 stretch[i] = juce::jlimit (1.0f, longest, (float) xml->getDoubleAttribute ("stretch" + juce::String (i), 1));
                 xml->removeAttribute ("width" + juce::String (i)); xml->removeAttribute ("stretch" + juce::String (i));
                 xml->removeAttribute ("zoom" + juce::String (i));        // up to 1.3.1, a zoom in height
             }
             preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); xml->removeAttribute ("preset");
-            const bool fits = std::abs (sum - panelsWidth) < 1 && std::min ({ w[0], w[1], w[2] }) >= narrowest - 1;
+            fits = fits && std::abs (sum - panelsWidth) < 1;
             for (int i = 0; i < 3; ++i) width[i] = fits ? w[i] : panelsWidth / 3;
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
         }

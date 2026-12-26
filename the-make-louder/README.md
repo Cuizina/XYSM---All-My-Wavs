@@ -13,6 +13,8 @@ Windows. Works in Logic Pro and Ableton Live.
 | Output | Level after Limit, down only (to -18 dB), so it can't push peaks back over the ceiling. The LUFS meter reads after it. |
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
+| Click a name | Slides that graph up and out of sight, or brings it back. The panel keeps working and its slider and power button stay. Its space stays free until another graph takes it. |
+| Click the edge of a graph | Takes the space of graphs that are put away. |
 | Drag the edge of a graph | Widens that panel and narrows the others. Double-click an edge for equal widths. |
 | Drag the scale on the left of a graph up or down | Makes the wave longer, up to 4x: from about 7 seconds across the graph to less than 2. The levels stay where they are. Double-click for normal length. |
 | Preset box | A click opens the ten presets, the arrows step through them. A preset picks the panels, their character and Protect 808, and sets Inflate's amount and both gains to zero. Everything else stays. A star means something it set was moved. They are listed in `Source/Presets.h`. |

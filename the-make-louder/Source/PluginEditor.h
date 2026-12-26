@@ -83,12 +83,16 @@ struct ListenButton : FlatButton, private juce::Timer
     InfoCard card { InfoCard::difference };
 };
 
+// What is on the screen while panels glide to a new width and graphs slide in or out.
+struct Layout { float width[3] = { 360, 360, 360 }, open[3] = { 1, 1, 1 }; };       // open: 1 is all there, 0 put away
+
 // One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
+// A click on a name puts its graph away or brings it back. The space stays until a click on the edge of another graph takes it.
 // Dragging the edge of a graph widens its panel and narrows the others. Dragging the scale on its
 // left up or down makes the wave longer or shorter. A double-click on either puts it back.
 struct StageView : juce::Component
 {
-    StageView (int which, MakeLouderProcessor&, History&);
+    StageView (int which, MakeLouderProcessor&, History&, Layout&);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -103,6 +107,7 @@ struct StageView : juce::Component
     int homeX() const;
     int homeWidth() const { return homeX (slot() + 1) - homeX(); }
     void widen (float by, const float (&from)[3]);
+    void fold (bool away);
 
     static constexpr int left = 78, height = 770;
     static constexpr float floorY = 670.0f, unit = 420.0f;      // silence, and full scale above it
@@ -118,6 +123,9 @@ private:
     int slot() const;                // 0 to 2 from the left
     int homeX (int slot) const;
     Rect graph() const { return { 92, 150, (float) getWidth() - 92, 520 }; }
+    float nameX() const;             // where the name starts, further left as the panel gets slim
+    float slim() const { return juce::jlimit (0.0f, 1.0f, (MakeLouderProcessor::narrowest - (float) getWidth()) / (MakeLouderProcessor::narrowest - MakeLouderProcessor::strip)); }
+    float clear() const { return shown.open[which] * juce::jlimit (0.0f, 1.0f, ((float) getWidth() - 222) / 40); }      // the words and slider under the graph
     bool narrow() const { return getWidth() < 322; }
     float levelY (float level) const;
     void setOrder (bool clipFirst);
@@ -125,11 +133,13 @@ private:
 
     MakeLouderProcessor& proc;
     History& history;
+    Layout& shown;
     Fader amount, feel, ceiling;
     FlatButton power;
     InfoMark info;
     Part hot = none, grabbed = none;
     int grabbedAt = 0;
+    bool moved = false;              // far enough to be a drag and not a click
     float widthsThen[3] = {}, stretchThen = 1;
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
@@ -218,6 +228,7 @@ private:
 
     MakeLouderProcessor& proc;
     History history;
+    Layout shown;
     juce::SharedResourcePointer<FlatLook> look;
     juce::Component page;
     Backdrop backdrop;

@@ -314,12 +314,11 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h, Layout& l)
 void StageView::resized()
 {
     const int w = getWidth(), wide = w - 92;
-    power.setBounds (w - 44 - juce::roundToInt (slim() * 48), 94 + juce::roundToInt (slim() * 48), 44, 44);     // in a strip, under the name
     // With no room left in the title, the button goes over the slider.
     if (w < 354) protect.setBounds (6, 102, 82, 28); else protect.setBounds (w - 156, 102, 100, 28);
     info.setBounds (w - 22 - extra(), narrow() ? 720 : 726, 24, 24);
     const int before = beside();
-    if (narrow()) feel.setBounds (92 + extra(), 712, wide - 28 - extra() * 2, 40); else feel.setBounds (92 + before + extra(), 718, wide - before * 2 - 24 - extra() * 2, 40);
+    if (narrow()) feel.setBounds (92, 712, wide - 28 - extra(), 40); else feel.setBounds (92 + before, 718, wide - before * 2 - 24 - extra(), 40);
     const int top = juce::roundToInt (floorY - unit) - 12;
     ceiling.setBounds (w - 62, top, 58, juce::roundToInt (unit * (1.0f - dbToGain (-12))) + 24);
 }
@@ -342,7 +341,7 @@ float StageView::nameX() const
 {
     // Inflate, the longest name, starts moving a little earlier to make room for the arrow.
     const float usual = which == 2 ? 92.0f : which == 1 ? 120.0f : 120.0f - juce::jlimit (0.0f, 14.0f, 276.0f - (float) getWidth());
-    return usual + slim() * ((which == 0 ? 29.0f : which == 1 ? 48.0f : 25.0f) - usual);
+    return usual + slim() * ((which == 2 ? 16.0f : 35.0f) - usual);
 }
 
 // This panel takes `by` more than it had. The others make room: first the space of graphs that are put away, then
@@ -380,6 +379,9 @@ void StageView::refresh (bool readings)
 {
     const bool on = isOn();
     if (on != amount.lit) { amount.lit = feel.lit = power.lit = protect.lit = on; repaint(); }
+    // On the right of the panel, and right beside the name when the graph is away.
+    const float beside = nameX() + (float) nameWidth (which) + 25, edge = (float) getWidth() - 44;
+    power.setBounds (juce::roundToInt (beside + (edge - beside) * shown.open[which]), 94, 44, 44);
     ceiling.setVisible (which > 0 && on && shown.open[which] > 0.99f && getWidth() >= 250);
     amount.setTopLeftPosition (12, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount.setVisible (shown.open[which] > 0);
     const float seen = clear();
@@ -466,7 +468,7 @@ void StageView::mouseUp (const juce::MouseEvent& e)
     if (! moved && grabbed == name) fold (! proc.folded[which]);
     if (! moved && (grabbed == leftEdge || grabbed == rightEdge))       // takes the space of graphs that are put away
     {
-        float free = 0; for (int i = 0; i < 3; ++i) if (proc.folded[i]) free += proc.width[i] - MakeLouderProcessor::strip;
+        float free = 0; for (int i = 0; i < 3; ++i) if (proc.folded[i]) free += proc.width[i] - proc.least (i);
         if (free > 0) widen (free, widthsThen);
     }
     dragging = false; grabbed = none; hot = none; setHot (partAt (e.getPosition())); repaint();
@@ -478,9 +480,9 @@ void StageView::mouseDoubleClick (const juce::MouseEvent& e)
     if (p == scale) proc.stretch[which] = 1;
     if (p == leftEdge || p == rightEdge)        // equal widths. Graphs that are put away stay slim, so this never undoes the click before it
     {
-        int away = 0; for (auto& f : proc.folded) away += f ? 1 : 0;
-        const float each = (MakeLouderProcessor::panelsWidth - (float) away * MakeLouderProcessor::strip) / (float) (3 - away);
-        for (int i = 0; i < 3; ++i) proc.width[i] = proc.folded[i] ? MakeLouderProcessor::strip : each;
+        float room = MakeLouderProcessor::panelsWidth; int there = 0;
+        for (int i = 0; i < 3; ++i) if (proc.folded[i]) room -= proc.least (i); else ++there;
+        for (int i = 0; i < 3; ++i) proc.width[i] = proc.folded[i] ? proc.least (i) : room / (float) there;
     }
     if (p != name) grabbed = none;              // on a name, the second click counts like the first
 }
@@ -521,9 +523,9 @@ void StageView::paint (juce::Graphics& g)
     if (narrow())       // under the slider instead of beside it
     {
         g.setFont (Look::font (12));
-        g.drawText (w.low, 92 + extra(), 746, 70, 18, Align::centredLeft, false); g.drawText (w.high, width - 98 - extra(), 746, 70, 18, Align::centredRight, false);
+        g.drawText (w.low, 92, 746, 70, 18, Align::centredLeft, false); g.drawText (w.high, width - 98 - extra(), 746, 70, 18, Align::centredRight, false);
     }
-    else { g.drawText (w.low, 92 + extra(), 718, 70, 40, Align::centredLeft, false); g.drawText (w.high, width - 96 - extra(), 718, 70, 40, Align::centredRight, false); }
+    else { g.drawText (w.low, 92, 718, 70, 40, Align::centredLeft, false); g.drawText (w.high, width - 96 - extra(), 718, 70, 40, Align::centredRight, false); }
     g.setFont (Look::font (14)); g.drawText (w.readout, 92, 680, wide / 2 + 6, 30, Align::centredLeft, false);
     g.setColour (ink.withAlpha (seen)); g.setFont (Look::font (18)); g.drawText (on ? decibels (reading, true) + " dB" : juce::String ("Off"), width - 90, 680, 90, 30, Align::centredRight, false);
 
@@ -859,7 +861,7 @@ void MakeLouderEditor::step (double seconds)
         if (shown.open[s->which] > 0 && shown.open[s->which] < 1) s->repaint();
         s->setBounds (s->dragging ? s->getX() : s->homeX(), 0, s->homeWidth(), StageView::height);
         const int tall = s->which == 1 ? 248 : 158;
-        s->card.setBounds (juce::jlimit (36, designWidth - 36 - 268, s->getX() + 92 + (s->getWidth() - 92 - 268) / 2), 714 - tall, 268, tall);
+        s->card.setBounds (juce::jlimit (36, designWidth - 36 - 268, s->getX() + 92 + (std::min (s->getWidth(), 360) - 92 - 268) / 2), 714 - tall, 268, tall);
         s->refresh (readings);
     }
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();

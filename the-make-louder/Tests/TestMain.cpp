@@ -379,7 +379,7 @@ void pictures (const juce::File& folder)
     };
     Settings s; s.inflate = 0.45f; s.clipGain = 3; s.clipCeiling = -2; s.limitGain = 3; s.input = 2; snap ("all-on", s, 2);
     auto stage = [] (MakeLouderProcessor& p) { const float was[] = { 0.45f, 0.25f, 0.25f }; p.usePreset (1); int i = 0; for (auto* id : { ParamIDs::inflate, ParamIDs::clipGain, ParamIDs::limitGain }) p.apvts.getParameter (id)->setValueNotifyingHost (was[i++]); };
-    snap ("preset", s, 2, stage); snap ("menu", s, 2, stage);
+    snap ("preset", s, 2, stage); snap ("menu", s, 2, stage); snap ("longest", s, 1, [] (MakeLouderProcessor& p) { p.usePreset (3); p.apvts.getParameter (ParamIDs::clipStyle)->setValueNotifyingHost (0); });
     snap ("info", s, 2);
     auto wide = [] (int one) { return [one] (MakeLouderProcessor& p) { for (int i = 0; i < 3; ++i) p.width[i] = i == one ? 556.0f : 262.0f; p.zoom[one] = 3; }; };
     s.output = -3; snap ("wide-inflate", s, 2, wide (0)); snap ("wide-clip", s, 2, wide (1)); snap ("wide-limit", s, 2, wide (2)); s.output = 0;

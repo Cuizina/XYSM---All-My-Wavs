@@ -1,7 +1,7 @@
-THE MAKE LOUDER - INSTALL ON A MAC
+THE MAKE 'ER LOUDERER - INSTALL ON A MAC
 
 1. Open the installer
-   a. Double-click "The Make Louder Installer.pkg".
+   a. Double-click "The Make Er Louderer Installer.pkg".
    b. A box says it can't be opened because Apple can't check it.
       Click Done (or OK). This only happens until the plug-in is registered
       with Apple.
@@ -10,7 +10,7 @@ THE MAKE LOUDER - INSTALL ON A MAC
    a. Click the Apple menu (top-left corner) > System Settings...
    b. Click Privacy & Security in the list on the left.
    c. Scroll down to the Security section. You'll see
-      "The Make Louder Installer.pkg was blocked to protect your Mac."
+      "The Make Er Louderer Installer.pkg was blocked to protect your Mac."
    d. Click Open Anyway, type your Mac password (or use Touch ID), then
       click Open Anyway again if it asks.
 
@@ -22,14 +22,17 @@ THE MAKE LOUDER - INSTALL ON A MAC
 4. Logic Pro
    a. Quit Logic if it's open (Command + Q), then open it again.
    b. On an audio track, click an empty Audio FX slot in the channel strip.
-   c. Click Audio Units > All My Wavs > The Make Louder.
+   c. Click Audio Units > All My Wavs > The Make 'Er Louderer.
 
 5. Ableton Live
    a. Click Live > Settings... (Command + comma) and open the Plug-Ins tab.
    b. Turn on "Use Audio Units v2" and "Use VST3 Plug-in System Folders".
    c. Click Rescan.
    d. In the browser on the left click Plug-Ins > All My Wavs, then drag
-      The Make Louder onto a track.
+      The Make 'Er Louderer onto a track.
 
 Tips: drag Inflate or Clip by its name to change the order. Double-click a slider to send it back
 to its start. Drag the bottom-right corner of the window to make it bigger.
+
+If you had The Make Louder: this is the same plug-in with a new name. The installer takes the old one
+out, and songs that used it open with this one.

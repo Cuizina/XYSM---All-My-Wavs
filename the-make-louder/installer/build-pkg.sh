@@ -1,14 +1,14 @@
 #!/bin/bash
-# Builds "The Make Louder Installer.pkg" from the built plug-ins.
-# Usage: build-pkg.sh <dir with The Make Louder.component and The Make Louder.vst3> <output dir> <version>
+# Builds "The Make Er Louderer Installer.pkg" from the built plug-ins.
+# Usage: build-pkg.sh <dir with The Make Er Louderer.component and The Make Er Louderer.vst3> <output dir> <version>
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$1"; OUT="$2"; VERSION="$3"
 WORK="$(mktemp -d)"
 
 mkdir -p "$WORK/au/Library/Audio/Plug-Ins/Components" "$WORK/vst3/Library/Audio/Plug-Ins/VST3" "$OUT"
-cp -R "$SRC/The Make Louder.component" "$WORK/au/Library/Audio/Plug-Ins/Components/"
-cp -R "$SRC/The Make Louder.vst3" "$WORK/vst3/Library/Audio/Plug-Ins/VST3/"
+cp -R "$SRC/The Make Er Louderer.component" "$WORK/au/Library/Audio/Plug-Ins/Components/"
+cp -R "$SRC/The Make Er Louderer.vst3" "$WORK/vst3/Library/Audio/Plug-Ins/VST3/"
 
 for kind in au vst3; do
     # Always install to /Library, never "update" a copy found somewhere else.
@@ -29,7 +29,7 @@ cp "$HERE/background.png" "$HERE/welcome.html" "$HERE/conclusion.html" "$WORK/re
 cat > "$WORK/distribution.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>The Make Louder</title>
+    <title>The Make 'Er Louderer</title>
     <organization>com.allmywavs</organization>
     <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
     <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
@@ -54,6 +54,6 @@ cat > "$WORK/distribution.xml" <<XML
 XML
 
 productbuild --distribution "$WORK/distribution.xml" --resources "$WORK/resources" \
-    --package-path "$WORK" "$OUT/The Make Louder Installer.pkg"
+    --package-path "$WORK" "$OUT/The Make Er Louderer Installer.pkg"
 rm -rf "$WORK"
-echo "Built $OUT/The Make Louder Installer.pkg"
+echo "Built $OUT/The Make Er Louderer Installer.pkg"

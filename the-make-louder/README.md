@@ -1,4 +1,4 @@
-# The Make Louder
+# The Make 'Er Louderer
 
 Inflator, clipper and limiter in one plug-in, by All My Wavs. AU + VST3 for Mac, VST3 for
 Windows. Works in Logic Pro and Ableton Live.
@@ -10,18 +10,18 @@ Windows. Works in Logic Pro and Ableton Live.
 | Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft starts bending well below the ceiling, Hard cuts flat at it. |
 | Protect 808 | Off: Clip only shapes the wave. On: bass that is well over the line turns everything down a little first, so it stays clean. |
 | Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 60 to 4 ms, and never further than the bass allows) and how much it clips: nothing at Smooth, most at Punchy. |
-| Output | Level after Limit, down only (to -18 dB), so it can't push peaks back over the ceiling. The LUFS meter reads after it. The yellow box doesn't change with it. |
+| Output | Level after Limit, down only (to -18 dB), so it can't push peaks back over the ceiling. The LUFS meter reads after it. The dB louder box doesn't change with it. |
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Drag the edge of a graph | Widens that panel and narrows the others. Double-click an edge for equal widths. |
 | Drag the scale on the left of a graph up or down | Zooms, up to 8x. Inflate grows from silence, Clip and Limit around their ceiling. Double-click for normal size. |
 | Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
 | Bypass at same loudness | Plays the untouched sound at the loudness of the processed one (3 second average). |
-| dB louder | The yellow box: how much louder Clip and Limit make the song at the same peak level. It is the change in loudness less the change in peaks for each of the two, added up, over 1.5 seconds. Turning up alone reads 0. |
+| dB louder | The mint box: how much louder Clip and Limit make the song at the same peak level. It is the change in loudness less the change in peaks for each of the two, added up, over 1.5 seconds. Turning up alone reads 0. |
 | LUFS | Bar: 400 ms. Big number: 3 s. White line and "Song": since playback started. Click to start over. |
 
 The graphs show the louder of left and right, and of the wave's upward and downward swings.
-Pale yellow is what a panel is doing: the lift in Inflate, what is over the line in Clip, and
+Mint is what a panel is doing: the lift in Inflate, what is over the line in Clip, and
 how far the level is held back, from the top, in Limit.
 
 Rest the mouse on the small "i" by a character slider for what both ends do.
@@ -46,11 +46,13 @@ Rest the mouse on the small "i" by a character slider for what both ends do.
 Latency is 354 samples at 48 kHz, reported to the host.
 
 ## Install
+The first versions were called The Make Louder. The installer removes those. Songs that used them open with this one.
+
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).
 
 ## Build
 GitHub Actions (`.github/workflows/the-make-louder.yml`) builds every push that touches this
-folder. Download "The-Make-Louder-Mac-..." (any of them) or "The-Make-Louder-Windows" from the
+folder. Download "The-Make-Er-Louderer-Mac-..." (any of them) or "The-Make-Er-Louderer-Windows" from the
 run's Artifacts section.
 
 Locally (CMake 3.22+, JUCE is fetched automatically):

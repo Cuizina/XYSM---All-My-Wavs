@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(MakeLouder VERSION 1.2.0 LANGUAGES C CXX)
+project(MakeLouder VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,10 @@ else()
 endif()
 
 juce_add_plugin(MakeLouder
-    PRODUCT_NAME "The Make Louder"
+    # The name on screen has an apostrophe, the files don't. The codes and the bundle id stay as they
+    # were under the first name (The Make Louder), so songs made with it still open.
+    PRODUCT_NAME "The Make Er Louderer"
+    PLUGIN_NAME "The Make 'Er Louderer"
     COMPANY_NAME "All My Wavs"
     COMPANY_WEBSITE ""
     BUNDLE_ID com.allmywavs.themakelouder

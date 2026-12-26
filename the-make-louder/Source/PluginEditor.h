@@ -7,9 +7,10 @@ using Rect = juce::Rectangle<float>;
 
 namespace Look
 {
-    const juce::Colour window { 0xff1e2329 }, well { 0xff15191e }, groove { 0xff12161a }, button { 0xff262c33 },
-        line { 0xff4a525c }, grid { 0xff232930 }, quiet { 0xffa3adb8 }, words { 0xffeef2f5 }, bright { 0xffdfe6ec },
-        wave { 0xff55626f }, change { 0xfff0e3a1 }, pale { 0xffd8cd96 }, faint { 0xff2b333b }, cap { 0xffb9c6d3 }, bar { 0xff8fa1b3 };
+    // Deep navy, teal glass, mint light and cream names.
+    const juce::Colour window { 0xff031524 }, well { 0xff011a22 }, button { 0xff0a3046 }, line { 0xff2f7488 }, grid { 0xff0b3239 },
+        quiet { 0xffcfe6ee }, words { 0xfff4fcfe }, bright { 0xfff2ffff }, off { 0xff64899a }, ink { 0xff02161c },
+        name { 0xfffdf0c4 }, wave { 0xff005a5e }, change { 0xff62ffe9 }, faint { 0xff04474c }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 };
     juce::Font font (float height);
 }
 
@@ -27,6 +28,7 @@ struct History
 struct FlatLook : juce::LookAndFeel_V4
 {
     juce::Slider::SliderLayout getSliderLayout (juce::Slider&) override;
+    void drawCornerResizer (juce::Graphics&, int w, int h, bool over, bool dragging) override;
 };
 
 // A slider that goes up and down, drawn like a mixer fader, a tag on the graph or a thin line.
@@ -153,12 +155,14 @@ public:
     void step (double seconds);         // brings everything up to date. Public for tests.
 
 private:
-    struct Page : juce::Component { void paint (juce::Graphics&) override; };
+    struct Backdrop : juce::Component { void paint (juce::Graphics&) override; };       // drawn once, then kept as a picture
     void timerCallback() override;
 
     MakeLouderProcessor& proc;
     History history;
-    Page page;
+    juce::SharedResourcePointer<FlatLook> look;
+    juce::Component page;
+    Backdrop backdrop;
     GainView input, output;
     StageView inflate, clip, limit;
     MeterView meter;

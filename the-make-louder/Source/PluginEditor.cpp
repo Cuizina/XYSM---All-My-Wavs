@@ -15,6 +15,35 @@ static juce::String decibels (float v, bool plus)
     return (v < -0.05f ? juce::String::fromUTF8 ("\xe2\x88\x92") : plus && v > 0.05f ? juce::String ("+") : juce::String()) + text;
 }
 
+static juce::Colour rgb (juce::uint32 c) { return juce::Colour (0xff000000 | c); }
+
+// A gradient straight down (or across), with evenly spaced colors.
+static juce::ColourGradient fade (Rect r, std::initializer_list<juce::Colour> colours, bool across = false)
+{
+    juce::ColourGradient g (*colours.begin(), r.getTopLeft(), *(colours.end() - 1), across ? r.getTopRight() : r.getBottomLeft(), false);
+    int i = 0; for (auto c : colours) { if (i > 0 && i < (int) colours.size() - 1) g.addColour ((double) i / (double) (colours.size() - 1), c); ++i; }
+    return g;
+}
+
+// Light around a shape: a few soft rings, each wider and fainter.
+static void glow (juce::Graphics& g, Rect r, float corner, juce::Colour c, float reach, float strength)
+{
+    const int rings = juce::jlimit (3, 8, juce::roundToInt (reach));
+    for (int i = rings; i > 0; --i)
+    {
+        const float by = reach * (float) i / (float) rings;
+        g.setColour (c.withAlpha (strength / (float) rings)); g.fillRoundedRectangle (r.expanded (by), corner + by);
+    }
+}
+
+// A piece of dark glass, brighter along its top and bottom edge.
+static void glass (juce::Graphics& g, Rect r, float corner, float light)
+{
+    g.setColour (juce::Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (r.expanded (1.5f), corner + 1.5f);
+    g.setGradientFill (fade (r, { rgb (0x1c5068), rgb (0x0b364b), rgb (0x082b3e), rgb (0x072a3c), rgb (0x0d4153) })); g.setOpacity (light); g.fillRoundedRectangle (r, corner);
+    g.setGradientFill (fade (r, { Look::edge, rgb (0x3b7c92), rgb (0x3b7c92), rgb (0x6cc6d2) })); g.setOpacity (light); g.drawRoundedRectangle (r.reduced (0.5f), corner, 1.1f);
+}
+
 void History::add (const Column& c)
 {
     newest = (newest + 1) & 1023;
@@ -57,34 +86,62 @@ void Fader::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
     const float at = getPositionOfValue (getValue());
+    const float light = lit ? 1.0f : 0.4f;
     if (kind == big || kind == small)
     {
         const float k = kind == big ? 1.0f : 0.4f;
-        const auto track = r.withSizeKeepingCentre (12 * k, r.getHeight());
-        g.setColour (Look::groove); g.fillRoundedRectangle (track, 6 * k);
-        g.setColour (lit ? Look::bar : Look::line); 
-        if (getMinimum() < 0 && getMaximum() > 0)       // up or down from the middle
-            g.fillRect (track.withTop (std::min (at, r.getCentreY())).withBottom (std::max (at, r.getCentreY())));
-        else
-            g.fillRoundedRectangle (track.withTop (at), 6 * k);
+        const auto track = r.withSizeKeepingCentre (14 * k, r.getHeight() - 2);
+        g.setColour (rgb (0x092b3d)); g.fillRoundedRectangle (track, 7 * k);
+        g.setColour (rgb (0x2a5f75).withAlpha (0.9f)); g.drawRoundedRectangle (track.reduced (0.4f), 7 * k, 0.9f);
+
+        const bool twoWay = getMinimum() < 0 && getMaximum() > 0;       // up or down from the middle
+        const auto fill = twoWay ? track.withTop (std::min (at, r.getCentreY())).withBottom (std::max (at, r.getCentreY())) : track.withTop (at);
+        if (fill.getHeight() > 1)
+        {
+            const float round = twoWay ? 0.0f : 7 * k;
+            if (kind == big && lit) glow (g, fill, round, Look::mint, 6, 0.10f);
+            g.setGradientFill (fade (fill, { rgb (0x8ccbd6), rgb (0x5295af), rgb (0x3f7f9b), rgb (0x5295af), rgb (0x8ccbd6) }, true)); g.setOpacity (light); g.fillRoundedRectangle (fill, round);
+            g.setGradientFill ({ Look::mint.withAlpha (0.5f * light), 0, at, Look::mint.withAlpha (0.0f), 0, at + 90 * k, false }); g.fillRoundedRectangle (fill, round);
+            g.setColour (Look::edge.withAlpha (0.8f * light)); if (! twoWay) g.drawRoundedRectangle (fill.reduced (0.4f), round, 0.9f);
+        }
+
         const auto cap = Rect (60 * k, 36 * k).withCentre ({ r.getCentreX(), at });
-        for (int i = 4; i > 0; --i) { g.setColour (juce::Colours::black.withAlpha (0.11f)); g.fillRoundedRectangle (cap.translated (0, 3 * k).expanded (k * (float) i), k * (7.0f + (float) i)); }
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a525c), 0, cap.getY(), juce::Colour (0xff22282e), 0, cap.getBottom(), false));
-        g.fillRoundedRectangle (cap, 7 * k);
-        g.setColour (juce::Colour (0xff67717c)); g.drawRoundedRectangle (cap.reduced (0.5f), 7 * k, 1);
-        g.setColour (Look::words); g.fillRect (cap.withSizeKeepingCentre (60 * k - 2, kind == big ? 2.5f : 2.0f));
+        const float corner = 8 * k;
+        for (int n = 4; n > 0; --n) { g.setColour (juce::Colours::black.withAlpha (0.13f)); g.fillRoundedRectangle (cap.translated (0, 2 * k).expanded (k * (float) n), corner + k * (float) n); }
+        g.setGradientFill (fade (cap, { rgb (0x4f859b), rgb (0x2d5e76), rgb (0x215468), rgb (0x256a7a), rgb (0x1c6c76), rgb (0x1e8084), lit ? rgb (0x2fb3a8) : rgb (0x24707c) })); g.fillRoundedRectangle (cap, corner);
+        if (lit)        // the bar's light coming up through the glass
+        {
+            juce::Graphics::ScopedSaveState keep (g); juce::Path body; body.addRoundedRectangle (cap, corner); g.reduceClipRegion (body);
+            g.setGradientFill ({ Look::mint.withAlpha (0.6f), cap.getCentreX(), cap.getBottom(), Look::mint.withAlpha (0.0f), cap.getCentreX() + 24 * k, cap.getBottom(), true }); g.fillRect (cap);
+        }
+        g.setGradientFill (fade (cap, { rgb (0x9ccbd8), rgb (0x5f9db0), rgb (0x63b4bd), rgb (0x9af0ea) })); g.drawRoundedRectangle (cap.reduced (0.6f), corner, kind == big ? 1.4f : 1.0f);
+        const auto mark = cap.withSizeKeepingCentre (60 * k - (kind == big ? 5.0f : 3.0f), kind == big ? 2.4f : 1.6f);
+        g.setColour (Look::edge.withAlpha (0.25f)); g.fillRoundedRectangle (mark.expanded (0, kind == big ? 2.0f : 1.0f), 2);
+        g.setColour (Look::bright); g.fillRoundedRectangle (mark, 1);
     }
     else if (kind == ceiling)
     {
         const auto tag = Rect (r.getWidth(), 24).withCentre ({ r.getCentreX(), at });
-        g.setColour (Look::bright); g.fillRoundedRectangle (tag, 6);
-        g.setColour (Look::well); g.setFont (Look::font (13)); g.drawText (decibels ((float) getValue(), false), tag, Align::centred, false);
+        glow (g, tag.reduced (2), 6, Look::change, 2, 0.35f);
+        g.setGradientFill (fade (tag, { rgb (0xe4fffd), rgb (0xb9f3f0), rgb (0xd9fdfa) })); g.fillRoundedRectangle (tag, 7);
+        g.setColour (Look::ink); g.setFont (Look::font (13.5f)); g.drawText (decibels ((float) getValue(), false), tag, Align::centred, false);
     }
     else
     {
-        g.setColour (Look::groove); g.fillRoundedRectangle (r.withSizeKeepingCentre (r.getWidth(), 4), 2);
-        g.setColour (lit ? Look::cap : Look::line); g.fillRoundedRectangle (Rect (12, 20).withCentre ({ at, r.getCentreY() }), 4);
+        const auto track = r.withSizeKeepingCentre (r.getWidth(), 7);
+        g.setColour (rgb (0x0b3447)); g.fillRoundedRectangle (track, 3.5f);
+        g.setGradientFill (fade (track, { rgb (0x5fb0bf), rgb (0x26586d) })); g.setOpacity (light); g.drawRoundedRectangle (track.reduced (0.5f), 3.5f, 1);
+        const auto cap = Rect (14, 22).withCentre ({ at, r.getCentreY() });
+        if (lit) glow (g, cap, 4, Look::mint, 5, 0.3f);
+        g.setGradientFill (lit ? fade (cap, { rgb (0x9fe6e6), rgb (0x6fc9cc), rgb (0x92f5e6) }) : fade (cap, { rgb (0x44778a), rgb (0x2c5c70) })); g.fillRoundedRectangle (cap, 4);
+        g.setColour (Look::bright.withAlpha (0.7f * light)); g.drawRoundedRectangle (cap.reduced (0.5f), 4, 1);
     }
+}
+
+void FlatLook::drawCornerResizer (juce::Graphics& g, int w, int h, bool over, bool)
+{
+    g.setColour (Look::edge.withAlpha (over ? 1.0f : 0.75f));
+    for (float i : { 0.15f, 0.42f, 0.69f }) g.drawLine ((float) w * i, (float) h, (float) w, (float) h * i, 1.2f);
 }
 
 juce::Slider::SliderLayout FlatLook::getSliderLayout (juce::Slider& s)
@@ -108,21 +165,31 @@ void FlatButton::paintButton (juce::Graphics& g, bool over, bool)
     const bool on = getToggleState();
     if (power)
     {
-        g.setColour (Look::button.brighter (over ? 0.12f : 0.0f)); g.fillEllipse (r);
-        g.setColour (Look::line); g.drawEllipse (r, 1);
+        const bool lively = on && lit;
+        const auto disc = r.reduced (1);
+        if (lively) for (int i = 3; i > 0; --i) { g.setColour (Look::mint.withAlpha (0.05f)); g.fillEllipse (disc.expanded ((float) i * 0.5f)); }
+        g.setGradientFill (lively ? fade (disc, { rgb (0x04313d), rgb (0x03424b), rgb (0x07665f) }) : fade (disc, { rgb (0x062434), rgb (0x072c3c) })); g.fillEllipse (disc);
+        if (over) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillEllipse (disc); }
+        g.setGradientFill (lively ? fade (disc, { rgb (0x4f9fb2), rgb (0x2a8c98), rgb (0x35dcc6) }) : fade (disc, { rgb (0x2c5a6c), rgb (0x23495a) })); g.drawEllipse (disc, 1.3f);
         juce::Path p; const auto c = r.getCentre();
-        p.addCentredArc (c.x, c.y + 0.8f, 7, 7, 0, 0.75f, juce::MathConstants<float>::twoPi - 0.75f, true);
-        p.startNewSubPath (c.x, c.y - 8); p.lineTo (c.x, c.y - 0.5f);
-        g.setColour (on && lit ? Look::change : Look::line.brighter (0.2f));
-        g.strokePath (p, { 2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+        p.addCentredArc (c.x, c.y + 0.8f, 8, 8, 0, 0.7f, juce::MathConstants<float>::twoPi - 0.7f, true);
+        p.startNewSubPath (c.x, c.y - 9.5f); p.lineTo (c.x, c.y - 0.5f);
+        if (lively) for (float wide : { 9.0f, 6.0f }) { g.setColour (Look::mint.withAlpha (0.13f)); g.strokePath (p, { wide, juce::PathStrokeType::curved, juce::PathStrokeType::rounded }); }
+        g.setColour (lively ? rgb (0x8afff1) : Look::off);
+        g.strokePath (p, { 2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
         return;
     }
     const bool small = getHeight() < 40;
-    const float corner = small ? 7.0f : 10.0f;
-    const auto shade = [this] (juce::Colour c) { return lit ? c : c.withMultipliedAlpha (0.45f); };
-    g.setColour (shade (on ? Look::words : Look::button.brighter (over ? 0.12f : 0.0f))); g.fillRoundedRectangle (r, corner);
-    g.setColour (shade (on ? Look::words : Look::line)); g.drawRoundedRectangle (r, corner, 1);
-    g.setColour (shade (on ? Look::well : Look::words.darker (0.1f))); g.setFont (Look::font (small ? 12.0f : 14.0f)); g.drawText (getButtonText(), r, Align::centred, false);
+    const auto body = r.reduced (small ? 1.0f : 0.5f);
+    const float corner = small ? 9.0f : 13.0f;
+    if (on)
+    {
+        if (lit) glow (g, body, corner, Look::mint, 1.5f, 0.3f);
+        g.setGradientFill (fade (body, { rgb (0x7dffdf), rgb (0x55ebc6) })); g.setOpacity (lit ? 1.0f : 0.45f); g.fillRoundedRectangle (body, corner);
+    }
+    else glass (g, body, corner, lit ? 1.0f : 0.5f);
+    if (over) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillRoundedRectangle (body, corner); }
+    g.setColour (on ? Look::ink : Look::words.withMultipliedAlpha (lit ? 1.0f : 0.5f)); g.setFont (Look::font (small ? 12.0f : 14.5f)); g.drawText (getButtonText(), r, Align::centred, false);
 }
 
 //==============================================================================
@@ -143,19 +210,19 @@ InfoCard::InfoCard (int s) : stage (s) { setInterceptsMouseClicks (false, false)
 void InfoCard::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (juce::Colour (0xff2c343c)); g.fillRoundedRectangle (r, 10);
-    g.setColour (Look::line); g.drawRoundedRectangle (r, 10, 1);
+    g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 11);
+    g.setGradientFill (fade (r, { Look::edge, Look::line, rgb (0x6cc6d2) })); g.drawRoundedRectangle (r.reduced (0.5f), 11, 1.1f);
     const auto& w = words[stage];
     juce::AttributedString text; text.setWordWrap (juce::AttributedString::byWord); text.setLineSpacing (3);
-    text.append (juce::String (w.low) + "\n", Look::font (14), Look::change);
+    text.append (juce::String (w.low) + "\n", Look::font (14), Look::name);
     text.append (juce::String (w.aboutLow) + "\n", Look::font (13), Look::words);
     text.append ("\n", Look::font (4), Look::words);
-    text.append (juce::String (w.high) + "\n", Look::font (14), Look::change);
+    text.append (juce::String (w.high) + "\n", Look::font (14), Look::name);
     text.append (w.aboutHigh, Look::font (13), Look::words);
     if (stage == 1)
     {
         text.append ("\n", Look::font (13), Look::words); text.append ("\n", Look::font (4), Look::words);
-        text.append ("Protect 808\n", Look::font (14), Look::change);
+        text.append ("Protect 808\n", Look::font (14), Look::name);
         text.append ("When the bass goes over the line, turns everything down a little first, so it stays clean.", Look::font (13), Look::words);
     }
     juce::TextLayout layout; layout.createLayout (text, r.getWidth() - 28);
@@ -166,7 +233,7 @@ void InfoMark::paint (juce::Graphics& g)
 {
     const bool over = card.isVisible();
     const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (16, 16);
-    g.setColour (over ? Look::change : Look::quiet); g.drawEllipse (r, 1.3f);
+    g.setColour (over ? Look::change : rgb (0xa9e3ec)); g.drawEllipse (r, 1.4f);
     g.setFont (Look::font (11)); g.drawText ("i", r, Align::centred, false);
 }
 
@@ -335,22 +402,23 @@ void StageView::paint (juce::Graphics& g)
     const auto graph = this->graph();
     const int width = getWidth(), wide = width - 92;
     const bool on = isOn(), diff = value (ParamIDs::difference) > 0.5f;
-    const auto grey = juce::Colour (0xff8a949f), ink = on ? Look::bright : grey;
+    const auto ink = on ? Look::words : Look::off;
 
-    if (dragging) { g.setColour (Look::window.brighter (0.05f)); g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (84), 14); }
+    if (dragging) { g.setColour (rgb (0x06283b).withAlpha (0.92f)); g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (84), 14); }
 
     if (which < 2)
     {
         g.setColour (Look::quiet);
         for (int x : { 96, 104 }) for (int y : { 109, 116, 123 }) g.fillEllipse ((float) x - 2, (float) y - 2, 4, 4);
     }
-    g.setColour (on ? Look::change : grey); g.setFont (Look::font (26)); g.drawText (w.name, which < 2 ? 120 : 92, 94, 190, 44, Align::centredLeft, false);
+    const Rect title (0, 100, 10, 30);
+    if (on) g.setGradientFill (fade (title, { rgb (0xffffe4), rgb (0xfbeabb) })); else g.setColour (Look::off);
+    g.setFont (Look::font (26)); g.drawText (w.name, which < 2 ? 120 : 92, 94, 190, 44, Align::centredLeft, false);
 
     g.setColour (Look::words); g.setFont (Look::font (17));
     const float v = value (w.amount);
     g.drawText (which == 0 ? juce::String (juce::roundToInt (v * 100)) + "%" : decibels (v, true) + " dB", -2, 148, 90, 30, Align::centred, false);
     g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText (w.unit, 0, 634, 84, 24, Align::centred, false);
-    
     if (narrow())       // under the slider instead of beside it
     {
         g.setFont (Look::font (12));
@@ -360,11 +428,11 @@ void StageView::paint (juce::Graphics& g)
     g.setFont (Look::font (14)); g.drawText (w.readout, 92, 680, wide / 2 + 6, 30, Align::centredLeft, false);
     g.setColour (ink); g.setFont (Look::font (18)); g.drawText (on ? decibels (reading, true) + " dB" : juce::String ("Off"), width - 90, 680, 90, 30, Align::centredRight, false);
 
-    juce::Path box; box.addRoundedRectangle (graph, 10);
+    juce::Path box; box.addRoundedRectangle (graph, 13);
     {
         juce::Graphics::ScopedSaveState keep (g);
         g.reduceClipRegion (box);
-        g.setColour (Look::well); g.fillRect (graph);
+        g.setGradientFill (fade (graph, { rgb (0x032d38), rgb (0x011e27), rgb (0x001a21), rgb (0x001a21), rgb (0x001c23) })); g.fillRect (graph);
         if (on)
         {
             // As many levels as fit, the round ones first.
@@ -391,34 +459,42 @@ void StageView::paint (juce::Graphics& g)
                 p.lineTo (x (count - 1), ground); p.closeSubPath(); return p;
             };
             const auto in = shape (true), out = shape (false);
+            // Lit from above: the loudest peaks are the brightest.
+            const auto body = fade (graph, which == 0 ? std::initializer_list<juce::Colour> { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) }
+                                                      : std::initializer_list<juce::Colour> { rgb (0x0ad2bb), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) });
+            const auto light = fade (graph, which == 2 ? std::initializer_list<juce::Colour> { rgb (0x7dfbf4), rgb (0x3df3dc), rgb (0x2bd9c4) }
+                                                       : std::initializer_list<juce::Colour> { rgb (0x1fd9c0), rgb (0x8ffbf2), rgb (0x55ffe8), rgb (0x3dfbe0) });
             if (which == 0)             // what is added, on top of what came in
             {
-                g.setColour (Look::change); g.fillPath (out);
-                g.setColour (diff ? Look::well : Look::wave); g.fillPath (in);
+                g.setGradientFill (light); g.fillPath (out);
+                if (diff) g.setColour (Look::well); else g.setGradientFill (body);
+                g.fillPath (in);
             }
             else
             {
                 const float line = levelY (dbToGain ((float) ceiling.getValue()));
-                if (! diff) { g.setColour (Look::faint); g.fillPath (in); g.setColour (Look::wave); g.fillPath (out); }
+                if (! diff) { g.setColour (Look::faint); g.fillPath (in); g.setGradientFill (body); g.fillPath (out); }
                 {
                     juce::Graphics::ScopedSaveState above (g);      // over the line: shaved off by Clip
                     g.reduceClipRegion (graph.withBottom (line).toNearestInt());
-                    g.setColour (which == 1 ? Look::change : Look::faint); g.fillPath (in);
+                    if (which == 1) g.setGradientFill (light); else g.setColour (rgb (0x05585b));
+                    g.fillPath (in);
                 }
-                g.setColour (Look::bright); g.fillRect (Rect (graph.getX(), line - 0.5f, graph.getWidth(), 1));
+                g.setColour (Look::edge.withAlpha (0.18f)); g.fillRect (Rect (graph.getX(), line - 2, graph.getWidth(), 4));
+                g.setColour (Look::bright); g.fillRect (Rect (graph.getX(), line - 0.7f, graph.getWidth(), 1.4f));
             }
             if (which == 2)
             {
                 juce::Path p; p.startNewSubPath (x (0), graph.getY());
                 for (int i = 0; i < count; ++i) p.lineTo (x (i), graph.getY() + 1 + (1.0f - slice (i).reduction) * 130.0f * proc.zoom[which]);
                 p.lineTo (x (count - 1), graph.getY()); p.closeSubPath();
-                g.setColour (Look::change); g.fillPath (p);
+                g.setGradientFill (light); g.fillPath (p);
             }
 
             // The scale. Dragging it up or down zooms.
             const bool busy = hot == scale || grabbed == scale;
-            g.setColour (Look::well.withAlpha (busy ? 0.85f : 0.5f)); g.fillRect (graph.withWidth (34));
-            g.setFont (Look::font (11)); g.setColour (busy ? Look::words : Look::quiet);
+            g.setColour (Look::well.withAlpha (busy ? 0.8f : 0.45f)); g.fillRect (graph.withWidth (34));
+            g.setFont (Look::font (11.5f)); g.setColour (busy ? Look::change : Look::words);
             for (int i = 0; i < marked; ++i) g.drawText (decibels (marks[i], true).upToFirstOccurrenceOf (".", false, false), Rect (graph.getX(), levelY (dbToGain (marks[i])) - 8, 34, 16), Align::centred, false);
             if (busy || proc.zoom[which] > 1.01f)
             {
@@ -429,10 +505,18 @@ void StageView::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (Look::quiet); g.setFont (Look::font (15)); g.drawText ("Bypassed", graph, Align::centred, false);
+            g.setColour (Look::off); g.setFont (Look::font (15)); g.drawText ("Bypassed", graph, Align::centred, false);
         }
     }
-    g.setColour (on ? Look::line : juce::Colour (0xff2b3138)); g.strokePath (box, juce::PathStrokeType (1.0f));
+    // Light along the glass: strongest at the bottom, with a soft inner edge.
+    if (on)
+    {
+        g.setGradientFill (fade (graph, { rgb (0x3aa0ac).withAlpha (0.25f), rgb (0x1f7f8c).withAlpha (0.12f), rgb (0x1f7f8c).withAlpha (0.12f), Look::mint.withAlpha (0.28f) }));
+        juce::Path inner; inner.addRoundedRectangle (graph.reduced (1.5f), 11); g.strokePath (inner, juce::PathStrokeType (3.0f));
+        g.setGradientFill (fade (graph, { rgb (0x6fc0cc), rgb (0x2b7f90), rgb (0x2b7f90), rgb (0x2f93a0), rgb (0x5ff0de) }));
+    }
+    else g.setColour (rgb (0x1d4657));
+    g.strokePath (box, juce::PathStrokeType (1.3f));
     if (hot == leftEdge || hot == rightEdge)
     {
         g.setColour (Look::change);
@@ -467,8 +551,9 @@ void MeterView::paint (juce::Graphics& g)
         const Rect box (18, 0, 84, 56);
         const bool given = proc.apvts.getRawParameterValue (ParamIDs::bypass)->load() < 0.5f;
         const float gained = given ? proc.gained.load() : 0.0f;
-        g.setColour (Look::pale); g.fillRoundedRectangle (box, 9);
-        g.setColour (Look::well); g.setFont (Look::font (22)); g.drawText ((gained < 0.05f ? juce::String ("0.0") : decibels (gained, true)), box.withHeight (38).translated (0, 1), Align::centred, false);
+        g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 9);
+        g.setColour (Look::bright.withAlpha (0.45f)); g.drawRoundedRectangle (box.reduced (0.6f), 9, 1.1f);
+        g.setColour (Look::ink); g.setFont (Look::font (22)); g.drawText ((gained < 0.05f ? juce::String ("0.0") : decibels (gained, true)), box.withHeight (38).translated (0, 1), Align::centred, false);
         g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
     }
     g.addTransform (juce::AffineTransform::translation (0, 106));       // the LUFS meter, under the box
@@ -478,10 +563,16 @@ void MeterView::paint (juce::Graphics& g)
     juce::Path shape; shape.addRoundedRectangle (tube, 7);
     {
         juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
-        g.setColour (Look::well); g.fillRect (tube);
-        if (now > -30) { g.setColour (Look::bar); g.fillRect (tube.withTop (y (now))); }
-        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (tube.getX(), y (whole) - 1, tube.getWidth(), 2)); }
+        g.setGradientFill (fade (tube, { rgb (0x0a3246), rgb (0x04202f), rgb (0x02212b) })); g.fillRect (tube);
+        if (now > -30)
+        {
+            const auto bar = tube.withTop (y (now));
+            g.setGradientFill (fade (tube, { rgb (0x5cf5de), rgb (0x3ce7d0), rgb (0x22d0c0), rgb (0x1bc4b7) })); g.fillRect (bar);
+            g.setGradientFill (fade (tube, { rgb (0x9bfffb), rgb (0x9bfffb).withAlpha (0.12f), rgb (0x9bfffb).withAlpha (0.0f), rgb (0x9bfffb).withAlpha (0.12f), rgb (0x9bfffb) }, true)); g.setOpacity (0.75f); g.fillRect (bar);
+        }
+        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (tube.getX(), y (whole) - 1.2f, tube.getWidth(), 2.4f)); }
     }
+    g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 7, 1.1f);
     const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
     g.setColour (Look::quiet); g.setFont (Look::font (12));
     for (int l : { 0, -6, -9, -14, -20, -30 })
@@ -498,19 +589,33 @@ void MeterView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-void MakeLouderEditor::Page::paint (juce::Graphics& g)
+void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
 {
-    g.fillAll (Look::window);
-    g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make Louder", 20, 22, 400, 44, Align::centredLeft, false);
+    const auto r = getLocalBounds().toFloat();
+    juce::ColourGradient deep (rgb (0x07263c), 0, 0, rgb (0x043042), 0, r.getBottom(), false);
+    deep.addColour (0.06, rgb (0x041a2d)); deep.addColour (0.3, rgb (0x031625)); deep.addColour (0.8, rgb (0x031424)); deep.addColour (0.93, rgb (0x031d30));
+    g.setGradientFill (deep); g.fillAll();
+    auto pool = [&] (juce::Colour c, float x, float y, float reach)      // soft light on the background
+    { g.setGradientFill ({ c, x, y, c.withAlpha (0.0f), x + reach, y, true }); g.fillEllipse (x - reach, y - reach, reach * 2, reach * 2); };
+    pool (rgb (0x0b4a86).withAlpha (0.16f), 0, 520, 420); pool (rgb (0x0b4a86).withAlpha (0.18f), r.getRight(), 330, 460);
+    pool (rgb (0x0b7f8c).withAlpha (0.16f), 300, 860, 330); pool (rgb (0x0b7f8c).withAlpha (0.14f), 760, 870, 330);
+    glow (g, { 1186, 169, 84, 56 }, 9, Look::mint, 12, 0.10f);          // around the dB louder box
+    glow (g, { 1211, 275, 34, 360 }, 7, Look::mint, 12, 0.07f);         // and the meter
+    g.setColour (Look::edge.withAlpha (0.10f)); g.drawRect (r, 1.5f);
+
+    g.setColour (Look::words); g.setFont (Look::font (22)); g.drawText ("The Make 'Er Louderer", 20, 22, 500, 44, Align::centredLeft, false);
     g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
-    g.setColour (juce::Colour (0xff8a949f)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
+    g.setColour (rgb (0xdcf1f6)); g.setFont (Look::font (14)); g.drawText ("ALL MY WAVS", 1138, 768, 200, 20, Align::centredRight, false);
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), inflate (0, p, history), clip (1, p, history), limit (2, p, history), meter (p),
       differenceAttachment (p.apvts, ParamIDs::difference, difference), bypassAttachment (p.apvts, ParamIDs::bypass, bypass)
 {
+    setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
+    page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setInterceptsMouseClicks (false, false);
+    backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
     for (auto* s : { &limit, &clip, &inflate }) page.addAndMakeVisible (s);
     for (auto* s : { &limit, &clip, &inflate }) page.addChildComponent (s->card);
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
@@ -526,7 +631,7 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     startTimerHz (60);
 }
 
-MakeLouderEditor::~MakeLouderEditor() { stopTimer(); }
+MakeLouderEditor::~MakeLouderEditor() { stopTimer(); setLookAndFeel (nullptr); }
 void MakeLouderEditor::paint (juce::Graphics& g) { g.fillAll (Look::window); }
 void MakeLouderEditor::resized() { page.setTransform (juce::AffineTransform::scale ((float) getWidth() / designWidth)); }
 

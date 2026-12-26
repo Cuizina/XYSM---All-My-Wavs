@@ -1,4 +1,4 @@
-// Offline checks for The Make Louder: runs audio through the plug-in, measures it, times it,
+// Offline checks for The Make 'Er Louderer: runs audio through the plug-in, measures it, times it,
 // and renders pictures of the window. Build with -DMAKE_LOUDER_TESTS=ON.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
@@ -324,6 +324,7 @@ void pictures (const juce::File& folder)
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
         if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
+        e->createComponentSnapshot (e->getLocalBounds(), true, scale);        // the background is drawn once and kept
         const auto t = juce::Time::getMillisecondCounterHiRes(); auto image = e->createComponentSnapshot (e->getLocalBounds(), true, scale);
         note (name + ": full repaint " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms");
         auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);

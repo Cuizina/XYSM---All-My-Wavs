@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 
+using Rect = juce::Rectangle<float>;
+
 namespace Look
 {
     const juce::Colour window { 0xff1e2329 }, well { 0xff15191e }, groove { 0xff12161a }, button { 0xff262c33 },
@@ -67,6 +69,8 @@ struct InfoMark : juce::Component
 };
 
 // One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
+// Dragging the edge of a graph widens its panel and narrows the others. Dragging the scale on its
+// left up or down zooms. A double-click on either puts it back.
 struct StageView : juce::Component
 {
     StageView (int which, MakeLouderProcessor&, History&);
@@ -75,18 +79,31 @@ struct StageView : juce::Component
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { if (! isMouseButtonDown()) setHot (none); }
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void resized() override;
     void refresh (bool readings);
     bool isOn() const;
     int homeX() const;
+    int homeWidth() const { return homeX (slot() + 1) - homeX(); }
+    void widen (float by, const float (&from)[3]);
 
-    static constexpr int width = 360, height = 770;
+    static constexpr int left = 90, height = 770;
     static constexpr float floorY = 670.0f, unit = 420.0f;      // silence, and full scale above it
     const int which;
     bool dragging = false;
-    void showInfo() { card.setVisible (true); }     // for the test pictures
+    void showInfo() { card.setVisible (true); card.toFront (false); }     // for the test pictures
+    InfoCard card;                   // sits on the page, since it can be wider than the panel
 
 private:
-    bool onName (juce::Point<int>) const;
+    enum Part { none, name, leftEdge, rightEdge, scale };
+    Part partAt (juce::Point<int>) const;
+    void setHot (Part);
+    int slot() const;                // 0 to 2 from the left
+    int homeX (int slot) const;
+    Rect graph() const { return { 92, 150, (float) getWidth() - 92, 520 }; }
+    bool narrow() const { return getWidth() < 322; }
+    float levelY (float level) const;
     void setOrder (bool clipFirst);
     float value (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
 
@@ -94,9 +111,10 @@ private:
     History& history;
     Fader amount, feel, ceiling;
     FlatButton power;
-    InfoCard card;
     InfoMark info;
+    Part hot = none, grabbed = none;
     int grabbedAt = 0;
+    float widthsThen[3] = {}, zoomThen = 1;
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;
@@ -104,11 +122,12 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> protectAttachment;
 };
 
-// Up or down before anything else.
-struct InputView : juce::Component
+// Input goes up or down before anything else. Output goes down after everything else.
+struct GainView : juce::Component
 {
-    explicit InputView (MakeLouderProcessor&);
+    GainView (MakeLouderProcessor&, const char* id, const juce::String& name);
     void paint (juce::Graphics&) override;
+    const juce::String name;
     Fader gain;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
 };
@@ -124,7 +143,7 @@ struct MeterView : juce::Component
 class MakeLouderEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int designWidth = 1402, designHeight = 800;
+    static constexpr int designWidth = 1394, designHeight = 800;
 
     explicit MakeLouderEditor (MakeLouderProcessor&);
     ~MakeLouderEditor() override;
@@ -140,7 +159,7 @@ private:
     MakeLouderProcessor& proc;
     History history;
     Page page;
-    InputView input;
+    GainView input, output;
     StageView inflate, clip, limit;
     MeterView meter;
     FlatButton difference { "Hear the difference", false }, bypass { "Bypass at same loudness", false };

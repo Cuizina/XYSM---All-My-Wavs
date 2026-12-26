@@ -8,7 +8,7 @@ namespace ParamIDs
     inline constexpr const char *inflate = "inflate", *inflateStyle = "inflateStyle", *inflateOn = "inflateOn",
         *clipGain = "clipGain", *clipCeiling = "clipCeiling", *clipStyle = "clipStyle", *clipOn = "clipOn",
         *limitGain = "limitGain", *limitCeiling = "limitCeiling", *limitStyle = "limitStyle", *limitOn = "limitOn",
-        *clipFirst = "clipFirst", *input = "input", *bypass = "bypass", *difference = "difference",
+        *clipFirst = "clipFirst", *input = "input", *output = "output", *bypass = "bypass", *difference = "difference",
         *protect = "protect808";
 }
 
@@ -49,13 +49,17 @@ public:
     }
     std::atomic<float> momentary { Loudness::silence }, shortTerm { Loudness::silence }, whole { Loudness::silence }, peak { 0 }, gained { 0 };
 
+    // How the window is set up: panel widths and graph zooms, for Inflate, Clip and Limit. Saved with the song.
+    static constexpr float panelsWidth = 1080, narrowest = 262;
+    std::atomic<float> width[3] = { 360, 360, 360 }, zoom[3] = { 1, 1, 1 };
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     Settings readSettings() const;
 
-    std::atomic<float>* values[16] = {};
+    std::atomic<float>* values[17] = {};
     Engine engine;
     int preparedBlock = 512;
     bool wasPlaying = false;

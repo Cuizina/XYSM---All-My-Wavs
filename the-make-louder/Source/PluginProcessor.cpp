@@ -8,8 +8,8 @@ MakeLouderProcessor::MakeLouderProcessor()
 {
     using namespace ParamIDs;
     const char* ids[] = { inflate, inflateStyle, clipGain, clipCeiling, clipStyle, limitGain, limitCeiling, limitStyle,
-                          inflateOn, clipOn, limitOn, clipFirst, bypass, difference, input, protect };
-    for (int i = 0; i < 16; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
+                          inflateOn, clipOn, limitOn, clipFirst, bypass, difference, input, protect, output };
+    for (int i = 0; i < 17; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout MakeLouderProcessor::createLayout()
@@ -45,14 +45,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout MakeLouderProcessor::createL
     button (bypass,       "Bypass At Same Loudness", false);
     button (difference,   "Hear The Difference", false);
     button (protect,      "Clip Protect 808", false);
+    // Down only, so nothing goes back over Limit's ceiling. Version 2 keeps older songs' automation in place.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { output, 2 }, "Output Gain", juce::NormalisableRange<float> (-18, 0, 0.01f), s.output, decibels));
     return layout;
 }
 
 Settings MakeLouderProcessor::readSettings() const
 {
-    float v[16]; for (int i = 0; i < 16; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
+    float v[17]; for (int i = 0; i < 17; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
     auto on = [&v] (int i) { return v[i] > 0.5f; };
-    return { v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], on (8), on (9), on (10), on (11), on (12), on (13), v[14], on (15) };
+    return { v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], on (8), on (9), on (10), on (11), on (12), on (13), v[14], on (15), v[16] };
 }
 
 bool MakeLouderProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -97,14 +99,29 @@ void MakeLouderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 void MakeLouderProcessor::getStateInformation (juce::MemoryBlock& data)
 {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary (*xml, data);
+    if (auto xml = apvts.copyState().createXml())
+    {
+        for (int i = 0; i < 3; ++i) { xml->setAttribute ("width" + juce::String (i), width[i].load()); xml->setAttribute ("zoom" + juce::String (i), zoom[i].load()); }
+        copyXmlToBinary (*xml, data);
+    }
 }
 
 void MakeLouderProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            float w[3], sum = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                w[i] = (float) xml->getDoubleAttribute ("width" + juce::String (i), panelsWidth / 3); sum += w[i];
+                zoom[i] = juce::jlimit (1.0f, 8.0f, (float) xml->getDoubleAttribute ("zoom" + juce::String (i), 1));
+                xml->removeAttribute ("width" + juce::String (i)); xml->removeAttribute ("zoom" + juce::String (i));
+            }
+            const bool fits = std::abs (sum - panelsWidth) < 1 && std::min ({ w[0], w[1], w[2] }) >= narrowest - 1;
+            for (int i = 0; i < 3; ++i) width[i] = fits ? w[i] : panelsWidth / 3;
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 juce::AudioProcessorEditor* MakeLouderProcessor::createEditor() { return new MakeLouderEditor (*this); }

@@ -12,6 +12,7 @@ struct Settings
     bool inflateOn = true, clipOn = true, limitOn = true, clipFirst = false, bypass = false, difference = false;
     float input = 0;
     bool protect = false;
+    float output = 0;
 };
 
 // One sliver of the picture: the highest level at each point along the way.
@@ -22,7 +23,8 @@ struct Column
     bool clipFirst = false;
 };
 
-// The whole path: input gain > (Inflate, Clip in either order, oversampled) > Limit > meters.
+// The whole path: input gain > (Inflate, Clip in either order, oversampled) > Limit > output
+// gain (down only) > meters.
 // Limit is three steps: gain that rides the peaks, a shave of what is still over the ceiling
 // (oversampled), and a guard for the little that grows back when that is brought back down.
 // All three work on left and right apart.
@@ -56,7 +58,7 @@ public:
         dry.setSize (channels, delaySize);
         tapA.setSize (1, maxBlock); tapB.setSize (1, maxBlock); tapC.setSize (1, maxBlock); tapD.setSize (1, maxBlock);
         inMeter.prepare (rate); outMeter.prepare (rate);
-        match.prepare (rate, 0.25); bypassMix.prepare (rate); input.prepare (rate); differenceMix.prepare (rate);
+        match.prepare (rate, 0.25); bypassMix.prepare (rate); input.prepare (rate); output.prepare (rate); differenceMix.prepare (rate);
         columnLength = std::max (1, (int) std::lround (rate / columnsPerSecond));
         reset();
     }
@@ -74,7 +76,7 @@ public:
         for (auto& o : overs) o.reset();
         for (auto& e : edge) { e.target = 0; e.snap(); }
         clipGained.reset(); limitGained.reset(); dry.clear(); dryAt = 0; inMeter.reset(); outMeter.reset(); peakSeen = 0;
-        match.target = 1; match.snap(); bypassMix.snap(); input.snap(); differenceMix.snap(); column = {}; columnAt = 0;
+        match.target = 1; match.snap(); bypassMix.snap(); input.snap(); output.snap(); differenceMix.snap(); column = {}; columnAt = 0;
     }
 
     int getLatency() const { return overDelay + limit[0].latency() + afterRide(); }
@@ -112,7 +114,9 @@ public:
             for (int c = 0; c < channels; ++c) last = std::min (last, guard[c].process (x[c], before, roof));
             const size_t then = (size_t) ((lineAt + i - afterRide()) & (lineSize - 1));
 
-            inMeter.add (plain, channels); outMeter.add (x, channels);
+            // Both meters hear the output gain, so the loudness match between them doesn't move with it.
+            const float o = output.next(), plainOut[2] = { plain[0] * o, plain[1] * o }, out[2] = { x[0] * o, x[1] * o };
+            inMeter.add (plainOut, channels); outMeter.add (out, channels);
             const float m = match.next(), b = bypassMix.next(), d = differenceMix.next();
             float loudest = 0;
             for (int c = 0; c < channels; ++c)
@@ -121,9 +125,9 @@ public:
                 const float same = plain[c] * m;
                 float y = x[c] + d * (x[c] - same - x[c]);
                 y += b * (same - y);
-                data[c][i] = y;
+                data[c][i] = y * o;
             }
-            peakSeen = std::max (peakSeen, loudest);
+            peakSeen = std::max (peakSeen, loudest * o);
             limitGained.out (x, channels, loudest);
 
             auto keep = [] (float& a, float v) { a = std::max (a, v); };
@@ -276,7 +280,7 @@ private:
             g.gain.target = g.punch.target = 1.0f; g.on.target = now.limitOn || trim ? 1.0f : 0.0f;
             g.ceiling.target = dbToGain (trim ? now.clipCeiling : now.limitCeiling);
         }
-        input.target = dbToGain (now.input);
+        input.target = dbToGain (now.input); output.target = dbToGain (now.output);
         bypassMix.target = now.bypass ? 1.0f : 0.0f; differenceMix.target = now.difference ? 1.0f : 0.0f;
     }
 
@@ -293,6 +297,6 @@ private:
     juce::AudioBuffer<float> ridden;
     std::vector<float> going, held, roofs, edges[2];
     juce::AudioBuffer<float> dry, tapA, tapB, tapC, tapD;
-    Glide input, match, bypassMix, differenceMix;
+    Glide input, output, match, bypassMix, differenceMix;
     Column column;
 };

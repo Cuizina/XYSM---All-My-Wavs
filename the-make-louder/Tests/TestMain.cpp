@@ -22,7 +22,7 @@ void apply (MakeLouderProcessor& p, const Settings& s)
     set (input, s.input); set (inflate, s.inflate); set (inflateStyle, s.inflateStyle); set (inflateOn, s.inflateOn);
     set (clipGain, s.clipGain); set (clipCeiling, s.clipCeiling); set (clipStyle, s.clipStyle); set (clipOn, s.clipOn);
     set (limitGain, s.limitGain); set (limitCeiling, s.limitCeiling); set (limitStyle, s.limitStyle); set (limitOn, s.limitOn);
-    set (clipFirst, s.clipFirst); set (bypass, s.bypass); set (difference, s.difference); set (protect, s.protect);
+    set (clipFirst, s.clipFirst); set (bypass, s.bypass); set (difference, s.difference); set (protect, s.protect); set (output, s.output);
 }
 Settings off() { Settings s; s.inflateOn = s.clipOn = s.limitOn = false; return s; }
 Settings only (int which, float amount, float style = 0.5f)
@@ -148,6 +148,14 @@ void sound()
     { Settings s; s.limitCeiling = 0; auto quiet = song; quiet.applyGain (0.5f); check (worstDifference (run (s, quiet).out, quiet) < -60, "a new instance leaves a normal mix alone (" + f (worstDifference (run (s, quiet).out, quiet)) + " dB)"); }
 
     { auto s = off(); s.input = -6; auto down = song; down.applyGain (dbToGain (-6)); check (worstDifference (run (s, song).out, down) < -100, "input gain turns the level down by exactly that much"); }
+    {
+        Settings s; s.inflate = 0.4f; s.clipGain = s.limitGain = 4; auto full = run (s, song); s.output = -6; auto low = run (s, song);
+        full.out.applyGain (dbToGain (-6)); check (worstDifference (low.out, full.out) < -100, "output gain turns the finished sound down by exactly that much");
+        check (std::abs (full.whole - low.whole - 6) < 0.05, "the LUFS meter reads after the output (" + f (full.whole) + " to " + f (low.whole) + ")");
+        check (std::abs (full.gained - low.gained) < 0.001, "the dB louder box doesn't move with the output");
+        s.bypass = true; s.output = 0; auto flat = run (s, song); s.output = -6; auto under = run (s, song);
+        flat.out.applyGain (dbToGain (-6)); check (worstDifference (under.out, flat.out) < -90, "bypass follows the output too");
+    }
     std::cout << "Inflate\n";
     for (float st : { 0.0f, 0.5f, 1.0f })
     {
@@ -268,14 +276,51 @@ void sound()
     { Settings s; s.inflate = 0.5f; s.clipGain = 6; s.limitGain = 6; const auto t = juce::Time::getMillisecondCounterHiRes(); run (s, song); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 15, f (pc, 2) + "% of one core at 48 kHz stereo"); }
 }
 
+// Drags on the window itself: edges, zoom, order, and what is saved with the song.
+void hands()
+{
+    std::cout << "Window\n";
+    MakeLouderProcessor p; std::unique_ptr<juce::AudioProcessorEditor> made (p.createEditor()); auto& e = *dynamic_cast<MakeLouderEditor*> (made.get());
+    e.setSize (MakeLouderEditor::designWidth, 800);
+    StageView* view[3] = {}; for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* s = dynamic_cast<StageView*> (c)) view[s->which] = s;
+    auto* page = view[0]->getParentComponent();
+    auto source = juce::Desktop::getInstance().getMainMouseSource(); const auto now = juce::Time::getCurrentTime();
+    auto event = [&] (StageView& s, juce::Point<float> at, juce::Point<float> from)
+    { return juce::MouseEvent (source, at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &s, &s, now, from, now, 1, at != from); };
+    auto drag = [&] (int which, juce::Point<float> from, juce::Point<float> by)     // on the page, in ten steps
+    {
+        auto& s = *view[which]; auto local = [&] (juce::Point<float> q) { return s.getLocalPoint (page, q); };
+        const auto down = local (from); s.mouseDown (event (s, down, down));
+        for (int i = 1; i <= 10; ++i) { const auto at = local (from + by * (0.1f * (float) i)); s.mouseDrag (event (s, at, at - by * (0.1f * (float) i))); e.step (0); }
+        const auto end = local (from + by); s.mouseUp (event (s, end, end)); e.step (0);
+    };
+    auto twice = [&] (int which, juce::Point<float> at) { auto& s = *view[which]; const auto q = s.getLocalPoint (page, at); s.mouseDoubleClick (event (s, q, q)); e.step (0); };
+    auto edge = [&] (int which) { return juce::Point<float> ((float) view[which]->getRight() - 3, 400); };
+    auto widths = [&] { return juce::String (view[0]->getWidth()) + " " + juce::String (view[1]->getWidth()) + " " + juce::String (view[2]->getWidth()); };
+    auto tiled = [&] { return view[0]->getWidth() + view[1]->getWidth() + view[2]->getWidth() == 1080; };
+
+    drag (0, edge (0), { 90, 0 }); check (std::abs (view[0]->getWidth() - 450) < 2 && std::abs (view[1]->getWidth() - view[2]->getWidth()) < 2 && tiled(), "an edge dragged out widens one and narrows the others alike (" + widths() + ")");
+    drag (0, edge (0), { 900, 0 }); check (view[0]->getWidth() == 556 && view[1]->getWidth() == 262 && tiled(), "and stops while the others still fit (" + widths() + ")");
+    twice (0, edge (0)); check (view[0]->getWidth() == 360 && view[1]->getWidth() == 360, "a double-click makes them equal again");
+    drag (2, { (float) view[2]->getX() + 94, 400 }, { -90, 0 }); check (std::abs (view[2]->getWidth() - 450) < 2 && tiled(), "Limit widens from its left edge (" + widths() + ")");
+    twice (2, { (float) view[2]->getX() + 94, 400 });
+    const auto middle = edge (1); drag (1, middle, { 40, 0 }); check (std::abs (edge (1).x - middle.x - 40) < 2, "the middle one's edge stays under the mouse (" + widths() + ")");
+
+    drag (1, { (float) view[1]->getX() + 110, 500 }, { 0, -90 }); check (std::abs (p.zoom[1] - 2) < 0.05f && p.zoom[0] == 1.0f, "dragging the scale up zooms that graph (" + f (p.zoom[1]) + "x)");
+    drag (0, { (float) view[0]->getX() + 110, 120 }, { 400, 0 }); check (p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f && view[1]->getX() < view[0]->getX() && tiled(), "with uneven widths, Inflate still drags past Clip");
+
+    juce::MemoryBlock saved; p.getStateInformation (saved); MakeLouderProcessor again; again.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (std::abs (again.width[1] - p.width[1]) < 0.01f && std::abs (again.zoom[1] - p.zoom[1]) < 0.01f && again.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f, "widths, zoom and order are saved with the song");
+}
+
 void pictures (const juce::File& folder)
 {
     folder.createDirectory();
-    auto snap = [&] (const juce::String& name, const Settings& s, float scale)
+    auto snap = [&] (const juce::String& name, const Settings& s, float scale, std::function<void (MakeLouderProcessor&)> before = {})
     {
-        MakeLouderProcessor p; apply (p, s); p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480);
+        MakeLouderProcessor p; apply (p, s); if (before) before (p); p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480);
         std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); e->setSize (MakeLouderEditor::designWidth, 800);
-        auto song = beat (9 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
+        auto song = beat (14 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
         if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
@@ -285,6 +330,8 @@ void pictures (const juce::File& folder)
     };
     Settings s; s.inflate = 0.45f; s.clipGain = 3; s.clipCeiling = -2; s.limitGain = 3; s.input = 2; snap ("all-on", s, 2);
     snap ("info", s, 2);
+    auto wide = [] (int one) { return [one] (MakeLouderProcessor& p) { for (int i = 0; i < 3; ++i) p.width[i] = i == one ? 556.0f : 262.0f; p.zoom[one] = 3; }; };
+    s.output = -3; snap ("wide-inflate", s, 2, wide (0)); snap ("wide-clip", s, 2, wide (1)); snap ("wide-limit", s, 2, wide (2)); s.output = 0;
     s.clipFirst = true; snap ("clip-first", s, 1);
     s.clipFirst = false; s.clipOn = false; snap ("clip-off", s, 1);
     s.clipOn = true; s.difference = true; snap ("difference", s, 1);
@@ -296,6 +343,7 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc < 3) sound();
+    hands();
     if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
     std::cout << (failures ? juce::String (failures) + " FAILED" : juce::String ("All good")) << std::endl;
     return failures ? 1 : 0;

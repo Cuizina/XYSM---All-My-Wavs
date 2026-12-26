@@ -698,7 +698,7 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
     g.fillPath (name, juce::AffineTransform::scale (0.053f).translated (20, 15));
     g.setColour (Look::words); g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
     auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false);
-    g.setColour (rgb (0x5fb0bf)); g.fillPath (mark, mark.getTransformToScaleToFit (1227, 768, 111, 20, true, juce::Justification::centredRight));     // as around the character sliders
+    g.setColour (rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1227, 768, 111, 20, true, juce::Justification::centredRight));     // a little darker than the line around the character sliders
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)

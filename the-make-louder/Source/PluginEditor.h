@@ -86,8 +86,43 @@ struct ListenButton : FlatButton, private juce::Timer
 // What is on the screen while panels glide to a new width and graphs slide in or out.
 struct Layout { float width[3] = { 360, 360, 360 }, open[3] = { 1, 1, 1 }; };       // open: 1 is all there, 0 put away
 
-// One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
-// A click on a name puts its graph and slider away or brings them back. The space stays until a click on the edge of another graph takes it.
+struct StageView;
+
+// The top of a panel: its name, an arrow and the power button, and Protect 808 on Clip. A click on the name puts the graph
+// and slider away or brings them back. Inflate and Clip are dragged by it. All heads share one row, so the graphs can
+// go under the heads of panels that are put away.
+struct StageHead : juce::Component
+{
+    struct Piece { float x, size; StageHead* head; };           // where it would like to be, on the page
+    StageHead (StageView&, const juce::String& name);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent& e) override { point (overName (e.getPosition())); }
+    void mouseExit (const juce::MouseEvent&) override { if (! isMouseButtonDown()) point (false); }
+    void addPieces (std::vector<Piece>&);       // from left to right
+    void place (const std::vector<Piece>&);
+
+    int nameX() const { return getX() + titleAt + lead; }
+    static constexpr int top = 84, gap = 13;     // a little air after each power button
+    FlatButton power, protect { "Protect 808", FlatButton::words };
+
+private:
+    enum Kind { title, before, after, button };
+    bool overName (juce::Point<int> p) const { return p.y >= 10 && p.y < 54 && p.x >= titleAt && p.x < titleAt + titleSize; }
+    void point (bool over);
+    float way() const;              // how far a drag goes to get past the other panel
+    StageView& stage;
+    std::vector<Kind> kinds;
+    int titleAt = 0, titleSize = 0, lead = 0;
+    bool hot = false, pressed = false, moved = false;
+    juce::Point<int> grabbedAt;
+    int homeThen = 0;
+    float startThen = 0;
+};
+
+// One panel: its slider, graph, and everything around it. The space of a graph that is put away stays until a click on the edge of another graph takes it.
 // Dragging the edge of a graph widens its panel and narrows the others. Dragging the scale on its
 // left up or down makes the wave longer or shorter. A double-click on either puts it back.
 struct StageView : juce::Component
@@ -106,7 +141,9 @@ struct StageView : juce::Component
     float added() const;             // the gain this panel adds, as its own number shows it. 0 when off
     int homeX() const;
     int homeWidth() const { return homeX (slot() + 1) - homeX(); }
+    int slot() const;                // 0 to 2 from the left
     void widen (float by, const float (&from)[3]);
+    void pull (bool leftSide, float by, const float (&from)[3]);
     void fold (bool away);
 
     static constexpr int left = 78, height = 770;
@@ -115,16 +152,16 @@ struct StageView : juce::Component
     bool dragging = false;
     void showInfo() { card.setVisible (true); card.toFront (false); }     // for the test pictures
     InfoCard card;                   // sits on the page, since it can be wider than the panel
+    StageHead head;                  // so does this
 
 private:
-    enum Part { none, name, leftEdge, rightEdge, scale };
+    friend struct StageHead;
+    enum Part { none, leftEdge, rightEdge, scale };
     Part partAt (juce::Point<int>) const;
     void setHot (Part);
-    int slot() const;                // 0 to 2 from the left
     int homeX (int slot) const;
+    int at (int s) const { return s == 2 ? 2 : (value (ParamIDs::clipFirst) > 0.5f) ? 1 - s : s; }      // the panel in a slot
     Rect graph() const { return { 92, 150, (float) getWidth() - 92, 520 }; }
-    float nameX() const;             // where the name starts, further left as the panel gets slim
-    float slim() const { return juce::jlimit (0.0f, 1.0f, (MakeLouderProcessor::narrowest - (float) getWidth()) / (MakeLouderProcessor::narrowest - MakeLouderProcessor::strip[which])); }
     float clear() const { return shown.open[which] * juce::jlimit (0.0f, 1.0f, ((float) getWidth() - 222) / 40); }      // the words and slider under the graph
     // The character slider never gets longer than it is at equal widths. It starts at the left
     // edge of the graph, and this is what it leaves free on the right.
@@ -140,7 +177,6 @@ private:
     Layout& shown;
     juce::Component shaft;           // the big slider moves in here, so it goes out of sight behind the name
     Fader amount, feel, ceiling;
-    FlatButton power;
     InfoMark info;
     Part hot = none, grabbed = none;
     int grabbedAt = 0;
@@ -149,7 +185,6 @@ private:
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;
-    FlatButton protect { "Protect 808", FlatButton::words };        // on Clip only
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> protectAttachment;
 };
 
@@ -230,6 +265,7 @@ public:
 private:
     struct Backdrop : juce::Component { void paint (juce::Graphics&) override; };       // drawn once, then kept as a picture
     void timerCallback() override;
+    void placeHeads();
 
     MakeLouderProcessor& proc;
     History history;

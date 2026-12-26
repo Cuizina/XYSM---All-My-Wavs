@@ -282,26 +282,123 @@ void InfoMark::paint (juce::Graphics& g)
     g.setFont (Look::font (11)); g.drawText ("i", r, Align::centred, false);
 }
 
+StageHead::StageHead (StageView& s, const juce::String& name) : power (name + " on", FlatButton::power), stage (s) { addAndMakeVisible (power); }
+
+void StageHead::addPieces (std::vector<Piece>& row)
+{
+    const int which = stage.which;
+    const float x = (float) stage.getX(), w = (float) stage.getWidth(), open = stage.shown.open[which];
+    lead = which < 2 ? 26 : 0;
+    titleSize = lead + nameWidth (which) + 23;
+    // Over the graph's left edge. Inflate, the longest name, starts a little earlier on a narrow panel.
+    const float usual = 92.0f + (which < 2 ? 2.0f : 0.0f) - (which == 0 ? juce::jlimit (0.0f, 14.0f, 276.0f - w) : 0.0f);
+    const float start = x + usual * juce::jmin (1.0f, w / MakeLouderProcessor::narrowest);
+    const float seen = which == 1 ? stage.clear() : 0.0f;
+    protect.setAlpha (seen); protect.setVisible (seen > 0.05f);
+    const bool over = w < 354;          // with no room left beside the name, it goes over the slider
+    kinds.clear();
+    auto add = [&] (Kind kind, float at, float size) { kinds.push_back (kind); row.push_back ({ at, size, this }); };
+    if (seen > 0.05f && over) add (before, x + 6, 84);
+    add (title, start, (float) titleSize + 2);
+    if (seen > 0.05f && ! over) add (after, x + w - 156, 104);
+    // On the right of the panel, and right beside the name when the graph is away.
+    const float beside = start + (float) titleSize + 2, edge = x + w - 44;
+    add (button, beside + (edge - beside) * open, 44 + gap * std::max (1 - open, juce::jlimit (0.0f, 1.0f, (w - 270) / 40)));
+}
+
+void StageHead::place (const std::vector<Piece>& row)
+{
+    size_t first = 0; while (first < row.size() && row[first].head != this) ++first;
+    if (first + kinds.size() > row.size()) return;
+    const int x = juce::roundToInt (row[first].x) - 2;
+    auto at = [&] (size_t i) { return juce::roundToInt (row[first + i].x) - x; };
+    setBounds (x, top, at (kinds.size() - 1) + 46, 62);
+    for (size_t i = 0; i < kinds.size(); ++i)
+    {
+        if (kinds[i] == title) { if (titleAt != at (i)) { titleAt = at (i); repaint(); } }
+        else if (kinds[i] == button) power.setBounds (at (i), 10, 44, 44);
+        else protect.setBounds (at (i), 18, kinds[i] == before ? 82 : 100, 28);
+    }
+}
+
+void StageHead::paint (juce::Graphics& g)
+{
+    const bool on = stage.isOn();
+    if (stage.dragging && stage.proc.folded[stage.which]) { g.setColour (rgb (0x06283b).withAlpha (0.92f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0, 4), 14); }
+    const float x = (float) (titleAt + lead);
+    if (lead > 0)
+    {
+        g.setColour (Look::quiet);
+        for (float dot : { 26.0f, 18.0f }) for (int y : { 25, 32, 39 }) g.fillEllipse (x - dot, (float) y - 2, 4, 4);
+    }
+    g.setColour (on ? Look::name : Look::off); g.setFont (Look::font (26)); g.drawText (words[stage.which].name, Rect (x, 10, 190, 44), Align::centredLeft, false);
+    juce::Path arrow; arrow.startNewSubPath (-4.6f, -2.3f); arrow.lineTo (0, 2.3f); arrow.lineTo (4.6f, -2.3f);
+    g.setColour (hot ? Look::change : on ? Look::quiet : Look::off);
+    g.strokePath (arrow, { 1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded }, juce::AffineTransform::translation (x + (float) nameWidth (stage.which) + 13, 34));
+}
+
+void StageHead::point (bool over)
+{
+    if (hot == over) return;
+    hot = over; repaint(); setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+float StageHead::way() const
+{
+    // The other panel is at least as wide as its name. A name on its own doesn't have to cross a whole wide graph.
+    const float width = std::max (150.0f, stage.proc.width[1 - stage.which].load());
+    return stage.proc.folded[stage.which] ? std::min (360.0f, width) : width;
+}
+
+void StageHead::mouseDown (const juce::MouseEvent& e)
+{
+    pressed = overName (e.getPosition()); moved = false; point (pressed);
+    grabbedAt = e.getEventRelativeTo (getParentComponent()).getPosition(); homeThen = getX();
+    startThen = stage.which < 2 && stage.slot() == 1 ? way() : 0.0f;
+}
+
+void StageHead::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! pressed) return;
+    const auto by = e.getEventRelativeTo (getParentComponent()).getPosition() - grabbedAt;       // on the page, since this moves
+    if (! moved)        // a hand that shakes a little is still clicking
+    {
+        if (by.getDistanceFromOrigin() < 8) return;
+        moved = true;
+        if (stage.which < 2) { stage.dragging = true; setMouseCursor (juce::MouseCursor::DraggingHandCursor); stage.toFront (false); toFront (false); }
+    }
+    if (stage.which == 2) return;
+    const float all = way(), gone = juce::jlimit (0.0f, all, startThen + (float) by.x);
+    stage.setTopLeftPosition (StageView::left + juce::roundToInt (gone * stage.proc.width[1 - stage.which] / all), stage.getY());
+    setTopLeftPosition (juce::jlimit (StageView::left, StageView::left + (int) MakeLouderProcessor::panelsWidth - getWidth(), homeThen + (stage.proc.folded[stage.which] ? by.x : juce::roundToInt (gone - startThen))), getY());
+    const bool right = gone > all * 0.5f;
+    stage.setOrder (stage.which == 0 ? right : ! right);
+}
+
+void StageHead::mouseUp (const juce::MouseEvent& e)
+{
+    if (pressed && ! moved) stage.fold (! stage.proc.folded[stage.which]);
+    pressed = false; stage.dragging = false; hot = ! hot; point (overName (e.getPosition())); repaint(); stage.repaint();
+}
+
 StageView::StageView (int w, MakeLouderProcessor& p, History& h, Layout& l)
-    : which (w), card (w), proc (p), history (h), shown (l),
+    : which (w), card (w), head (*this, words[w].name), proc (p), history (h), shown (l),
       amount (Fader::big, juce::String (words[w].name) + " " + juce::String (words[w].unit).toLowerCase()),
       feel (Fader::feel, juce::String (words[w].low) + " to " + words[w].high),
       ceiling (Fader::ceiling, juce::String (words[w].name) + " ceiling"),
-      power (juce::String (words[w].name) + " on", FlatButton::power),
       info (card),
-      powerAttachment (p.apvts, words[w].on, power)
+      powerAttachment (p.apvts, words[w].on, head.power)
 {
     addAndMakeVisible (shaft); shaft.setBounds (0, 146, 92, 500); shaft.setInterceptsMouseClicks (false, true);
     shaft.addAndMakeVisible (amount); amount.setBounds (12, 38, 60, 440);
-    addAndMakeVisible (power);
     addAndMakeVisible (feel);
     addAndMakeVisible (info);
     sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, words[w].amount, amount));
     sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, words[w].feel, feel));
     if (w == 1)
     {
-        addAndMakeVisible (protect);
-        protectAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, ParamIDs::protect, protect);
+        head.addAndMakeVisible (head.protect);
+        protectAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, ParamIDs::protect, head.protect);
     }
     if (w > 0)
     {
@@ -314,8 +411,7 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h, Layout& l)
 void StageView::resized()
 {
     const int w = getWidth(), wide = w - 92;
-    // With no room left in the title, the button goes over the slider.
-    if (w < 354) protect.setBounds (6, 102, 82, 28); else protect.setBounds (w - 156, 102, 100, 28);
+    if (w < 200) return;        // what is placed here is hidden by then
     info.setBounds (w - 22 - extra(), narrow() ? 720 : 726, 24, 24);
     const int before = beside();
     if (narrow()) feel.setBounds (92, 712, wide - 28 - extra(), 40); else feel.setBounds (92 + before, 718, wide - before * 2 - 24 - extra(), 40);
@@ -337,13 +433,6 @@ int StageView::homeX (int s) const
     return juce::roundToInt (x);
 }
 
-float StageView::nameX() const
-{
-    // Inflate, the longest name, starts moving a little earlier to make room for the arrow.
-    const float usual = which == 2 ? 92.0f : which == 1 ? 120.0f : 120.0f - juce::jlimit (0.0f, 14.0f, 276.0f - (float) getWidth());
-    return usual + slim() * ((which == 2 ? 16.0f : 35.0f) - usual);
-}
-
 // This panel takes `by` more than it had. The others make room: first the space of graphs that are put away, then
 // in proportion to what they can spare. What this panel gives back goes to the graphs that are there.
 void StageView::widen (float by, const float (&from)[3])
@@ -363,6 +452,25 @@ void StageView::widen (float by, const float (&from)[3])
     proc.width[which] = mine; proc.width[a] = leastA + forA; proc.width[b] = leastB + spare - forA;
 }
 
+// While graphs are put away, only one side of an edge gives or gets, so the edge stays under the mouse and
+// the graph can go under the names. Their space goes first.
+void StageView::pull (bool leftSide, float by, const float (&from)[3])
+{
+    float now[] = { from[0], from[1], from[2] };
+    std::vector<int> side;          // the nearest first
+    for (int s = slot() + (leftSide ? -1 : 1); s >= 0 && s < 3; s += leftSide ? -1 : 1) side.push_back (at (s));
+    std::stable_sort (side.begin(), side.end(), [this] (int a, int b) { return proc.folded[a] && ! proc.folded[b]; });
+    if (side.empty()) return;
+    if (by > 0)
+        for (int i : side) { const float take = juce::jlimit (0.0f, std::max (0.0f, from[i] - proc.least (i)), by); now[i] -= take; now[which] += take; by -= take; }
+    else
+    {
+        const float give = std::min (-by, from[which] - proc.least (which));
+        now[side.back()] += give; now[which] -= give;       // a graph that is there, if there is one
+    }
+    for (int i = 0; i < 3; ++i) proc.width[i] = now[i];
+}
+
 void StageView::fold (bool away)
 {
     proc.folded[which] = away;
@@ -378,14 +486,11 @@ float StageView::levelY (float level) const { return floorY - unit * level; }
 void StageView::refresh (bool readings)
 {
     const bool on = isOn();
-    if (on != amount.lit) { amount.lit = feel.lit = power.lit = protect.lit = on; repaint(); }
-    // On the right of the panel, and right beside the name when the graph is away.
-    const float beside = nameX() + (float) nameWidth (which) + 25, edge = (float) getWidth() - 44;
-    power.setBounds (juce::roundToInt (beside + (edge - beside) * shown.open[which]), 94, 44, 44);
+    if (on != amount.lit) { amount.lit = feel.lit = head.power.lit = head.protect.lit = on; repaint(); head.repaint(); }
     ceiling.setVisible (which > 0 && on && shown.open[which] > 0.99f && getWidth() >= 250);
     amount.setTopLeftPosition (12, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount.setVisible (shown.open[which] > 0);
     const float seen = clear();
-    for (juce::Component* c : { (juce::Component*) &feel, (juce::Component*) &info, (juce::Component*) &protect }) { c->setAlpha (seen); c->setVisible (seen > 0.05f); }
+    for (juce::Component* c : { (juce::Component*) &feel, (juce::Component*) &info }) { c->setAlpha (seen); c->setVisible (seen > 0.05f); }
     if (readings)
     {
         float most = 0, sum = 0; int counted = 0;
@@ -406,8 +511,6 @@ void StageView::refresh (bool readings)
 
 StageView::Part StageView::partAt (juce::Point<int> p) const
 {
-    const int start = juce::roundToInt (nameX());
-    if (p.y >= 94 && p.y < 138 && p.x >= start - (which < 2 ? 28 : 6) && p.x < start + nameWidth (which) + 26) return name;       // with the arrow
     if (p.y < 146 || p.y > 674 || proc.folded[which]) return none;
     if (slot() < 2 && p.x >= getWidth() - 8) return rightEdge;
     if (slot() > 0 && p.x >= 85 && p.x < 98) return leftEdge;
@@ -418,7 +521,7 @@ void StageView::setHot (Part p)
 {
     if (hot == p) return;
     hot = p; repaint();
-    setMouseCursor (p == name ? (dragging ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::PointingHandCursor) : p == scale ? juce::MouseCursor::UpDownResizeCursor
+    setMouseCursor (p == scale ? juce::MouseCursor::UpDownResizeCursor
                     : p == none ? juce::MouseCursor::NormalCursor : juce::MouseCursor::LeftRightResizeCursor);
 }
 
@@ -428,8 +531,7 @@ void StageView::mouseDown (const juce::MouseEvent& e)
 {
     grabbed = partAt (e.getPosition()); setHot (grabbed);
     moved = false;
-    if (grabbed == name) grabbedAt = e.getPosition().x;
-    else grabbedAt = e.getEventRelativeTo (getParentComponent()).getPosition().x;       // the panel itself moves
+    grabbedAt = e.getEventRelativeTo (getParentComponent()).getPosition().x;       // the panel itself moves
     for (int i = 0; i < 3; ++i) widthsThen[i] = proc.width[i];
     stretchThen = proc.stretch[which];
     repaint();
@@ -439,24 +541,15 @@ void StageView::mouseDrag (const juce::MouseEvent& e)
 {
     if (! moved)        // a hand that shakes a little is still clicking
     {
-        if (e.getDistanceFromDragStart() < (grabbed == name ? 8 : 3)) return;
+        if (e.getDistanceFromDragStart() < 3) return;
         moved = true;
-        if (grabbed == name && which < 2) { dragging = true; setMouseCursor (juce::MouseCursor::DraggingHandCursor); toFront (false); }
     }
-    if (grabbed == name)
+    if (grabbed == leftEdge || grabbed == rightEdge)
     {
-        if (which == 2) return;
-        const float both = proc.width[0] + proc.width[1];
-        const int x = juce::jlimit (left, left + juce::roundToInt (both) - getWidth(), getX() + e.getPosition().x - grabbedAt);
-        setTopLeftPosition (x, getY());
-        const bool right = (float) (x - left) + (float) getWidth() * 0.5f > both * 0.5f;
-        setOrder (which == 0 ? right : ! right);
-    }
-    else if (grabbed == leftEdge || grabbed == rightEdge)
-    {
-        // The middle panel grows to both sides, so either way the edge stays under the mouse.
         const float moved = (float) (e.getEventRelativeTo (getParentComponent()).getPosition().x - grabbedAt);
-        widen ((grabbed == rightEdge ? moved : -moved) * (slot() == 1 ? 2.0f : 1.0f), widthsThen);
+        if (proc.folded[0] || proc.folded[1] || proc.folded[2]) pull (grabbed == leftEdge, grabbed == leftEdge ? -moved : moved, widthsThen);
+        // The middle panel grows to both sides, so either way the edge stays under the mouse.
+        else widen ((grabbed == rightEdge ? moved : -moved) * (slot() == 1 ? 2.0f : 1.0f), widthsThen);
         for (int i = 0; i < 3; ++i) shown.width[i] = proc.width[i];       // no gliding under the mouse
     }
     else if (grabbed == scale)
@@ -465,26 +558,25 @@ void StageView::mouseDrag (const juce::MouseEvent& e)
 
 void StageView::mouseUp (const juce::MouseEvent& e)
 {
-    if (! moved && grabbed == name) fold (! proc.folded[which]);
     if (! moved && (grabbed == leftEdge || grabbed == rightEdge))       // takes the space of graphs that are put away
     {
         float free = 0; for (int i = 0; i < 3; ++i) if (proc.folded[i]) free += proc.width[i] - proc.least (i);
         if (free > 0) widen (free, widthsThen);
     }
-    dragging = false; grabbed = none; hot = none; setHot (partAt (e.getPosition())); repaint();
+    grabbed = none; setHot (partAt (e.getPosition())); repaint();
 }
 
 void StageView::mouseDoubleClick (const juce::MouseEvent& e)
 {
     const auto p = partAt (e.getPosition());
     if (p == scale) proc.stretch[which] = 1;
-    if (p == leftEdge || p == rightEdge)        // equal widths. Graphs that are put away stay slim, so this never undoes the click before it
+    if (p == leftEdge || p == rightEdge)        // equal widths. Graphs that are put away get none, so this never undoes the click before it
     {
         float room = MakeLouderProcessor::panelsWidth; int there = 0;
         for (int i = 0; i < 3; ++i) if (proc.folded[i]) room -= proc.least (i); else ++there;
         for (int i = 0; i < 3; ++i) proc.width[i] = proc.folded[i] ? proc.least (i) : room / (float) there;
     }
-    if (p != name) grabbed = none;              // on a name, the second click counts like the first
+    grabbed = none;
 }
 
 void StageView::setOrder (bool clipFirst)
@@ -502,20 +594,7 @@ void StageView::paint (juce::Graphics& g)
     const bool on = isOn(), diff = value (ParamIDs::difference) > 0.5f;
     const auto ink = on ? Look::words : Look::off;
 
-    if (dragging) { g.setColour (rgb (0x06283b).withAlpha (0.92f)); g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (84), 14); }
-
-    if (which < 2)
-    {
-        g.setColour (Look::quiet);
-        for (float x : { 26.0f, 18.0f }) for (int y : { 109, 116, 123 }) g.fillEllipse (nameX() - x, (float) y - 2, 4, 4);
-    }
-    g.setColour (on ? Look::name : Look::off); g.setFont (Look::font (26)); g.drawText (w.name, Rect (nameX(), 94, 190, 44), Align::centredLeft, false);
-    {   // The arrow always points down.
-        juce::Path arrow; arrow.startNewSubPath (-4.6f, -2.3f); arrow.lineTo (0, 2.3f); arrow.lineTo (4.6f, -2.3f);
-        g.setColour (hot == name ? Look::change : on ? Look::quiet : Look::off);
-        g.strokePath (arrow, { 1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded },
-                      juce::AffineTransform::translation (nameX() + (float) nameWidth (which) + 13, 118));
-    }
+    if (dragging && ! proc.folded[which]) { g.setColour (rgb (0x06283b).withAlpha (0.92f)); g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (84), 14); }
 
     if (shown.open[which] < 0.004f) return;
     const float seen = clear();
@@ -539,6 +618,7 @@ void StageView::paint (juce::Graphics& g)
     g.drawText (which == 0 ? juce::String (juce::roundToInt (v * 100)) + "%" : decibels (v, true) + " dB", -2, 148, 90, 30, Align::centred, false);
     g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText (w.unit, 0, 634, 84, 24, Align::centred, false);
 
+    if (width < 130) return;        // on its way in or out
     juce::Path box; box.addRoundedRectangle (graph, 13);
     {
         juce::Graphics::ScopedSaveState keep (g);
@@ -808,6 +888,7 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setInterceptsMouseClicks (false, false);
     backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
     for (auto* s : { &limit, &clip, &inflate }) page.addAndMakeVisible (s);
+    for (auto* s : { &limit, &clip, &inflate }) page.addAndMakeVisible (s->head);
     for (auto* s : { &limit, &clip, &inflate }) page.addChildComponent (s->card);
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
     page.addAndMakeVisible (output); output.setBounds (1290, 0, 86, 700);
@@ -833,6 +914,18 @@ void MakeLouderEditor::timerCallback()
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     step (lastTime > 0 ? juce::jlimit (0.0, 0.1, now - lastTime) : 0.0);
     lastTime = now;
+}
+
+// The heads go where their panels are. Where two would meet, they move apart.
+void MakeLouderEditor::placeHeads()
+{
+    std::vector<StageHead::Piece> row;
+    for (int slot = 0; slot < 3; ++slot) for (auto* s : { &inflate, &clip, &limit }) if (s->slot() == slot && ! s->dragging) s->head.addPieces (row);
+    float free = (float) StageView::left + 4;
+    for (auto& p : row) { p.x = std::max (p.x, free); free = p.x + p.size; }
+    free = (float) StageView::left + MakeLouderProcessor::panelsWidth + StageHead::gap;
+    for (auto p = row.rbegin(); p != row.rend(); ++p) { p->x = std::min (p->x, free - p->size); free = p->x; }
+    for (auto* s : { &inflate, &clip, &limit }) if (! s->dragging) s->head.place (row);
 }
 
 void MakeLouderEditor::step (double seconds)
@@ -864,6 +957,7 @@ void MakeLouderEditor::step (double seconds)
         s->card.setBounds (juce::jlimit (36, designWidth - 36 - 268, s->getX() + 92 + (std::min (s->getWidth(), 360) - 92 - 268) / 2), 714 - tall, 268, tall);
         s->refresh (readings);
     }
+    placeHeads();
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();
     presetBox.refresh();
     meter.added = inflate.added() + clip.added() + limit.added();

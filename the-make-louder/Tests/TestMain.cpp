@@ -279,11 +279,11 @@ void hands()
     StageView* view[3] = {}; for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* s = dynamic_cast<StageView*> (c)) view[s->which] = s;
     auto* page = view[0]->getParentComponent();
     auto source = juce::Desktop::getInstance().getMainMouseSource(); const auto now = juce::Time::getCurrentTime();
-    auto event = [&] (StageView& s, juce::Point<float> at, juce::Point<float> from)
+    auto event = [&] (juce::Component& s, juce::Point<float> at, juce::Point<float> from)
     { return juce::MouseEvent (source, at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &s, &s, now, from, now, 1, at != from); };
     auto drag = [&] (int which, juce::Point<float> from, juce::Point<float> by)     // on the page, in ten steps
     {
-        auto& s = *view[which]; auto local = [&] (juce::Point<float> q) { return s.getLocalPoint (page, q); };
+        auto& s = from.y < 146 ? (juce::Component&) view[which]->head : *view[which]; auto local = [&] (juce::Point<float> q) { return s.getLocalPoint (page, q); };
         const auto down = local (from); s.mouseDown (event (s, down, down));
         for (int i = 1; i <= 10; ++i) { const auto at = local (from + by * (0.1f * (float) i)); s.mouseDrag (event (s, at, at - by * (0.1f * (float) i))); e.step (0); }
         const auto end = local (from + by); s.mouseUp (event (s, end, end)); e.step (0);
@@ -313,7 +313,7 @@ void hands()
 
     drag (1, { (float) view[1]->getX() + 110, 500 }, { 0, -90 }); check (std::abs (p.stretch[1] - 2) < 0.05f && p.stretch[0] == 1.0f, "dragging the scale up makes that wave longer (" + f (p.stretch[1]) + "x)");
     drag (2, { (float) view[2]->getX() + 110, 600 }, { 0, -400 }); check (p.stretch[2] == 4.0f, "up to 4x"); twice (2, { (float) view[2]->getX() + 110, 400 }); check (p.stretch[2] == 1.0f, "and a double-click puts it back");
-    drag (0, { (float) view[0]->getX() + 110, 120 }, { 400, 0 }); check (p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f && view[1]->getX() < view[0]->getX() && tiled(), "with uneven widths, Inflate still drags past Clip");
+    drag (0, { (float) view[0]->head.getX() + 60, 120 }, { 400, 0 }); check (p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f && view[1]->getX() < view[0]->getX() && tiled(), "with uneven widths, Inflate still drags past Clip");
 
     {   // The box is the sum of what the three panels say.
         MakeLouderProcessor q; std::unique_ptr<juce::AudioProcessorEditor> window (q.createEditor()); auto& w = *dynamic_cast<MakeLouderEditor*> (window.get());
@@ -370,19 +370,32 @@ void hands()
     {   // Putting graphs away.
         for (auto& w : p.width) w = 360; e.step (0);
         auto click = [&] (int which, juce::Point<float> at) { drag (which, at, {}); };
-        auto title = [&] (int which) { return juce::Point<float> ((float) view[which]->getX() + (view[which]->getWidth() < 200 ? 50.0f : 130.0f), 116); };
+        auto title = [&] (int which) { return juce::Point<float> ((float) (view[which]->head.nameX() + 20), 116); };
+        for (auto& w : p.width) w = 360;
+        auto apart = [&]        // the names never touch, and stay in their row
+        {
+            StageView* row[3] = { view[0], view[1], view[2] }; std::sort (row, row + 3, [] (auto* a, auto* b) { return a->head.getX() < b->head.getX(); });
+            return row[0]->head.getX() >= 78 && row[0]->head.getRight() <= row[1]->head.getX() + 4 && row[1]->head.getRight() <= row[2]->head.getX() + 4 && row[2]->head.getRight() <= 1162 && row[0]->slot() == 0 && row[2]->slot() == 2;
+        };
         auto order = [&] { return p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f; };
         click (2, title (2)); check (p.folded[2] && view[2]->getWidth() == 360 && tiled(), "a click on a name puts the graph away and leaves its space");
-        click (1, edge (1)); check (view[2]->getWidth() == 158 && view[1]->getWidth() == 562 && view[0]->getWidth() == 360, "a click on another graph's edge takes the space (" + widths() + ")");
-        twice (1, edge (1)); check (view[2]->getWidth() == 158 && view[0]->getWidth() == 461 && view[1]->getWidth() == 461, "a double-click shares it (" + widths() + ")");
-        drag (1, edge (1), { 60, 0 }); check (std::abs (view[1]->getWidth() - 521) < 2 && view[2]->getWidth() == 158 && tiled(), "an edge still drags (" + widths() + ")");
-        auto beside = [&] (int which) { for (auto* c : view[which]->getChildren()) if (auto* b = dynamic_cast<FlatButton*> (c)) if (b->kind == FlatButton::power) return b->getY() == 94 && b->getRight() <= view[which]->getWidth(); return false; };
-        check (beside (2), "the power button stays on the line of the name");
+        click (1, edge (1)); check (view[2]->getWidth() == 0 && view[1]->getWidth() == 720 && view[0]->getWidth() == 360 && apart(), "a click on another graph's edge takes the space (" + widths() + ")");
+        twice (1, edge (1)); check (view[2]->getWidth() == 0 && view[0]->getWidth() == 540 && view[1]->getWidth() == 540, "a double-click shares it (" + widths() + ")");
+        drag (0, edge (0), { -200, 0 }); check (view[0]->getWidth() == 340 && view[2]->getWidth() == 200 && view[1]->getWidth() == 540 && tiled() && apart(), "an edge still drags (" + widths() + ")");
+        drag (0, edge (0), { 90, 0 }); check (view[0]->getWidth() == 430 && view[2]->getWidth() == 110 && apart(), "and stops anywhere under the name (" + widths() + ")");
         click (2, title (2)); check (! p.folded[2] && view[2]->getWidth() == 360 && view[0]->getWidth() >= 262 && tiled(), "the same click brings it back with room to see it (" + widths() + ")");
         const bool before = order(); drag (0, title (0), { 5, 0 }); check (p.folded[0] && order() == before, "a click with a shaky hand is a click"); click (0, title (0));
         drag (0, title (0), { before ? -400.0f : 400.0f, 0 }); check (! p.folded[0] && order() != before, "a drag by the name swaps and doesn't put away"); drag (0, title (0), { before ? 400.0f : -400.0f, 0 }); check (order() == before, "and back");
         for (int i : { 0, 1, 2 }) click (i, title (i)); check (p.folded[0] && p.folded[1] && p.folded[2] && tiled(), "all three can go"); for (int i : { 0, 1, 2 }) click (i, title (i)); check (! p.folded[0] && ! p.folded[1] && ! p.folded[2] && tiled(), "and come back");
-        click (0, title (0)); click (1, edge (1)); check (p.folded[0] && view[0]->getWidth() == 194, "ready to save with one put away");
+        for (int one : { 0, 1, 2 }) for (int two : { 0, 1, 2 }) if (one != two)      // the third graph alone, full width
+        {
+            const int third = 3 - one - two; click (one, title (one)); click (two, title (two));
+            click (third, third == 2 ? juce::Point<float> ((float) view[2]->getX() + 94, 400) : edge (third)); check (view[third]->getWidth() == 1080 && apart(), "graph " + juce::String (third) + " goes under both names");
+            for (bool first : { true, false }) { const int d = third == 0 ? 1 : 0; const auto o = order(); drag (d, title (d), { (d == 0) == o ? -500.0f : 500.0f, 0 }); check (order() != o && p.folded[d] && apart(), first ? "a name still swaps" : "and swaps back"); }
+            click (one, title (one)); click (two, title (two)); for (auto& w : p.width) w = 360;
+            e.step (0);
+        }
+        click (0, title (0)); click (1, edge (1)); check (p.folded[0] && view[0]->getWidth() == 0 && view[1]->getWidth() == 720 && apart(), "ready to save with one put away");
     }
 
     juce::MemoryBlock saved; p.getStateInformation (saved); MakeLouderProcessor again; again.setStateInformation (saved.getData(), (int) saved.getSize());
@@ -401,7 +414,7 @@ void pictures (const juce::File& folder)
     {
         MakeLouderProcessor p; apply (p, s); if (before) before (p); p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480);
         std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); e->setSize (MakeLouderEditor::designWidth, 800);
-        auto song = beat (18 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
+        auto song = beat (26 * sec); song.applyGain (0.85f); juce::MidiBuffer midi;
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
         if (name == "away-gliding") { p.folded[0] = false; p.folded[2] = true; dynamic_cast<MakeLouderEditor*> (e.get())->step (0.05); }
@@ -418,8 +431,11 @@ void pictures (const juce::File& folder)
     snap ("preset", s, 2, stage); snap ("menu", s, 2, stage); snap ("longest", s, 1, [] (MakeLouderProcessor& p) { p.usePreset (3); p.apvts.getParameter (ParamIDs::clipStyle)->setValueNotifyingHost (0); });
     snap ("info", s, 2);
     snap ("away", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
-    snap ("away-filled", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; p.width[0] = 194; p.width[1] = 526; });
-    snap ("away-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = p.folded[2] = true; p.width[1] = p.width[2] = 158; p.width[0] = 764; });
+    snap ("away-filled", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; p.width[0] = 0; p.width[1] = 720; });
+    snap ("away-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = p.folded[2] = true; p.width[1] = p.width[2] = 0; p.width[0] = 1080; });
+    snap ("away-middle", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = true; p.width[1] = 0; p.width[0] = p.width[2] = 540; });
+    snap ("away-first-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = p.folded[1] = true; p.width[0] = p.width[1] = 0; p.width[2] = 1080; });
+    snap ("away-last", s, 2, [] (MakeLouderProcessor& p) { p.folded[2] = true; p.width[2] = 0; p.width[1] = 720; });
     snap ("away-gliding", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
     snap ("away-all", s, 2, [] (MakeLouderProcessor& p) { for (auto& f : p.folded) f = true; });
     for (int by : { 2, 4 }) snap ("long-" + juce::String (by), s, 2, [by] (MakeLouderProcessor& p) { for (auto& z : p.stretch) z = (float) by; });

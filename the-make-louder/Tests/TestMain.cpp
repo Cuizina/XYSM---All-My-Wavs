@@ -293,6 +293,17 @@ void hands()
     auto widths = [&] { return juce::String (view[0]->getWidth()) + " " + juce::String (view[1]->getWidth()) + " " + juce::String (view[2]->getWidth()); };
     auto tiled = [&] { return view[0]->getWidth() + view[1]->getWidth() + view[2]->getWidth() == 1080; };
 
+    auto feel = [&] (int which) { for (auto* c : view[which]->getChildren()) if (auto* f = dynamic_cast<Fader*> (c)) if (f->kind == Fader::feel) return f->getWidth(); return 0; };
+    {
+        const int usual[] = { feel (0), feel (1), feel (2) }; bool longer = false, shorter = false;
+        for (int which : { 0, 1, 2 }) for (float wide = 262; wide <= 556; wide += 7)
+        {
+            for (auto& w : p.width) w = (1080 - wide) / 2;
+            p.width[which] = wide; e.step (0); longer = longer || feel (which) > usual[which] + 1; shorter = shorter || feel (which) < usual[which];
+        }
+        for (auto& w : p.width) w = 360;
+        e.step (0); check (! longer && shorter, "a character slider gets shorter with its panel but never longer");
+    }
     drag (0, edge (0), { 90, 0 }); check (std::abs (view[0]->getWidth() - 450) < 2 && std::abs (view[1]->getWidth() - view[2]->getWidth()) < 2 && tiled(), "an edge dragged out widens one and narrows the others alike (" + widths() + ")");
     drag (0, edge (0), { 900, 0 }); check (view[0]->getWidth() == 556 && view[1]->getWidth() == 262 && tiled(), "and stops while the others still fit (" + widths() + ")");
     twice (0, edge (0)); check (view[0]->getWidth() == 360 && view[1]->getWidth() == 360, "a double-click makes them equal again");

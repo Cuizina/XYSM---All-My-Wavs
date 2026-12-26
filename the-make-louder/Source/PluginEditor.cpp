@@ -317,9 +317,9 @@ void StageView::resized()
     power.setBounds (w - 44 - juce::roundToInt (slim() * 48), 94 + juce::roundToInt (slim() * 48), 44, 44);     // in a strip, under the name
     // With no room left in the title, the button goes over the slider.
     if (w < 354) protect.setBounds (6, 102, 82, 28); else protect.setBounds (w - 156, 102, 100, 28);
-    info.setBounds (w - 22, narrow() ? 720 : 726, 24, 24);
-    const int before = which == 2 ? 62 : 50;
-    if (narrow()) feel.setBounds (92, 712, wide - 28, 40); else feel.setBounds (92 + before, 718, wide - before * 2 - 24, 40);
+    info.setBounds (w - 22 - extra(), narrow() ? 720 : 726, 24, 24);
+    const int before = beside();
+    if (narrow()) feel.setBounds (92 + extra(), 712, wide - 28 - extra() * 2, 40); else feel.setBounds (92 + before + extra(), 718, wide - before * 2 - 24 - extra() * 2, 40);
     const int top = juce::roundToInt (floorY - unit) - 12;
     ceiling.setBounds (w - 62, top, 58, juce::roundToInt (unit * (1.0f - dbToGain (-12))) + 24);
 }
@@ -521,9 +521,9 @@ void StageView::paint (juce::Graphics& g)
     if (narrow())       // under the slider instead of beside it
     {
         g.setFont (Look::font (12));
-        g.drawText (w.low, 92, 746, 70, 18, Align::centredLeft, false); g.drawText (w.high, width - 98, 746, 70, 18, Align::centredRight, false);
+        g.drawText (w.low, 92 + extra(), 746, 70, 18, Align::centredLeft, false); g.drawText (w.high, width - 98 - extra(), 746, 70, 18, Align::centredRight, false);
     }
-    else { g.drawText (w.low, 92, 718, 70, 40, Align::centredLeft, false); g.drawText (w.high, width - 96, 718, 70, 40, Align::centredRight, false); }
+    else { g.drawText (w.low, 92 + extra(), 718, 70, 40, Align::centredLeft, false); g.drawText (w.high, width - 96 - extra(), 718, 70, 40, Align::centredRight, false); }
     g.setFont (Look::font (14)); g.drawText (w.readout, 92, 680, wide / 2 + 6, 30, Align::centredLeft, false);
     g.setColour (ink.withAlpha (seen)); g.setFont (Look::font (18)); g.drawText (on ? decibels (reading, true) + " dB" : juce::String ("Off"), width - 90, 680, 90, 30, Align::centredRight, false);
 

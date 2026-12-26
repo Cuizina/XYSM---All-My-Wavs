@@ -126,6 +126,9 @@ private:
     float nameX() const;             // where the name starts, further left as the panel gets slim
     float slim() const { return juce::jlimit (0.0f, 1.0f, (MakeLouderProcessor::narrowest - (float) getWidth()) / (MakeLouderProcessor::narrowest - MakeLouderProcessor::strip)); }
     float clear() const { return shown.open[which] * juce::jlimit (0.0f, 1.0f, ((float) getWidth() - 222) / 40); }      // the words and slider under the graph
+    // The character slider never gets longer than it is at equal widths. This is what it leaves free on both sides.
+    int beside() const { return which == 2 ? 62 : 50; }         // room for a word at each end
+    int extra() const { return std::max (0, narrow() ? getWidth() - 120 - (244 - 2 * beside()) : getWidth() - 360) / 2; }
     bool narrow() const { return getWidth() < 322; }
     float levelY (float level) const;
     void setOrder (bool clipFirst);

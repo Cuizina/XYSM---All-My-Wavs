@@ -321,6 +321,32 @@ void hands()
         s.output = -6; check (std::abs (read (s) - all) < 0.001, "the output leaves the box alone");
         s.inflateOn = s.limitOn = false; check (std::abs (read (s) - 3) < 0.001, "a panel that is off counts nothing");
     }
+    {   // Presets.
+        MakeLouderProcessor q; auto now = [&] (const char* id) { return q.apvts.getRawParameterValue (id)->load(); }; bool zero = true, kept = true, named = true;
+        std::unique_ptr<juce::AudioProcessorEditor> window (q.createEditor()); auto& w = *dynamic_cast<MakeLouderEditor*> (window.get());
+        Settings loud; loud.inflate = 0.8f; loud.clipGain = 9; loud.limitGain = 7; loud.clipCeiling = -3; loud.limitCeiling = -2; loud.input = 1; loud.output = -4; loud.clipFirst = true;
+        for (int i = 0; i < presetCount; ++i)
+        {
+            apply (q, loud); q.usePreset (i); const auto& t = presets[i]; using namespace ParamIDs;
+            zero = zero && now (ParamIDs::inflate) == 0 && now (clipGain) == 0 && now (limitGain) == 0;
+            kept = kept && std::abs (now (clipCeiling) + 3) < 0.01f && std::abs (now (limitCeiling) + 2) < 0.01f && std::abs (now (input) - 1) < 0.01f && std::abs (now (output) + 4) < 0.01f && now (clipFirst) > 0.5f;
+            named = named && ! q.presetChanged() && (now (inflateOn) > 0.5f) == t.inflateOn && (now (clipOn) > 0.5f) == t.clipOn && (now (limitOn) > 0.5f) == t.limitOn && (now (protect) > 0.5f) == t.protect;
+        }
+        check (presetCount <= 10 && zero, "every preset starts with Inflate at 0% and both gains at 0"); check (kept, "and leaves input, output, ceilings and order alone"); check (named, "and switches the right panels on");
+        auto* gain = q.apvts.getParameter (ParamIDs::limitGain); gain->setValueNotifyingHost (0.3f); check (! q.presetChanged(), "turning up a gain keeps the preset's name");
+        q.apvts.getParameter (ParamIDs::limitStyle)->setValueNotifyingHost (0.9f); check (q.presetChanged(), "moving a character slider marks it as changed");
+        const auto time = juce::Time::getCurrentTime(); auto source = juce::Desktop::getInstance().getMainMouseSource();
+        auto click = [&] (juce::Component& c, float x, float y) { const juce::MouseEvent e (source, { x, y }, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, time, { x, y }, time, 1, false); c.mouseDown (e); c.mouseUp (e); w.step (0); };
+        click (w.presetBox, 230, 19); check (q.preset == 0, "the right arrow goes round to the first"); click (w.presetBox, 10, 19); check (q.preset == presetCount - 1, "and the left arrow back to the last");
+        click (w.presetBox, 120, 19); check (w.presetMenu.isVisible(), "a click in the middle opens the list"); click (w.presetMenu, 685, 76 + 33 * 3 + 10); check (q.preset == 3 && ! w.presetMenu.isVisible(), "a click on a name picks it and closes the list");
+        click (w.presetBox, 120, 19); click (w.presetMenu, 100, 500); check (q.preset == 3 && ! w.presetMenu.isVisible(), "a click elsewhere just closes it");
+        juce::MemoryBlock kin; q.getStateInformation (kin); MakeLouderProcessor again; again.setStateInformation (kin.getData(), (int) kin.getSize()); check (again.preset == 3 && ! again.presetChanged(), "the preset is saved with the song");
+        // Stepping through them while music plays must not click.
+        MakeLouderProcessor live; live.setPlayConfigDetails (2, 2, sec, 480); live.prepareToPlay (sec, 480); auto tone = sine (200, 0.3f, 3 * sec); juce::MidiBuffer midi; double tick = 0;
+        for (int at = 0, n = 0; at < tone.getNumSamples(); at += 480, ++n) { if (n > 50 && n % 20 == 0) live.usePreset (n / 20 % presetCount); Buffer part (tone.getArrayOfWritePointers(), 2, at, 480); live.processBlock (part, midi); }
+        for (int i = sec / 2; i < 3 * sec - 2; ++i) tick = std::max (tick, (double) std::abs (tone.getSample (0, i + 1) - 3 * tone.getSample (0, i) + 3 * tone.getSample (0, i - 1) - tone.getSample (0, i - 2)));
+        check (gainToDb ((float) tick) < -55, "no tick when stepping through them (" + f (gainToDb ((float) tick)) + " dB)");
+    }
     {   // Songs from before 1.3.1 may have been saved with the old bypass on.
         MakeLouderProcessor plain, old; Settings s; s.clipGain = 4; s.limitGain = 3; apply (plain, s); apply (old, s);
         old.apvts.getParameter ("bypass")->setValueNotifyingHost (1);
@@ -344,6 +370,7 @@ void pictures (const juce::File& folder)
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
         if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
+        if (name == "menu") { auto& m = dynamic_cast<MakeLouderEditor*> (e.get())->presetMenu; m.point (3); m.setVisible (true); m.toFront (false); }
         if (name == "difference") dynamic_cast<MakeLouderEditor*> (e.get())->listen.timerCallback();
         e->createComponentSnapshot (e->getLocalBounds(), true, scale);        // the background is drawn once and kept
         const auto t = juce::Time::getMillisecondCounterHiRes(); auto image = e->createComponentSnapshot (e->getLocalBounds(), true, scale);
@@ -351,6 +378,8 @@ void pictures (const juce::File& folder)
         auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
     };
     Settings s; s.inflate = 0.45f; s.clipGain = 3; s.clipCeiling = -2; s.limitGain = 3; s.input = 2; snap ("all-on", s, 2);
+    auto stage = [] (MakeLouderProcessor& p) { const float was[] = { 0.45f, 0.25f, 0.25f }; p.usePreset (1); int i = 0; for (auto* id : { ParamIDs::inflate, ParamIDs::clipGain, ParamIDs::limitGain }) p.apvts.getParameter (id)->setValueNotifyingHost (was[i++]); };
+    snap ("preset", s, 2, stage); snap ("menu", s, 2, stage);
     snap ("info", s, 2);
     auto wide = [] (int one) { return [one] (MakeLouderProcessor& p) { for (int i = 0; i < 3; ++i) p.width[i] = i == one ? 556.0f : 262.0f; p.zoom[one] = 3; }; };
     s.output = -3; snap ("wide-inflate", s, 2, wide (0)); snap ("wide-clip", s, 2, wide (1)); snap ("wide-limit", s, 2, wide (2)); s.output = 0;

@@ -567,6 +567,70 @@ void GainView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+PresetMenu::PresetMenu (MakeLouderProcessor& p) : proc (p) { setTitle ("Presets"); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+int PresetMenu::rowAt (juce::Point<int> p)
+{
+    const auto rows = list().reduced (6);
+    return rows.contains (p) ? juce::jmin (presetCount - 1, (p.y - rows.getY()) / rowHeight) : -1;
+}
+
+void PresetMenu::mouseUp (const juce::MouseEvent& e)
+{
+    const int row = rowAt (e.getPosition());
+    if (row >= 0) proc.usePreset (row);
+    if (row >= 0 || ! list().contains (e.getPosition())) setVisible (false);
+}
+
+void PresetMenu::paint (juce::Graphics& g)
+{
+    const auto r = list().toFloat();
+    for (int n = 6; n > 0; --n) { g.setColour (juce::Colours::black.withAlpha (0.08f)); g.fillRoundedRectangle (r.translated (0, 3).expanded ((float) n), 12 + (float) n); }
+    g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 12);
+    g.setGradientFill (fade (r, { Look::edge, Look::line, rgb (0x6cc6d2) })); g.drawRoundedRectangle (r.reduced (0.5f), 12, 1.1f);
+    for (int i = 0; i < presetCount; ++i)
+    {
+        const auto row = r.reduced (6).withHeight ((float) rowHeight).translated (0, (float) (i * rowHeight));
+        const bool now = i == proc.preset;
+        if (i == hot) { g.setColour (Look::mint.withAlpha (0.16f)); g.fillRoundedRectangle (row, 7); }
+        if (now) { g.setColour (Look::mint); g.fillEllipse (Rect (6, 6).withCentre ({ row.getX() + 13, row.getCentreY() })); }
+        g.setColour (now || i == hot ? Look::change : Look::name); g.setFont (Look::font (15)); g.drawText (presets[i].name, row.withTrimmedLeft (26), Align::centredLeft, false);
+        g.setColour (Look::quiet.withAlpha (0.8f)); g.setFont (Look::font (12.5f)); g.drawText (presets[i].style, row.withTrimmedRight (12), Align::centredRight, false);
+    }
+}
+
+PresetBox::PresetBox (MakeLouderProcessor& p, PresetMenu& m) : proc (p), menu (m) { setTitle ("Preset"); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+void PresetBox::mouseDown (const juce::MouseEvent& e)
+{
+    const int now = proc.preset, side = sideAt (e.x);
+    if (side == middle) { menu.point (-1); menu.setVisible (true); menu.toFront (false); }
+    else proc.usePreset (now < 0 ? (side == next ? 0 : presetCount - 1) : (now + side + presetCount) % presetCount);
+    refresh();
+}
+
+void PresetBox::refresh()
+{
+    const int now = proc.preset; const bool moved = proc.presetChanged();
+    if (now != shown || moved != changed) { shown = now; changed = moved; repaint(); }
+}
+
+void PresetBox::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (1.5f);
+    glass (g, r, 11, 1.0f);
+    if (hot == middle) { g.setColour (juce::Colours::white.withAlpha (0.05f)); g.fillRoundedRectangle (r, 11); }
+    for (float side : { -1.0f, 1.0f })
+    {
+        const float x = r.getCentreX() + side * (r.getWidth() * 0.5f - 18), y = r.getCentreY();
+        juce::Path arrow; arrow.startNewSubPath (x - side * 3, y - 5.5f); arrow.lineTo (x + side * 3, y); arrow.lineTo (x - side * 3, y + 5.5f);
+        g.setColour (hot == (int) side ? Look::change : Look::quiet); g.strokePath (arrow, { 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+    }
+    g.setColour (shown < 0 ? Look::words : Look::name); g.setFont (Look::font (16));
+    g.drawText (shown < 0 ? juce::String ("Presets") : juce::String (presets[shown].name) + (changed ? " *" : ""), r.reduced (34, 0), Align::centred, false);
+}
+
+//==============================================================================
 MeterView::MeterView (MakeLouderProcessor& p) : proc (p)
 {
     setTitle ("Loudness. Click to start over."); setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -633,11 +697,11 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
     g.fillPath (name, juce::AffineTransform::scale (0.053f).translated (20, 15));
     g.setColour (Look::words); g.setFont (Look::font (18)); g.drawText ("LUFS", 1186, 233, 84, 36, Align::centred, false);
     auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false);
-    g.setColour (rgb (0x488aa5)); g.fillPath (mark, mark.getTransformToScaleToFit (1227, 768, 111, 20, true, juce::Justification::centredRight));     // the blue of the Output slider's line
+    g.setColour (rgb (0x5fb0bf)); g.fillPath (mark, mark.getTransformToScaleToFit (1227, 768, 111, 20, true, juce::Justification::centredRight));     // as around the character sliders
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
-    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), inflate (0, p, history), clip (1, p, history), limit (2, p, history), meter (p),
+    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), inflate (0, p, history), clip (1, p, history), limit (2, p, history), presetMenu (p), presetBox (p, presetMenu), meter (p),
       listenAttachment (p.apvts, ParamIDs::difference, listen)
 {
     setLookAndFeel (&*look);
@@ -651,6 +715,8 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     page.addAndMakeVisible (meter); meter.setBounds (1168, 169, 120, 584);
     page.addAndMakeVisible (listen); listen.setBounds (1213, 101, 31, 31);      // in line with the power buttons
     page.addChildComponent (listen.card); listen.card.setBounds (1066, 146, 268, 214);
+    page.addAndMakeVisible (presetBox); presetBox.setBounds (565, 24, 240, 38);
+    page.addChildComponent (presetMenu); presetMenu.setBounds (page.getLocalBounds());
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
     setResizeLimits (822, 480, 2740, 1600);
@@ -693,6 +759,7 @@ void MakeLouderEditor::step (double seconds)
         s->refresh (readings);
     }
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();
+    presetBox.refresh();
     meter.added = inflate.added() + clip.added() + limit.added();
     meter.repaint();
 }

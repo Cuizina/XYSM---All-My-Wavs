@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "dsp/Engine.h"
+#include "Presets.h"
 
 namespace ParamIDs
 {
@@ -52,6 +53,11 @@ public:
     // How the window is set up: panel widths and graph zooms, for Inflate, Clip and Limit. Saved with the song.
     static constexpr float panelsWidth = 1080, narrowest = 262;
     std::atomic<float> width[3] = { 360, 360, 360 }, zoom[3] = { 1, 1, 1 };
+
+    // The preset last picked, or -1. Saved with the song. Moving anything it sets, other than the amounts, counts as a change.
+    void usePreset (int);
+    bool presetChanged() const;
+    std::atomic<int> preset { -1 };
 
     juce::AudioProcessorValueTreeState apvts;
 

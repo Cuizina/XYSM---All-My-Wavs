@@ -147,6 +147,46 @@ struct GainView : juce::Component
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
 };
 
+// The list that drops down from the preset box. It covers the page, so a click anywhere else closes it.
+struct PresetMenu : juce::Component
+{
+    explicit PresetMenu (MakeLouderProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent& e) override { point (rowAt (e.getPosition())); }
+    void mouseDrag (const juce::MouseEvent& e) override { mouseMove (e); }
+    void mouseExit (const juce::MouseEvent&) override { point (-1); }
+    void mouseUp (const juce::MouseEvent&) override;
+    void point (int row) { if (hot != row) { hot = row; repaint(); } }
+
+private:
+    static constexpr int rowHeight = 33;
+    static juce::Rectangle<int> list() { return { 525, 70, 320, 12 + rowHeight * presetCount }; }
+    static int rowAt (juce::Point<int>);
+    MakeLouderProcessor& proc;
+    int hot = -1;
+};
+
+// Shows the preset. A click opens the list, the arrows on its ends step through it.
+struct PresetBox : juce::Component
+{
+    PresetBox (MakeLouderProcessor&, PresetMenu&);
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent& e) override { point (sideAt (e.x)); }
+    void mouseExit (const juce::MouseEvent&) override { point (none); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void refresh();
+
+private:
+    enum Side { none = -2, back = -1, middle = 0, next = 1 };
+    Side sideAt (int x) const { return x < 38 ? back : x >= getWidth() - 38 ? next : middle; }
+    void point (Side s) { if (hot != s) { hot = s; repaint(); } }
+    MakeLouderProcessor& proc;
+    PresetMenu& menu;
+    Side hot = none;
+    int shown = -2;
+    bool changed = false;
+};
+
 struct MeterView : juce::Component
 {
     explicit MeterView (MakeLouderProcessor&);
@@ -167,6 +207,8 @@ public:
     void resized() override;
     void showInfo() { inflate.showInfo(); clip.showInfo(); limit.showInfo(); }
     ListenButton listen;
+    PresetMenu presetMenu;
+    PresetBox presetBox;
     void step (double seconds);         // brings everything up to date. Public for tests.
 
 private:

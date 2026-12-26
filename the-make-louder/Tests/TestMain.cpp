@@ -337,9 +337,9 @@ void hands()
         q.apvts.getParameter (ParamIDs::limitStyle)->setValueNotifyingHost (0.9f); check (q.presetChanged(), "moving a character slider marks it as changed");
         const auto time = juce::Time::getCurrentTime(); auto source = juce::Desktop::getInstance().getMainMouseSource();
         auto click = [&] (juce::Component& c, float x, float y) { const juce::MouseEvent e (source, { x, y }, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, time, { x, y }, time, 1, false); c.mouseDown (e); c.mouseUp (e); w.step (0); };
-        click (w.presetBox, 230, 19); check (q.preset == 0, "the right arrow goes round to the first"); click (w.presetBox, 10, 19); check (q.preset == presetCount - 1, "and the left arrow back to the last");
-        click (w.presetBox, 120, 19); check (w.presetMenu.isVisible(), "a click in the middle opens the list"); click (w.presetMenu, 685, 76 + 33 * 3 + 10); check (q.preset == 3 && ! w.presetMenu.isVisible(), "a click on a name picks it and closes the list");
-        click (w.presetBox, 120, 19); click (w.presetMenu, 100, 500); check (q.preset == 3 && ! w.presetMenu.isVisible(), "a click elsewhere just closes it");
+        click (w.presetBox, 210, 15); check (q.preset == 0, "the right arrow goes round to the first"); click (w.presetBox, 10, 15); check (q.preset == presetCount - 1, "and the left arrow back to the last");
+        click (w.presetBox, 110, 15); check (w.presetMenu.isVisible(), "a click in the middle opens the list"); click (w.presetMenu, 685, 70 + 33 * 3 + 10); check (q.preset == 3 && ! w.presetMenu.isVisible(), "a click on a name picks it and closes the list");
+        click (w.presetBox, 110, 15); click (w.presetMenu, 100, 500); check (q.preset == 3 && ! w.presetMenu.isVisible(), "a click elsewhere just closes it");
         juce::MemoryBlock kin; q.getStateInformation (kin); MakeLouderProcessor again; again.setStateInformation (kin.getData(), (int) kin.getSize()); check (again.preset == 3 && ! again.presetChanged(), "the preset is saved with the song");
         // Stepping through them while music plays must not click.
         MakeLouderProcessor live; live.setPlayConfigDetails (2, 2, sec, 480); live.prepareToPlay (sec, 480); auto tone = sine (200, 0.3f, 3 * sec); juce::MidiBuffer midi; double tick = 0;

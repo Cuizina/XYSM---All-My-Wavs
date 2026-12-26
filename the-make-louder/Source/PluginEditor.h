@@ -160,7 +160,7 @@ struct PresetMenu : juce::Component
 
 private:
     static constexpr int rowHeight = 33;
-    static juce::Rectangle<int> list() { return { 525, 70, 320, 12 + rowHeight * presetCount }; }
+    static juce::Rectangle<int> list() { return { 525, 64, 320, 12 + rowHeight * presetCount }; }
     static int rowAt (juce::Point<int>);
     MakeLouderProcessor& proc;
     int hot = -1;

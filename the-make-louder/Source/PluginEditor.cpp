@@ -618,15 +618,16 @@ void PresetBox::refresh()
 void PresetBox::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat().reduced (1.5f);
-    glass (g, r, 11, 1.0f);
-    if (hot == middle) { g.setColour (juce::Colours::white.withAlpha (0.05f)); g.fillRoundedRectangle (r, 11); }
+    // Kept quiet, so the title and the panel names come first.
+    g.setColour (rgb (0x052234).withAlpha (hot == none ? 0.55f : 0.9f)); g.fillRoundedRectangle (r, 9);
+    g.setColour (rgb (0x23495a)); g.drawRoundedRectangle (r.reduced (0.5f), 9, 1.0f);
     for (float side : { -1.0f, 1.0f })
     {
         const float x = r.getCentreX() + side * (r.getWidth() * 0.5f - 18), y = r.getCentreY();
-        juce::Path arrow; arrow.startNewSubPath (x - side * 3, y - 5.5f); arrow.lineTo (x + side * 3, y); arrow.lineTo (x - side * 3, y + 5.5f);
-        g.setColour (hot == (int) side ? Look::change : Look::quiet); g.strokePath (arrow, { 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+        juce::Path arrow; arrow.startNewSubPath (x - side * 2.3f, y - 4.2f); arrow.lineTo (x + side * 2.3f, y); arrow.lineTo (x - side * 2.3f, y + 4.2f);
+        g.setColour (hot == (int) side ? Look::name : Look::off); g.strokePath (arrow, { 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
     }
-    g.setColour (shown < 0 ? Look::words : Look::name); g.setFont (Look::font (16));
+    g.setColour (hot == middle ? Look::name : rgb (0x93b9c5)); g.setFont (Look::font (14));
     g.drawText (shown < 0 ? juce::String ("Presets") : juce::String (presets[shown].name) + (changed ? " *" : ""), r.reduced (34, 0), Align::centred, false);
 }
 
@@ -715,7 +716,7 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     page.addAndMakeVisible (meter); meter.setBounds (1168, 169, 120, 584);
     page.addAndMakeVisible (listen); listen.setBounds (1213, 101, 31, 31);      // in line with the power buttons
     page.addChildComponent (listen.card); listen.card.setBounds (1066, 146, 268, 214);
-    page.addAndMakeVisible (presetBox); presetBox.setBounds (565, 24, 240, 38);
+    page.addAndMakeVisible (presetBox); presetBox.setBounds (575, 28, 220, 29);
     page.addChildComponent (presetMenu); presetMenu.setBounds (page.getLocalBounds());
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);

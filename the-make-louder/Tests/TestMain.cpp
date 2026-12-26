@@ -270,7 +270,7 @@ void sound()
     { Settings s; s.inflate = 0.5f; s.clipGain = 6; s.limitGain = 6; const auto t = juce::Time::getMillisecondCounterHiRes(); run (s, song); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 15, f (pc, 2) + "% of one core at 48 kHz stereo"); }
 }
 
-// Drags on the window itself: edges, zoom, order, and what is saved with the song.
+// Drags on the window itself: edges, length of the wave, order, and what is saved with the song.
 void hands()
 {
     std::cout << "Window\n";
@@ -300,7 +300,8 @@ void hands()
     twice (2, { (float) view[2]->getX() + 94, 400 });
     const auto middle = edge (1); drag (1, middle, { 40, 0 }); check (std::abs (edge (1).x - middle.x - 40) < 2, "the middle one's edge stays under the mouse (" + widths() + ")");
 
-    drag (1, { (float) view[1]->getX() + 110, 500 }, { 0, -90 }); check (std::abs (p.zoom[1] - 2) < 0.05f && p.zoom[0] == 1.0f, "dragging the scale up zooms that graph (" + f (p.zoom[1]) + "x)");
+    drag (1, { (float) view[1]->getX() + 110, 500 }, { 0, -90 }); check (std::abs (p.stretch[1] - 2) < 0.05f && p.stretch[0] == 1.0f, "dragging the scale up makes that wave longer (" + f (p.stretch[1]) + "x)");
+    drag (2, { (float) view[2]->getX() + 110, 600 }, { 0, -400 }); check (p.stretch[2] == 4.0f, "up to 4x"); twice (2, { (float) view[2]->getX() + 110, 400 }); check (p.stretch[2] == 1.0f, "and a double-click puts it back");
     drag (0, { (float) view[0]->getX() + 110, 120 }, { 400, 0 }); check (p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f && view[1]->getX() < view[0]->getX() && tiled(), "with uneven widths, Inflate still drags past Clip");
 
     {   // The box is the sum of what the three panels say.
@@ -356,7 +357,12 @@ void hands()
     }
 
     juce::MemoryBlock saved; p.getStateInformation (saved); MakeLouderProcessor again; again.setStateInformation (saved.getData(), (int) saved.getSize());
-    check (std::abs (again.width[1] - p.width[1]) < 0.01f && std::abs (again.zoom[1] - p.zoom[1]) < 0.01f && again.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f, "widths, zoom and order are saved with the song");
+    check (std::abs (again.width[1] - p.width[1]) < 0.01f && std::abs (again.stretch[1] - p.stretch[1]) < 0.01f && again.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f, "widths, length and order are saved with the song");
+    if (auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize()))
+    {   // up to 1.3.1 the zoom was in height
+        xml->removeAttribute ("stretch1"); xml->setAttribute ("zoom1", 6); juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        MakeLouderProcessor third; third.setStateInformation (old.getData(), (int) old.getSize()); check (third.stretch[1] == 1.0f, "a song saved with the old zoom opens at normal length");
+    }
 }
 
 void pictures (const juce::File& folder)
@@ -381,7 +387,8 @@ void pictures (const juce::File& folder)
     auto stage = [] (MakeLouderProcessor& p) { const float was[] = { 0.45f, 0.25f, 0.25f }; p.usePreset (1); int i = 0; for (auto* id : { ParamIDs::inflate, ParamIDs::clipGain, ParamIDs::limitGain }) p.apvts.getParameter (id)->setValueNotifyingHost (was[i++]); };
     snap ("preset", s, 2, stage); snap ("menu", s, 2, stage); snap ("longest", s, 1, [] (MakeLouderProcessor& p) { p.usePreset (3); p.apvts.getParameter (ParamIDs::clipStyle)->setValueNotifyingHost (0); });
     snap ("info", s, 2);
-    auto wide = [] (int one) { return [one] (MakeLouderProcessor& p) { for (int i = 0; i < 3; ++i) p.width[i] = i == one ? 556.0f : 262.0f; p.zoom[one] = 3; }; };
+    for (int by : { 2, 4 }) snap ("long-" + juce::String (by), s, 2, [by] (MakeLouderProcessor& p) { for (auto& z : p.stretch) z = (float) by; });
+    auto wide = [] (int one) { return [one] (MakeLouderProcessor& p) { for (int i = 0; i < 3; ++i) p.width[i] = i == one ? 556.0f : 262.0f; p.stretch[one] = 3; }; };
     s.output = -3; snap ("wide-inflate", s, 2, wide (0)); snap ("wide-clip", s, 2, wide (1)); snap ("wide-limit", s, 2, wide (2)); s.output = 0;
     s.clipFirst = true; snap ("clip-first", s, 1);
     s.clipFirst = false; s.clipOn = false; snap ("clip-off", s, 1);

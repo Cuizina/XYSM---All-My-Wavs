@@ -14,7 +14,7 @@ Windows. Works in Logic Pro and Ableton Live.
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Drag the edge of a graph | Widens that panel and narrows the others. Double-click an edge for equal widths. |
-| Drag the scale on the left of a graph up or down | Zooms, up to 8x. Inflate grows from silence, Clip and Limit around their ceiling. Double-click for normal size. |
+| Drag the scale on the left of a graph up or down | Makes the wave longer, up to 4x: from about 7 seconds across the graph to less than 2. The levels stay where they are. Double-click for normal length. |
 | Preset box | A click opens the ten presets, the arrows step through them. A preset picks the panels, their character and Protect 808, and sets Inflate's amount and both gains to zero. Everything else stays. A star means something it set was moved. They are listed in `Source/Presets.h`. |
 | Headphones | Hear the difference: plays only what the plug-in changes, with the loudness difference taken out. Rest the mouse on it for an explanation. |
 | dB added | The mint box: the gain dialled in, which is Inflate's "Added" reading plus Clip's and Limit's gain. A panel that is off counts 0. Ceilings and the output don't count. |

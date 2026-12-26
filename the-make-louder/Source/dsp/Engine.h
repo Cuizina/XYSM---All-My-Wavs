@@ -31,7 +31,7 @@ struct Column
 class Engine
 {
 public:
-    static constexpr double columnsPerSecond = 40.0;
+    static constexpr double columnsPerSecond = 160.0;
 
     void prepare (double sampleRate, int maxBlock, int channelCount)
     {

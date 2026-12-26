@@ -128,7 +128,7 @@ void MakeLouderProcessor::getStateInformation (juce::MemoryBlock& data)
 {
     if (auto xml = apvts.copyState().createXml())
     {
-        for (int i = 0; i < 3; ++i) { xml->setAttribute ("width" + juce::String (i), width[i].load()); xml->setAttribute ("zoom" + juce::String (i), zoom[i].load()); }
+        for (int i = 0; i < 3; ++i) { xml->setAttribute ("width" + juce::String (i), width[i].load()); xml->setAttribute ("stretch" + juce::String (i), stretch[i].load()); }
         xml->setAttribute ("preset", preset.load());
         copyXmlToBinary (*xml, data);
     }
@@ -143,8 +143,9 @@ void MakeLouderProcessor::setStateInformation (const void* data, int size)
             for (int i = 0; i < 3; ++i)
             {
                 w[i] = (float) xml->getDoubleAttribute ("width" + juce::String (i), panelsWidth / 3); sum += w[i];
-                zoom[i] = juce::jlimit (1.0f, 8.0f, (float) xml->getDoubleAttribute ("zoom" + juce::String (i), 1));
-                xml->removeAttribute ("width" + juce::String (i)); xml->removeAttribute ("zoom" + juce::String (i));
+                stretch[i] = juce::jlimit (1.0f, longest, (float) xml->getDoubleAttribute ("stretch" + juce::String (i), 1));
+                xml->removeAttribute ("width" + juce::String (i)); xml->removeAttribute ("stretch" + juce::String (i));
+                xml->removeAttribute ("zoom" + juce::String (i));        // up to 1.3.1, a zoom in height
             }
             preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); xml->removeAttribute ("preset");
             const bool fits = std::abs (sum - panelsWidth) < 1 && std::min ({ w[0], w[1], w[2] }) >= narrowest - 1;

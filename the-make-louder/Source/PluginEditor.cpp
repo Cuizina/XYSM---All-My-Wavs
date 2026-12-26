@@ -48,13 +48,24 @@ static void glass (juce::Graphics& g, Rect r, float corner, float light)
 
 void History::add (const Column& c)
 {
-    newest = (newest + 1) & 1023;
-    auto& s = slices[(size_t) newest];
+    auto& s = slices[(size_t) (++newest & 4095)];
     const int a = c.clipFirst ? 1 : 0;          // where Inflate sits in the path
     s.in[0] = c.stage[a];     s.out[0] = c.stage[a + 1];
     s.in[1] = c.beforeClip;   s.out[1] = c.stage[2 - a];
     s.in[2] = c.beforeLimit;  s.out[2] = c.stage[3];
     s.reduction = c.reduction;
+}
+
+History::Slice History::group (juce::int64 which, int size) const
+{
+    Slice most;
+    for (juce::int64 n = which * size; n < (which + 1) * size; ++n)
+    {
+        const auto& s = slices[(size_t) (n & 4095)];
+        for (int i = 0; i < 3; ++i) { most.in[i] = std::max (most.in[i], s.in[i]); most.out[i] = std::max (most.out[i], s.out[i]); }
+        most.reduction = std::min (most.reduction, s.reduction);
+    }
+    return most;
 }
 
 //==============================================================================
@@ -330,12 +341,7 @@ void StageView::widen (float by, const float (&from)[3])
     proc.width[which] = mine; proc.width[a] = least + spare * share; proc.width[b] = least + spare * (1 - share);
 }
 
-// Zoomed in, Inflate grows from silence, where it works. Clip and Limit grow around their line.
-float StageView::levelY (float level) const
-{
-    const float around = which == 0 ? 0.0f : dbToGain ((float) ceiling.getValue());
-    return floorY - unit * (around + (level - around) * proc.zoom[which]);
-}
+float StageView::levelY (float level) const { return floorY - unit * level; }
 
 void StageView::refresh (bool readings)
 {
@@ -345,9 +351,10 @@ void StageView::refresh (bool readings)
     if (readings)
     {
         float most = 0, sum = 0; int counted = 0;
-        for (int i = 1; i < 40; ++i)
+        const auto last = (history.newest + 1) / 4 - 1;
+        for (int i = 0; i < 40; ++i)        // the last second
         {
-            const auto& s = history.ago (i);
+            const auto s = history.group (last - i, 4);
             const float change = which == 2 ? s.reduction : s.out[which] / std::max (1.0e-6f, s.in[which]);
             if (s.in[which] < 0.001f) continue;
             const float db = gainToDb (change);
@@ -384,7 +391,7 @@ void StageView::mouseDown (const juce::MouseEvent& e)
     if (grabbed == name) { dragging = true; grabbedAt = e.getPosition().x; toFront (false); }
     else grabbedAt = e.getEventRelativeTo (getParentComponent()).getPosition().x;       // the panel itself moves
     for (int i = 0; i < 3; ++i) widthsThen[i] = proc.width[i];
-    zoomThen = proc.zoom[which];
+    stretchThen = proc.stretch[which];
     repaint();
 }
 
@@ -405,7 +412,7 @@ void StageView::mouseDrag (const juce::MouseEvent& e)
         widen ((grabbed == rightEdge ? moved : -moved) * (slot() == 1 ? 2.0f : 1.0f), widthsThen);
     }
     else if (grabbed == scale)
-        proc.zoom[which] = juce::jlimit (1.0f, 8.0f, zoomThen * std::pow (2.0f, (float) -e.getDistanceFromDragStartY() / 90.0f));
+        proc.stretch[which] = juce::jlimit (1.0f, MakeLouderProcessor::longest, stretchThen * std::pow (2.0f, (float) -e.getDistanceFromDragStartY() / 90.0f));
 }
 
 void StageView::mouseUp (const juce::MouseEvent& e) { dragging = false; grabbed = none; setHot (partAt (e.getPosition())); repaint(); }
@@ -413,7 +420,7 @@ void StageView::mouseUp (const juce::MouseEvent& e) { dragging = false; grabbed 
 void StageView::mouseDoubleClick (const juce::MouseEvent& e)
 {
     const auto p = partAt (e.getPosition());
-    if (p == scale) proc.zoom[which] = 1;
+    if (p == scale) proc.stretch[which] = 1;
     if (p == leftEdge || p == rightEdge) for (auto& w : proc.width) w = MakeLouderProcessor::panelsWidth / 3;
     grabbed = none;
 }
@@ -473,19 +480,25 @@ void StageView::paint (juce::Graphics& g)
             g.setColour (Look::grid);
             for (int i = 0; i < marked; ++i) g.fillRect (graph.withTrimmedLeft (34).withY (levelY (dbToGain (marks[i]))).withHeight (1));
 
-            const int count = (int) graph.getWidth() + 3, behind = juce::jlimit (0, 60, (int) std::ceil (history.newest - history.position));
-            const float shift = (float) (history.position + behind - history.newest);        // 0..1 of a slice
-            auto x = [&] (int i) { return graph.getX() + (float) i - 1.0f + shift; };
-            auto slice = [&] (int i) -> const History::Slice& { return history.ago (i + behind); };
+            // Normally four slices make a point. Stretched, the points get finer, so the wave gains detail.
+            const float stretch = proc.stretch[which];
+            const int size = stretch < 1.01f ? 4 : stretch <= 2.0f ? 2 : 1;
+            const float step = 0.25f * stretch * (float) size;      // from point to point
+            const auto newest = std::min ((history.newest + 1) / size - 1, (juce::int64) (history.position / size) + 1);
+            const int count = (int) (graph.getWidth() / step) + 4;
+            std::vector<History::Slice> points; points.reserve ((size_t) count);
+            for (int i = 0; i < count; ++i) points.push_back (history.group (newest - i, size));
+            const float start = graph.getX() - 1.0f + (float) (history.position / size - (double) newest) * step;
+            auto x = [&] (int i) { return i == 0 ? std::min (start, graph.getX() - 1.0f) : start + (float) i * step; };
+            auto slice = [&] (int i) -> const History::Slice& { return points[(size_t) i]; };
             // The louder of left and right, and of the wave's upward and downward swings.
             enum { incoming, outgoing, cut };
             const float roof = which > 0 ? dbToGain ((float) ceiling.getValue()) : 2.0f;
             auto shape = [&] (int kind)
             {
-                const float ground = std::max (floorY, levelY (0));
-                juce::Path p; p.startNewSubPath (x (0), ground);
+                juce::Path p; p.startNewSubPath (x (0), floorY);
                 for (int i = 0; i < count; ++i) { const auto& s = slice (i); p.lineTo (x (i), levelY (std::min (1.5f, kind == incoming || (kind == cut && s.in[which] > roof) ? s.in[which] : s.out[which]))); }
-                p.lineTo (x (count - 1), ground); p.closeSubPath(); return p;
+                p.lineTo (x (count - 1), floorY); p.closeSubPath(); return p;
             };
             const auto in = shape (incoming), out = shape (which == 0 ? outgoing : cut);
             // Lit from above: the loudest peaks are the brightest, in Clip and Limit right at the line.
@@ -521,21 +534,21 @@ void StageView::paint (juce::Graphics& g)
             if (which == 2)
             {
                 juce::Path p; p.startNewSubPath (x (0), graph.getY());
-                for (int i = 0; i < count; ++i) p.lineTo (x (i), graph.getY() + 1 + (1.0f - slice (i).reduction) * 130.0f * proc.zoom[which]);
+                for (int i = 0; i < count; ++i) p.lineTo (x (i), graph.getY() + 1 + (1.0f - slice (i).reduction) * 130.0f);
                 p.lineTo (x (count - 1), graph.getY()); p.closeSubPath();
                 g.setGradientFill (light); g.fillPath (p);
             }
 
-            // The scale. Dragging it up or down zooms.
+            // The scale. Dragging it up or down makes the wave longer or shorter.
             const bool busy = hot == scale || grabbed == scale;
             g.setColour (Look::well.withAlpha (busy ? 0.8f : 0.45f)); g.fillRect (graph.withWidth (34));
             g.setFont (Look::font (11.5f)); g.setColour (busy ? Look::change : Look::words);
             for (int i = 0; i < marked; ++i) g.drawText (decibels (marks[i], true).upToFirstOccurrenceOf (".", false, false), Rect (graph.getX(), levelY (dbToGain (marks[i])) - 8, 34, 16), Align::centred, false);
-            if (busy || proc.zoom[which] > 1.01f)
+            if (busy || stretch > 1.01f)
             {
                 const auto tag = Rect (graph.getX() + 40, floorY - 30, 44, 22);
                 g.setColour (Look::well.withAlpha (0.85f)); g.fillRoundedRectangle (tag, 6);
-                g.setColour (Look::words); g.drawText (juce::String (proc.zoom[which].load(), 1) + "x", tag, Align::centred, false);
+                g.setColour (Look::words); g.drawText (juce::String (stretch, 1) + "x", tag, Align::centred, false);
             }
         }
         else
@@ -748,14 +761,11 @@ void MakeLouderEditor::timerCallback()
 void MakeLouderEditor::step (double seconds)
 {
     proc.readColumns ([this] (const Column& c)
-    {
-        history.add (c);
-        if (history.newest == 0) history.position -= 1024;
-    });
+    { history.add (c); });
     // Slices arrive in lumps. Moving at an even pace a little behind them keeps the drift smooth.
-    const double gap = history.newest - history.position;
-    if (gap > 40 || seconds <= 0) history.position = history.newest;
-    else history.position = std::min ((double) history.newest, history.position + seconds * Engine::columnsPerSecond * (1.0 + 0.15 * (gap - 3.0)));
+    const double gap = ((double) history.newest - history.position) / Engine::columnsPerSecond;       // in seconds
+    if (gap > 1 || seconds <= 0) history.position = (double) history.newest;
+    else history.position = std::min ((double) history.newest, history.position + seconds * Engine::columnsPerSecond * (1.0 + 6.0 * (gap - 0.075)));
 
     sinceReading += seconds;
     const bool readings = sinceReading > 0.4 || seconds <= 0;

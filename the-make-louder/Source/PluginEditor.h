@@ -19,10 +19,11 @@ struct History
 {
     struct Slice { float in[3] = {}, out[3] = {}, reduction = 1; };     // Inflate, Clip, Limit
     void add (const Column&);
-    const Slice& ago (int n) const { return slices[(size_t) ((newest - n) & 1023)]; }
-    std::array<Slice, 1024> slices;
-    int newest = 0;
-    double position = 0;             // glides after `newest`, so the wave drifts evenly
+    // The highest levels in one group of `size` slices. Groups start at fixed slices, so a wave keeps its shape as it moves.
+    Slice group (juce::int64 which, int size) const;
+    std::array<Slice, 4096> slices;
+    juce::int64 newest = 4096;       // counts up from here
+    double position = 4096;          // glides after `newest`, so the wave drifts evenly
 };
 
 struct FlatLook : juce::LookAndFeel_V4
@@ -84,7 +85,7 @@ struct ListenButton : FlatButton, private juce::Timer
 
 // One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
 // Dragging the edge of a graph widens its panel and narrows the others. Dragging the scale on its
-// left up or down zooms. A double-click on either puts it back.
+// left up or down makes the wave longer or shorter. A double-click on either puts it back.
 struct StageView : juce::Component
 {
     StageView (int which, MakeLouderProcessor&, History&);
@@ -129,7 +130,7 @@ private:
     InfoMark info;
     Part hot = none, grabbed = none;
     int grabbedAt = 0;
-    float widthsThen[3] = {}, zoomThen = 1;
+    float widthsThen[3] = {}, stretchThen = 1;
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;

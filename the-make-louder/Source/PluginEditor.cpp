@@ -478,17 +478,19 @@ void StageView::paint (juce::Graphics& g)
             auto x = [&] (int i) { return graph.getX() + (float) i - 1.0f + shift; };
             auto slice = [&] (int i) -> const History::Slice& { return history.ago (i + behind); };
             // The louder of left and right, and of the wave's upward and downward swings.
-            auto shape = [&] (bool incoming)
+            enum { incoming, outgoing, cut };
+            const float roof = which > 0 ? dbToGain ((float) ceiling.getValue()) : 2.0f;
+            auto shape = [&] (int kind)
             {
                 const float ground = std::max (floorY, levelY (0));
                 juce::Path p; p.startNewSubPath (x (0), ground);
-                for (int i = 0; i < count; ++i) { const auto& s = slice (i); p.lineTo (x (i), levelY (std::min (1.5f, incoming ? s.in[which] : s.out[which]))); }
+                for (int i = 0; i < count; ++i) { const auto& s = slice (i); p.lineTo (x (i), levelY (std::min (1.5f, kind == incoming || (kind == cut && s.in[which] > roof) ? s.in[which] : s.out[which]))); }
                 p.lineTo (x (count - 1), ground); p.closeSubPath(); return p;
             };
-            const auto in = shape (true), out = shape (false);
-            // Lit from above: the loudest peaks are the brightest.
-            const auto body = fade (graph, which == 0 ? std::initializer_list<juce::Colour> { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) }
-                                                      : std::initializer_list<juce::Colour> { rgb (0x0ad2bb), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) });
+            const auto in = shape (incoming), out = shape (which == 0 ? outgoing : cut);
+            // Lit from above: the loudest peaks are the brightest, in Clip and Limit right at the line.
+            const auto body = fade (which == 0 ? graph : graph.withTop (std::min (levelY (roof), floorY - 1)), which == 0 ? std::initializer_list<juce::Colour> { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) }
+                                                      : std::initializer_list<juce::Colour> { rgb (0x14dec6), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) });
             const auto light = fade (graph, which == 2 ? std::initializer_list<juce::Colour> { rgb (0x7dfbf4), rgb (0x3df3dc), rgb (0x2bd9c4) }
                                                        : std::initializer_list<juce::Colour> { rgb (0x1fd9c0), rgb (0x8ffbf2), rgb (0x55ffe8), rgb (0x3dfbe0) });
             if (which == 0)             // what is added, on top of what came in
@@ -499,13 +501,19 @@ void StageView::paint (juce::Graphics& g)
             }
             else
             {
-                const float line = levelY (dbToGain ((float) ceiling.getValue()));
-                if (! diff) { g.setColour (Look::faint); g.fillPath (in); g.setGradientFill (body); g.fillPath (out); }
+                // A peak that goes over the line is drawn as one solid shape, cut by the line. What came out
+                // can end a little below it, and drawing that left a dim gap between the two parts.
+                const float line = levelY (roof);
+                if (! diff)
+                {
+                    juce::Graphics::ScopedSaveState below (g); g.reduceClipRegion (graph.withTop (line).getSmallestIntegerContainer());
+                    g.setColour (Look::faint); g.fillPath (in); g.setGradientFill (body); g.fillPath (out);
+                }
                 {
                     juce::Graphics::ScopedSaveState above (g);      // over the line: shaved off by Clip
                     g.reduceClipRegion (graph.withBottom (line).toNearestInt());
                     if (which == 1) g.setGradientFill (light); else g.setColour (rgb (0x05585b));
-                    g.fillPath (in);
+                    g.fillPath (which == 1 ? out : in);
                 }
                 g.setColour (Look::edge.withAlpha (0.18f)); g.fillRect (Rect (graph.getX(), line - 2, graph.getWidth(), 4));
                 g.setColour (Look::bright); g.fillRect (Rect (graph.getX(), line - 0.7f, graph.getWidth(), 1.4f));

@@ -154,7 +154,7 @@ juce::Slider::SliderLayout FlatLook::getSliderLayout (juce::Slider& s)
 }
 
 //==============================================================================
-FlatButton::FlatButton (const juce::String& words, bool p) : juce::Button (words), power (p)
+FlatButton::FlatButton (const juce::String& name, Kind k) : juce::Button (name), kind (k)
 {
     setClickingTogglesState (true);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -164,7 +164,20 @@ void FlatButton::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
     const bool on = getToggleState();
-    if (power)
+    if (kind == headphones)
+    {
+        const auto disc = r.reduced (1.5f);
+        if (on) { glow (g, disc, disc.getWidth() / 2, Look::mint, 1.5f, 0.3f); g.setGradientFill (fade (disc, { rgb (0x7dffdf), rgb (0x55ebc6) })); g.fillEllipse (disc); }
+        else glass (g, disc, disc.getWidth() / 2, 1.0f);
+        if (over) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillEllipse (disc); }
+        const auto c = r.getCentre(); juce::Path band;
+        band.addCentredArc (c.x, c.y + 1, 8.5f, 8.5f, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+        band.lineTo (c.x + 8.5f, c.y + 4); band.startNewSubPath (c.x - 8.5f, c.y + 1); band.lineTo (c.x - 8.5f, c.y + 4);
+        g.setColour (on ? Look::ink : Look::name); g.strokePath (band, { 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+        for (float side : { -1.0f, 1.0f }) g.fillRoundedRectangle (Rect (5, 9).withCentre ({ c.x + side * 7.2f, c.y + 5 }), 2);
+        return;
+    }
+    if (kind == power)
     {
         const bool lively = on && lit;
         const auto disc = r.reduced (1);
@@ -213,13 +226,25 @@ void InfoCard::paint (juce::Graphics& g)
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
     g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 11);
     g.setGradientFill (fade (r, { Look::edge, Look::line, rgb (0x6cc6d2) })); g.drawRoundedRectangle (r.reduced (0.5f), 11, 1.1f);
-    const auto& w = words[stage];
     juce::AttributedString text; text.setWordWrap (juce::AttributedString::byWord); text.setLineSpacing (3);
-    text.append (juce::String (w.low) + "\n", Look::font (14), Look::name);
-    text.append (juce::String (w.aboutLow) + "\n", Look::font (13), Look::words);
-    text.append ("\n", Look::font (4), Look::words);
-    text.append (juce::String (w.high) + "\n", Look::font (14), Look::name);
-    text.append (w.aboutHigh, Look::font (13), Look::words);
+    if (stage == difference)
+    {
+        text.append ("Hear the difference\n", Look::font (14), Look::name);
+        text.append ("Plays only what the plug-in changes, with the volume boost taken out.\n", Look::font (13), Look::words);
+        text.append ("\n", Look::font (4), Look::words);
+        text.append ("Inflate: the body and harmonics it brings up. Clip and Limit: mostly the peaks they take away.\n", Look::font (13), Look::words);
+        text.append ("\n", Look::font (4), Look::words);
+        text.append ("It's only for listening. Turn it off to hear your mix again.", Look::font (13), Look::words);
+    }
+    else
+    {
+        const auto& w = words[stage];
+        text.append (juce::String (w.low) + "\n", Look::font (14), Look::name);
+        text.append (juce::String (w.aboutLow) + "\n", Look::font (13), Look::words);
+        text.append ("\n", Look::font (4), Look::words);
+        text.append (juce::String (w.high) + "\n", Look::font (14), Look::name);
+        text.append (w.aboutHigh, Look::font (13), Look::words);
+    }
     if (stage == 1)
     {
         text.append ("\n", Look::font (13), Look::words); text.append ("\n", Look::font (4), Look::words);
@@ -243,7 +268,7 @@ StageView::StageView (int w, MakeLouderProcessor& p, History& h)
       amount (Fader::big, juce::String (words[w].name) + " " + juce::String (words[w].unit).toLowerCase()),
       feel (Fader::feel, juce::String (words[w].low) + " to " + words[w].high),
       ceiling (Fader::ceiling, juce::String (words[w].name) + " ceiling"),
-      power (juce::String (words[w].name) + " on", true),
+      power (juce::String (words[w].name) + " on", FlatButton::power),
       info (card),
       powerAttachment (p.apvts, words[w].on, power)
 {
@@ -279,7 +304,8 @@ void StageView::resized()
     ceiling.setBounds (w - 62, top, 58, juce::roundToInt (unit * (1.0f - dbToGain (-12))) + 24);
 }
 
-bool StageView::isOn() const { return value (words[which].on) > 0.5f && value (ParamIDs::bypass) < 0.5f; }
+bool StageView::isOn() const { return value (words[which].on) > 0.5f; }
+float StageView::added() const { return isOn() ? std::round ((which == 0 ? reading : value (words[which].amount)) * 10.0f) * 0.1f : 0.0f; }
 int StageView::slot() const { return which == 2 ? 2 : (value (ParamIDs::clipFirst) > 0.5f) ? 1 - which : which; }
 int StageView::homeX() const { return homeX (slot()); }
 int StageView::homeX (int s) const
@@ -546,14 +572,12 @@ MeterView::MeterView (MakeLouderProcessor& p) : proc (p)
 
 void MeterView::paint (juce::Graphics& g)
 {
-    {   // What Clip and Limit add, at the same peak level.
+    {   // The gain dialled in: Inflate's lift, Clip's gain and Limit's gain.
         const Rect box (18, 0, 84, 56);
-        const bool given = proc.apvts.getRawParameterValue (ParamIDs::bypass)->load() < 0.5f;
-        const float gained = given ? proc.gained.load() : 0.0f;
         g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 9);
         g.setColour (Look::bright.withAlpha (0.45f)); g.drawRoundedRectangle (box.reduced (0.6f), 9, 1.1f);
-        g.setColour (Look::ink); g.setFont (Look::font (22)); g.drawText ((gained < 0.05f ? juce::String ("0.0") : decibels (gained, true)), box.withHeight (38).translated (0, 1), Align::centred, false);
-        g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
+        g.setColour (Look::ink); g.setFont (Look::font (22)); g.drawText ((added < 0.05f ? juce::String ("0.0") : decibels (added, true)), box.withHeight (38).translated (0, 1), Align::centred, false);
+        g.setFont (Look::font (11.5f)); g.drawText ("dB added", box.withTop (box.getBottom() - 23), Align::centredTop, false);
     }
     g.addTransform (juce::AffineTransform::translation (0, 106));       // the LUFS meter, under the box
     const Rect tube (43, 0, 34, 360);        // on the middle of the box
@@ -598,7 +622,7 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
     { g.setGradientFill ({ c, x, y, c.withAlpha (0.0f), x + reach, y, true }); g.fillEllipse (x - reach, y - reach, reach * 2, reach * 2); };
     pool (rgb (0x0b4a86).withAlpha (0.16f), 0, 520, 420); pool (rgb (0x0b4a86).withAlpha (0.18f), r.getRight(), 330, 460);
     pool (rgb (0x0b7f8c).withAlpha (0.16f), 300, 860, 330); pool (rgb (0x0b7f8c).withAlpha (0.14f), 760, 870, 330);
-    glow (g, { 1186, 169, 84, 56 }, 9, Look::mint, 12, 0.10f);          // around the dB louder box
+    glow (g, { 1186, 169, 84, 56 }, 9, Look::mint, 12, 0.10f);          // around the dB added box
     glow (g, { 1211, 275, 34, 360 }, 7, Look::mint, 12, 0.07f);         // and the meter
     g.setColour (Look::edge.withAlpha (0.10f)); g.drawRect (r, 1.5f);
 
@@ -611,7 +635,7 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), inflate (0, p, history), clip (1, p, history), limit (2, p, history), meter (p),
-      differenceAttachment (p.apvts, ParamIDs::difference, difference), bypassAttachment (p.apvts, ParamIDs::bypass, bypass)
+      listenAttachment (p.apvts, ParamIDs::difference, listen)
 {
     setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
@@ -622,8 +646,8 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
     page.addAndMakeVisible (output); output.setBounds (1290, 0, 86, 700);
     page.addAndMakeVisible (meter); meter.setBounds (1168, 169, 120, 584);
-    page.addAndMakeVisible (difference); difference.setBounds (940, 22, 180, 44);
-    page.addAndMakeVisible (bypass); bypass.setBounds (1132, 22, 218, 44);
+    page.addAndMakeVisible (listen); listen.setBounds (1206, 94, 44, 44);      // in line with the power buttons
+    page.addChildComponent (listen.card); listen.card.setBounds (1066, 146, 268, 214);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
     setResizeLimits (822, 480, 2740, 1600);
@@ -666,5 +690,6 @@ void MakeLouderEditor::step (double seconds)
         s->refresh (readings);
     }
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();
+    meter.added = inflate.added() + clip.added() + limit.added();
     meter.repaint();
 }

@@ -10,14 +10,13 @@ Windows. Works in Logic Pro and Ableton Live.
 | Clip, Gain and ceiling | Pushes into the ceiling and shaves what is over it. Soft starts bending well below the ceiling, Hard cuts flat at it. |
 | Protect 808 | Off: Clip only shapes the wave. On: bass that is well over the line turns everything down a little first, so it stays clean. |
 | Limit, Gain and ceiling | Pushes into a true-peak ceiling. Smooth to Punchy sets how fast it lets go (about 60 to 4 ms, and never further than the bass allows) and how much it clips: nothing at Smooth, most at Punchy. |
-| Output | Level after Limit, down only (to -18 dB), so it can't push peaks back over the ceiling. The LUFS meter reads after it. The dB louder box doesn't change with it. |
+| Output | Level after Limit, down only (to -18 dB), so it can't push peaks back over the ceiling. The LUFS meter reads after it. |
 | Power buttons | Take one panel out. |
 | Drag Inflate or Clip by the name | Changes which comes first. Limit is always last. |
 | Drag the edge of a graph | Widens that panel and narrows the others. Double-click an edge for equal widths. |
 | Drag the scale on the left of a graph up or down | Zooms, up to 8x. Inflate grows from silence, Clip and Limit around their ceiling. Double-click for normal size. |
-| Hear the difference | Plays only what the plug-in changes, with the loudness difference taken out. |
-| Bypass at same loudness | Plays the untouched sound at the loudness of the processed one (3 second average). |
-| dB louder | The mint box: how much louder Clip and Limit make the song at the same peak level. It is the change in loudness less the change in peaks for each of the two, added up, over 1.5 seconds. Turning up alone reads 0. |
+| Headphones | Hear the difference: plays only what the plug-in changes, with the loudness difference taken out. Rest the mouse on it for an explanation. |
+| dB added | The mint box: the gain dialled in, which is Inflate's "Added" reading plus Clip's and Limit's gain. A panel that is off counts 0. Ceilings and the output don't count. |
 | LUFS | Bar: 400 ms. Big number: 3 s. White line and "Song": since playback started. Click to start over. |
 
 The graphs show the louder of left and right, and of the wave's upward and downward swings.

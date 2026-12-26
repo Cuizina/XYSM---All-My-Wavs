@@ -9,7 +9,7 @@ struct Settings
 {
     float inflate = 0, inflateStyle = 0.5f, clipGain = 0, clipCeiling = 0, clipStyle = 0.7f,
           limitGain = 0, limitCeiling = -1, limitStyle = 0.5f;
-    bool inflateOn = true, clipOn = true, limitOn = true, clipFirst = false, bypass = false, difference = false;
+    bool inflateOn = true, clipOn = true, limitOn = true, clipFirst = false, difference = false;
     float input = 0;
     bool protect = false;
     float output = 0;
@@ -50,7 +50,6 @@ public:
         for (auto& g : guard) g.prepare (rate, 0.001, true);
         for (auto& o : overs) o.prepare (rate, 0.03);
         for (auto& e : edge) e.prepare (rate, 0.00015);
-        clipGained.prepare (rate); limitGained.prepare (rate);
         lineSize = 1; while (lineSize < afterRide() + maxBlock + 1) lineSize *= 2;
         ridden.setSize (channels, lineSize); going.assign ((size_t) lineSize, 0.0f); held.assign ((size_t) lineSize, 1.0f);
         roofs.assign ((size_t) maxBlock, 0.0f); for (auto& e : edges) e.assign ((size_t) maxBlock, 0.0f);
@@ -58,7 +57,7 @@ public:
         dry.setSize (channels, delaySize);
         tapA.setSize (1, maxBlock); tapB.setSize (1, maxBlock); tapC.setSize (1, maxBlock); tapD.setSize (1, maxBlock);
         inMeter.prepare (rate); outMeter.prepare (rate);
-        match.prepare (rate, 0.25); bypassMix.prepare (rate); input.prepare (rate); output.prepare (rate); differenceMix.prepare (rate);
+        match.prepare (rate, 0.25); differenceMix.prepare (rate); input.prepare (rate); output.prepare (rate);
         columnLength = std::max (1, (int) std::lround (rate / columnsPerSecond));
         reset();
     }
@@ -75,8 +74,8 @@ public:
         for (auto& g : guard) g.reset();
         for (auto& o : overs) o.reset();
         for (auto& e : edge) { e.target = 0; e.snap(); }
-        clipGained.reset(); limitGained.reset(); dry.clear(); dryAt = 0; inMeter.reset(); outMeter.reset(); peakSeen = 0;
-        match.target = 1; match.snap(); bypassMix.snap(); input.snap(); output.snap(); differenceMix.snap(); column = {}; columnAt = 0;
+        dry.clear(); dryAt = 0; inMeter.reset(); outMeter.reset(); peakSeen = 0;
+        match.target = 1; match.snap(); differenceMix.snap(); input.snap(); output.snap(); column = {}; columnAt = 0;
     }
 
     int getLatency() const { return overDelay + limit[0].latency() + afterRide(); }
@@ -105,30 +104,21 @@ public:
 
         for (int i = 0; i < n; ++i)
         {
-            float x[2] = {}, plain[2] = {}, last = 1, before = 0, roof = 0;
-            for (int c = 0; c < channels; ++c)
-            {
-                x[c] = data[c][i];
-                plain[c] = dry.getSample (c, (dryAt + i - getLatency()) & mask);
-            }
-            for (int c = 0; c < channels; ++c) last = std::min (last, guard[c].process (x[c], before, roof));
+            float x[2] = {}, plain[2] = {}, out[2] = {}, last = 1, before = 0, roof = 0, loudest = 0;
+            for (int c = 0; c < channels; ++c) { x[c] = data[c][i]; last = std::min (last, guard[c].process (x[c], before, roof)); }
             const size_t then = (size_t) ((lineAt + i - afterRide()) & (lineSize - 1));
 
             // Both meters hear the output gain, so the loudness match between them doesn't move with it.
-            const float o = output.next(), plainOut[2] = { plain[0] * o, plain[1] * o }, out[2] = { x[0] * o, x[1] * o };
-            inMeter.add (plainOut, channels); outMeter.add (out, channels);
-            const float m = match.next(), b = bypassMix.next(), d = differenceMix.next();
-            float loudest = 0;
+            const float o = output.next(), m = match.next(), d = differenceMix.next();
             for (int c = 0; c < channels; ++c)
             {
                 loudest = std::max (loudest, std::abs (x[c]));
-                const float same = plain[c] * m;
-                float y = x[c] + d * (x[c] - same - x[c]);
-                y += b * (same - y);
-                data[c][i] = y * o;
+                plain[c] = o * dry.getSample (c, (dryAt + i - getLatency()) & mask);
+                out[c] = o * x[c];
+                data[c][i] = out[c] - d * m * plain[c];
             }
+            inMeter.add (plain, channels); outMeter.add (out, channels);
             peakSeen = std::max (peakSeen, loudest * o);
-            limitGained.out (x, channels, loudest);
 
             auto keep = [] (float& a, float v) { a = std::max (a, v); };
             keep (column.stage[0], tapA.getSample (0, i)); keep (column.stage[1], tapB.getSample (0, i));
@@ -139,16 +129,12 @@ public:
         }
         dryAt = (dryAt + n) & mask; lineAt = (lineAt + n) & (lineSize - 1);
 
-        // Same loudness for the untouched sound, from the last three seconds of both.
+        // How much louder the finished sound is, from the last three seconds of both. Taken out of the difference.
         if (inMeter.shortEnergy > 1.0e-7 && outMeter.shortEnergy > 1.0e-7)
             match.target = (float) std::sqrt (juce::jlimit (0.001, 100.0, outMeter.shortEnergy / inMeter.shortEnergy));
     }
 
-    // How many dB louder Clip and Limit let the song be without higher peaks.
-    float gained() const { return (now.clipOn ? clipGained.db : 0.0f) + (now.limitOn ? limitGained.db : 0.0f); }
-
     Loudness inMeter, outMeter;
-    Gained clipGained, limitGained;
     float peakSeen = 0;
 
 private:
@@ -161,22 +147,11 @@ private:
 
     static float top (const float* x, int ch) { return ch > 1 ? std::max (std::abs (x[0]), std::abs (x[1])) : std::abs (x[0]); }
 
-    // What Clip was given and what it made of it: the first of each lump of samples, and its peak.
-    struct Seen { float in[2] = {}, out[2] = {}, topIn = 0, topOut = 0; bool taken = false; };
-
-    void run (int which, float* x, float& middle, float& beforeClip, Seen* seen)
+    void run (int which, float* x, float& middle, float& beforeClip)
     {
         auto& s = shapers[which]; float pre[2] = {};
-        auto clip = [&]
-        {
-            const float in[2] = { x[0], x[1] };
-            s.clip.process (x, channels, pre);
-            if (seen == nullptr) return;
-            if (! seen->taken) { seen->taken = true; for (int c = 0; c < 2; ++c) { seen->in[c] = in[c]; seen->out[c] = x[c]; } }
-            seen->topIn = std::max (seen->topIn, top (in, channels)); seen->topOut = std::max (seen->topOut, top (x, channels));
-        };
-        if (which == 0) { s.inflate.process (x, channels); middle = top (x, channels); clip(); }
-        else            { clip(); middle = top (x, channels); s.inflate.process (x, channels); }
+        if (which == 0) { s.inflate.process (x, channels); middle = top (x, channels); s.clip.process (x, channels, pre); }
+        else            { s.clip.process (x, channels, pre); middle = top (x, channels); s.inflate.process (x, channels); }
         beforeClip = top (pre, channels);
     }
 
@@ -191,7 +166,7 @@ private:
         const float step = 1.0f / (0.02f * (float) (rate * factor));
         for (int i = 0; i < n; ++i)
         {
-            float a = 0, b = 0, p = 0, d = 0; Seen seen;
+            float a = 0, b = 0, p = 0, d = 0;
             for (int k = 0; k < factor; ++k)
             {
                 const int j = i * factor + k;
@@ -201,15 +176,14 @@ private:
                 if (fade > 0)
                 {
                     float old[2] = { x[0], x[1] }, u1, u2;
-                    run (1 - active, old, u1, u2, nullptr); run (active, x, mid, pre, &seen);
+                    run (1 - active, old, u1, u2); run (active, x, mid, pre);
                     for (int c = 0; c < channels; ++c) x[c] += fade * (old[c] - x[c]);
                     fade -= step;
                 }
-                else run (active, x, mid, pre, &seen);
+                else run (active, x, mid, pre);
                 b = std::max (b, mid); p = std::max (p, pre); d = std::max (d, top (x, channels));
                 for (int c = 0; c < channels; ++c) os[c][j] = x[c] - was[c];
             }
-            clipGained.in (seen.in, channels, seen.topIn); clipGained.out (seen.out, channels, seen.topOut);
             tapA.setSample (0, i, a); tapB.setSample (0, i, b); tapC.setSample (0, i, p); tapD.setSample (0, i, d);
         }
     }
@@ -227,7 +201,6 @@ private:
             const size_t at = (size_t) ((lineAt + i) & mask);
             float x[2] = {}, before[2] = {}, roof = 0;
             for (int c = 0; c < channels; ++c) x[c] = data[c][i];
-            limitGained.in (x, channels, top (x, channels));
             held[at] = 1;
             for (int c = 0; c < channels; ++c)
             {
@@ -280,8 +253,7 @@ private:
             g.gain.target = g.punch.target = 1.0f; g.on.target = now.limitOn || trim ? 1.0f : 0.0f;
             g.ceiling.target = dbToGain (trim ? now.clipCeiling : now.limitCeiling);
         }
-        input.target = dbToGain (now.input); output.target = dbToGain (now.output);
-        bypassMix.target = now.bypass ? 1.0f : 0.0f; differenceMix.target = now.difference ? 1.0f : 0.0f;
+        input.target = dbToGain (now.input); output.target = dbToGain (now.output); differenceMix.target = now.difference ? 1.0f : 0.0f;
     }
 
     Settings now;
@@ -297,6 +269,6 @@ private:
     juce::AudioBuffer<float> ridden;
     std::vector<float> going, held, roofs, edges[2];
     juce::AudioBuffer<float> dry, tapA, tapB, tapC, tapD;
-    Glide input, output, match, bypassMix, differenceMix;
+    Glide input, output, match, differenceMix;
     Column column;
 };

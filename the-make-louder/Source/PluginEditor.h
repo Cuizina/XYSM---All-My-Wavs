@@ -48,15 +48,17 @@ struct Fader : juce::Slider
 
 struct FlatButton : juce::Button
 {
-    FlatButton (const juce::String& words, bool power);
+    enum Kind { words, power, headphones };
+    FlatButton (const juce::String& name, Kind);
     void paintButton (juce::Graphics&, bool over, bool down) override;
-    const bool power;
+    const Kind kind;
     bool lit = true;
 };
 
 // A small "i". The card beside it explains both ends of a character slider while the mouse is on it.
 struct InfoCard : juce::Component
 {
+    static constexpr int difference = 3;      // instead of a stage
     explicit InfoCard (int stage);
     void paint (juce::Graphics&) override;
     const int stage;
@@ -68,6 +70,16 @@ struct InfoMark : juce::Component
     void mouseEnter (const juce::MouseEvent&) override { card.setVisible (true); card.toFront (false); repaint(); }
     void mouseExit (const juce::MouseEvent&) override { card.setVisible (false); repaint(); }
     InfoCard& card;
+};
+
+// Round, with headphones on it. Resting the mouse on it for a moment brings up a card that says what it does.
+struct ListenButton : FlatButton, private juce::Timer
+{
+    ListenButton() : FlatButton ("Hear the difference", headphones) {}
+    void mouseEnter (const juce::MouseEvent& e) override { FlatButton::mouseEnter (e); startTimer (700); }
+    void mouseExit (const juce::MouseEvent& e) override { FlatButton::mouseExit (e); stopTimer(); card.setVisible (false); }
+    void timerCallback() override { stopTimer(); card.setVisible (true); card.toFront (false); }
+    InfoCard card { InfoCard::difference };
 };
 
 // One panel: its slider, name, graph, and everything around it. Inflate and Clip are dragged by the name.
@@ -86,6 +98,7 @@ struct StageView : juce::Component
     void resized() override;
     void refresh (bool readings);
     bool isOn() const;
+    float added() const;             // the gain this panel adds, as its own number shows it. 0 when off
     int homeX() const;
     int homeWidth() const { return homeX (slot() + 1) - homeX(); }
     void widen (float by, const float (&from)[3]);
@@ -120,7 +133,7 @@ private:
     float reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;
-    FlatButton protect { "Protect 808", false };        // on Clip only
+    FlatButton protect { "Protect 808", FlatButton::words };        // on Clip only
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> protectAttachment;
 };
 
@@ -140,6 +153,7 @@ struct MeterView : juce::Component
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { proc.restartLoudness(); }
     MakeLouderProcessor& proc;
+    float added = 0;                 // by the three panels together
 };
 
 class MakeLouderEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -152,6 +166,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void showInfo() { inflate.showInfo(); clip.showInfo(); limit.showInfo(); }
+    ListenButton listen;
     void step (double seconds);         // brings everything up to date. Public for tests.
 
 private:
@@ -166,8 +181,7 @@ private:
     GainView input, output;
     StageView inflate, clip, limit;
     MeterView meter;
-    FlatButton difference { "Hear the difference", false }, bypass { "Bypass at same loudness", false };
-    juce::AudioProcessorValueTreeState::ButtonAttachment differenceAttachment, bypassAttachment;
+    juce::AudioProcessorValueTreeState::ButtonAttachment listenAttachment;
     double lastTime = 0, sinceReading = 1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MakeLouderEditor)

@@ -22,7 +22,7 @@ void apply (MakeLouderProcessor& p, const Settings& s)
     set (input, s.input); set (inflate, s.inflate); set (inflateStyle, s.inflateStyle); set (inflateOn, s.inflateOn);
     set (clipGain, s.clipGain); set (clipCeiling, s.clipCeiling); set (clipStyle, s.clipStyle); set (clipOn, s.clipOn);
     set (limitGain, s.limitGain); set (limitCeiling, s.limitCeiling); set (limitStyle, s.limitStyle); set (limitOn, s.limitOn);
-    set (clipFirst, s.clipFirst); set (bypass, s.bypass); set (difference, s.difference); set (protect, s.protect); set (output, s.output);
+    set (clipFirst, s.clipFirst); set (difference, s.difference); set (protect, s.protect); set (output, s.output);
 }
 Settings off() { Settings s; s.inflateOn = s.clipOn = s.limitOn = false; return s; }
 Settings only (int which, float amount, float style = 0.5f)
@@ -34,7 +34,7 @@ Settings only (int which, float amount, float style = 0.5f)
     return s;
 }
 
-struct Result { Buffer out; int latency; float whole, gained; };
+struct Result { Buffer out; int latency; float whole; };
 Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 512, std::function<void (MakeLouderProcessor&, int)> during = {})
 {
     MakeLouderProcessor p;
@@ -53,7 +53,7 @@ Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 51
     }
     Buffer out (2, in.getNumSamples());
     for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, b, c, late, in.getNumSamples());
-    return { out, late, p.whole, p.gained };
+    return { out, late, p.whole };
 }
 
 Buffer make (int n, std::function<float (int)> g) { Buffer b (2, n); for (int i = 0; i < n; ++i) { const float v = g (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; }
@@ -152,9 +152,14 @@ void sound()
         Settings s; s.inflate = 0.4f; s.clipGain = s.limitGain = 4; auto full = run (s, song); s.output = -6; auto low = run (s, song);
         full.out.applyGain (dbToGain (-6)); check (worstDifference (low.out, full.out) < -100, "output gain turns the finished sound down by exactly that much");
         check (std::abs (full.whole - low.whole - 6) < 0.05, "the LUFS meter reads after the output (" + f (full.whole) + " to " + f (low.whole) + ")");
-        check (std::abs (full.gained - low.gained) < 0.001, "the dB louder box doesn't move with the output");
-        s.bypass = true; s.output = 0; auto flat = run (s, song); s.output = -6; auto under = run (s, song);
-        flat.out.applyGain (dbToGain (-6)); check (worstDifference (under.out, flat.out) < -90, "bypass follows the output too");
+    }
+    {
+        auto same = off(); same.difference = true; const auto nothing = run (same, song).out; check (nothing.getMagnitude (4 * sec, 3 * sec) < 1.0e-4f, "the difference is silent when nothing changes");
+        // What is heard plus the untouched sound, at one level, has to be the finished sound again.
+        Settings s; s.inflate = 0.4f; s.clipGain = s.limitGain = 4; const auto full = run (s, song).out; s.difference = true; const auto heard = run (s, song).out;
+        double xy = 0, xx = 0, off = 0; for (int i = 5 * sec; i < 6 * sec; ++i) { const double x = song.getSample (0, i); xy += x * (full.getSample (0, i) - heard.getSample (0, i)); xx += x * x; }
+        for (int i = 5 * sec; i < 6 * sec; ++i) off = std::max (off, std::abs (full.getSample (0, i) - heard.getSample (0, i) - xy / xx * song.getSample (0, i)));
+        check (std::abs (gainToDb ((float) (xy / xx)) - (loudness (full) - loudness (song))) < 0.3 && off < 0.02, "the difference is the finished sound less the untouched one, " + f (gainToDb ((float) (xy / xx))) + " dB up to match");
     }
     std::cout << "Inflate\n";
     for (float st : { 0.0f, 0.5f, 1.0f })
@@ -206,16 +211,8 @@ void sound()
         }
     }
 
-    std::cout << "Louder by, sides, and Protect 808\n";
+    std::cout << "Sides and Protect 808\n";
     {
-        // The box counts what Clip and Limit take off the peaks and nothing else.
-        auto hot = song; hot.applyGain (dbToGain (1)); Settings s; s.clipStyle = 1; s.limitStyle = 0;
-        s.limitCeiling = 0; s.limitGain = 0; auto quiet = song; quiet.applyGain (dbToGain (-9)); s.clipGain = 4; s.limitGain = 3; const float plain = run (s, quiet).gained;
-        check (plain < 0.1f, "turning up with nothing over reads " + f (plain, 2) + " dB");
-        s.clipGain = s.limitGain = 0; s.clipCeiling = -1; s.limitCeiling = -2; const float two = run (s, hot).gained;
-        check (std::abs (two - 2) < 0.35, "Clip taking 1 dB and Limit taking 1 dB reads " + f (two, 2) + " dB");
-        s.inflate = 0.5f; s.clipOn = s.limitOn = false; const float none = run (s, hot).gained; check (none == 0, "Inflate alone reads " + f (none, 2) + " dB");
-
         // Loud on the left only: the right must come through untouched.
         auto left = song; left.applyGain (0, 0, left.getNumSamples(), 1.0f); left.applyGain (1, 0, left.getNumSamples(), 0.2f);
         for (float st : { 0.0f, 1.0f })
@@ -237,9 +234,6 @@ void sound()
         Settings s; s.inflate = 0.5f; s.clipGain = 3; s.clipCeiling = -1; s.limitGain = 3; s.clipFirst = first;
         auto o = run (s, song); note (juce::String (first ? "Clip, Inflate, Limit" : "Inflate, Clip, Limit") + ": " + f (loudness (song)) + " to " + f (loudness (o.out)) + " LUFS, true peak " + f (truePeakDb (o.out), 2) + ", crest " + f (crest (o.out)));
         check (truePeakDb (o.out) <= -0.95, "ceiling holds"); check (std::abs (o.whole - loudness (o.out)) < 0.3, "meter agrees with the sound");
-        auto same = s; same.bypass = true; auto q = run (same, song).out; Buffer end (2, 3 * sec), endOut (2, 3 * sec);
-        for (int c = 0; c < 2; ++c) { end.copyFrom (c, 0, q, c, 5 * sec - 100, 3 * sec); endOut.copyFrom (c, 0, o.out, c, 5 * sec - 100, 3 * sec); }
-        check (std::abs (loudness (end) - loudness (endOut)) < 0.5, "bypass plays at the same loudness (" + f (loudness (end) - loudness (endOut), 2) + " dB apart)");
     }
     {   // Same loudness, only the release differs.
         auto hits = [] (const Buffer& x) { double hit = 0, rest = 0; for (int i = 4 * sec; i < 8 * sec; ++i) { const int k = i % (sec / 2); const double e = x.getSample (0, i) * x.getSample (0, i); if (k < 480) hit += e / 480; else if (k > 9600) rest += e / (sec / 2 - 9600); } return 10 * std::log10 (hit / rest); };
@@ -262,7 +256,7 @@ void sound()
         Settings s; s.inflate = 0.6f; s.clipGain = 6; s.clipCeiling = -4; s.limitGain = 3;
         auto flip = [] (const char* id) { return [id] (MakeLouderProcessor& p, int at) { if (at == 72000) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.0f : 1.0f); } }; };
         note ("steady " + f (tick ({}, s)));
-        for (auto* id : { ParamIDs::clipFirst, ParamIDs::inflateOn, ParamIDs::clipOn, ParamIDs::limitOn, ParamIDs::bypass, ParamIDs::clipGain }) { auto after = s; if (juce::String (id) == ParamIDs::clipGain) after.clipGain = 12; const double t = tick (flip (id), s); check (t < std::max (-55.0, tick ({}, after) + 1), juce::String ("no tick when changing ") + id + " (" + f (t) + " dB)"); }
+        for (auto* id : { ParamIDs::clipFirst, ParamIDs::inflateOn, ParamIDs::clipOn, ParamIDs::limitOn, ParamIDs::clipGain }) { auto after = s; if (juce::String (id) == ParamIDs::clipGain) after.clipGain = 12; const double t = tick (flip (id), s); check (t < std::max (-55.0, tick ({}, after) + 1), juce::String ("no tick when changing ") + id + " (" + f (t) + " dB)"); }
     }
 
     std::cout << "Rates and blocks\n";
@@ -309,6 +303,32 @@ void hands()
     drag (1, { (float) view[1]->getX() + 110, 500 }, { 0, -90 }); check (std::abs (p.zoom[1] - 2) < 0.05f && p.zoom[0] == 1.0f, "dragging the scale up zooms that graph (" + f (p.zoom[1]) + "x)");
     drag (0, { (float) view[0]->getX() + 110, 120 }, { 400, 0 }); check (p.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f && view[1]->getX() < view[0]->getX() && tiled(), "with uneven widths, Inflate still drags past Clip");
 
+    {   // The box is the sum of what the three panels say.
+        MakeLouderProcessor q; std::unique_ptr<juce::AudioProcessorEditor> window (q.createEditor()); auto& w = *dynamic_cast<MakeLouderEditor*> (window.get());
+        q.setPlayConfigDetails (2, 2, sec, 480); q.prepareToPlay (sec, 480); const auto song = beat (3 * sec);
+        MeterView* box = nullptr; StageView* lift = nullptr;
+        for (auto* c : w.getChildComponent (0)->getChildren()) { if (auto* m = dynamic_cast<MeterView*> (c)) box = m; if (auto* v = dynamic_cast<StageView*> (c)) if (v->which == 0) lift = v; }
+        auto read = [&] (const Settings& s)
+        {
+            apply (q, s); q.reset(); auto b = song; juce::MidiBuffer midi;
+            for (int at = 0; at < b.getNumSamples(); at += 480) { Buffer part (b.getArrayOfWritePointers(), 2, at, 480); q.processBlock (part, midi); w.step (0.01); }
+            w.step (0); return box->added;
+        };
+        Settings s; check (read (s) == 0, "the box reads 0 with nothing dialled in");
+        s.limitGain = 5; check (std::abs (read (s) - 5) < 0.001, "+5 on Limit adds exactly 5 to the box");
+        s.clipGain = 3; s.clipCeiling = -1; check (std::abs (read (s) - 8) < 0.001, "and +3 on Clip adds 3 more, whatever its ceiling");
+        s.inflate = 0.5f; const float all = read (s); check (lift->added() > 0.5f && std::abs (all - 8 - lift->added()) < 0.001, "Inflate adds what its own panel says (" + f (lift->added()) + ", box " + f (all) + ")");
+        s.output = -6; check (std::abs (read (s) - all) < 0.001, "the output leaves the box alone");
+        s.inflateOn = s.limitOn = false; check (std::abs (read (s) - 3) < 0.001, "a panel that is off counts nothing");
+    }
+    {   // Songs from before 1.3.1 may have been saved with the old bypass on.
+        MakeLouderProcessor plain, old; Settings s; s.clipGain = 4; s.limitGain = 3; apply (plain, s); apply (old, s);
+        old.apvts.getParameter ("bypass")->setValueNotifyingHost (1);
+        juce::MemoryBlock song; old.getStateInformation (song); MakeLouderProcessor opened; opened.setStateInformation (song.getData(), (int) song.getSize());
+        auto play = [] (MakeLouderProcessor& q) { q.setPlayConfigDetails (2, 2, sec, 512); q.prepareToPlay (sec, 512); auto b = beat (2 * sec); juce::MidiBuffer midi; for (int at = 0; at + 512 <= b.getNumSamples(); at += 512) { Buffer part (b.getArrayOfWritePointers(), 2, at, 512); q.processBlock (part, midi); } return b; };
+        check (opened.apvts.getRawParameterValue ("bypass")->load() > 0.5f && worstDifference (play (opened), play (plain)) < -120, "a song saved with the old bypass on plays normally");
+    }
+
     juce::MemoryBlock saved; p.getStateInformation (saved); MakeLouderProcessor again; again.setStateInformation (saved.getData(), (int) saved.getSize());
     check (std::abs (again.width[1] - p.width[1]) < 0.01f && std::abs (again.zoom[1] - p.zoom[1]) < 0.01f && again.apvts.getRawParameterValue (ParamIDs::clipFirst)->load() > 0.5f, "widths, zoom and order are saved with the song");
 }
@@ -324,6 +344,7 @@ void pictures (const juce::File& folder)
         for (int at = 0; at < song.getNumSamples(); at += 480) { Buffer view (song.getArrayOfWritePointers(), 2, at, 480); p.processBlock (view, midi); dynamic_cast<MakeLouderEditor*> (e.get())->step (0.01); }
         dynamic_cast<MakeLouderEditor*> (e.get())->step (0.0);
         if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
+        if (name == "difference") dynamic_cast<MakeLouderEditor*> (e.get())->listen.timerCallback();
         e->createComponentSnapshot (e->getLocalBounds(), true, scale);        // the background is drawn once and kept
         const auto t = juce::Time::getMillisecondCounterHiRes(); auto image = e->createComponentSnapshot (e->getLocalBounds(), true, scale);
         note (name + ": full repaint " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms");
@@ -335,7 +356,7 @@ void pictures (const juce::File& folder)
     s.output = -3; snap ("wide-inflate", s, 2, wide (0)); snap ("wide-clip", s, 2, wide (1)); snap ("wide-limit", s, 2, wide (2)); s.output = 0;
     s.clipFirst = true; snap ("clip-first", s, 1);
     s.clipFirst = false; s.clipOn = false; snap ("clip-off", s, 1);
-    s.clipOn = true; s.difference = true; snap ("difference", s, 1);
+    s.clipOn = true; s.difference = true; snap ("difference", s, 2);
     snap ("new", Settings(), 1);
 }
 }

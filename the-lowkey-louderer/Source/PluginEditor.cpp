@@ -256,7 +256,7 @@ StageView::StageView (int w, LowkeyProcessor& p, History& h, Layout& l)
         sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, id, *fader));
     };
     addAndMakeVisible (shaft); shaft.setBounds (0, 146, inset, 500); shaft.setInterceptsMouseClicks (false, true);
-    add (amount, shaft, Fader::big, w == 0 ? ParamIDs::lift : ParamIDs::push, w == 0 ? "Lift amount" : "Limit gain"); amount->setBounds (middle - 20, 38, 40, 220);
+    add (amount, shaft, Fader::big, w == 0 ? ParamIDs::lift : ParamIDs::push, w == 0 ? "Lift amount" : "Limit gain"); amount->setBounds (middle - 20, 262, 40, 220);      // ends level with input and output
     if (w == 1) add (ceiling, *this, Fader::ceiling, ParamIDs::ceiling, "Limit ceiling");
     setSize ((int) LowkeyProcessor::usual[w], height);
 }
@@ -288,7 +288,7 @@ void StageView::refresh (bool readings)
 {
     const bool on = isOn();
     if (amount->lit != on) repaint();
-    amount->lit = on; amount->setTopLeftPosition (middle - 20, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount->setVisible (shown.open[which] > 0);
+    amount->lit = on; amount->setTopLeftPosition (middle - 20, 262 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount->setVisible (shown.open[which] > 0);
     if (head.power.lit != on) { head.power.lit = on; head.repaint(); }
     if (ceiling) ceiling->setVisible (on && shown.open[which] > 0.99f && graph().getWidth() >= 170);
     if (readings)
@@ -301,7 +301,7 @@ void StageView::refresh (bool readings)
             float least = 1; for (int i = 0; i < 40; ++i) least = std::min (least, history.group (last - i, 4).reduction);        // the last second
             reading = gainToDb (least);
         }
-        repaint (inset, 676, getWidth() - inset, 36); repaint (0, 146, inset, 38);
+        repaint (inset, 676, getWidth() - inset, 36); repaint (0, 370, inset, 38);
     }
     repaint (graph().toNearestInt().expanded (2));
 }
@@ -379,8 +379,8 @@ void StageView::paint (juce::Graphics& g)
         g.reduceClipRegion (0, 146, width, height);
         g.addTransform (juce::AffineTransform::translation (0, (shown.open[which] - 1) * 528));
     }
-    g.setColour (Look::words); g.setFont (Look::font (13.5f)); g.drawText (decibels ((float) amount->getValue(), true) + " dB", middle - 34, 150, 68, 30, Align::centred, false);
-    g.setColour (Look::quiet); g.setFont (Look::font (11)); g.drawText (which == 0 ? "AMOUNT" : "GAIN", middle - 34, 409, 68, 20, Align::centred, false);
+    g.setColour (Look::words); g.setFont (Look::font (13.5f)); g.drawText (decibels ((float) amount->getValue(), true) + " dB", middle - 34, 374, 68, 30, Align::centred, false);
+    g.setColour (Look::quiet); g.setFont (Look::font (10.4f)); g.drawText (which == 0 ? "AMOUNT" : "GAIN", middle - 34, 636, 68, 20, Align::centred, false);
 
     if (graph.getWidth() < 38) return;        // on its way in or out
     juce::Path box; box.addRoundedRectangle (graph, 13);

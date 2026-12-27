@@ -156,7 +156,7 @@ struct FeelView : juce::Component
     FeelView (LowkeyProcessor&, InfoCard&);
     void paint (juce::Graphics&) override;
     // The middle of the slider is the middle of this.
-    static constexpr int track = 268, toLeft = track / 2 + 35, toRight = track / 2 + 76;
+    static constexpr int track = 214, toLeft = track / 2 + 35, toRight = track / 2 + 76;
     Fader slider;
     InfoMark info;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
@@ -212,9 +212,9 @@ private:
     Layout shown;
     juce::SharedResourcePointer<FlatLook> look;
     Backdrop backdrop;
-    GainView input, output;
 
 public:
+    GainView input, output;
     StageView lift, limit;
     FeelView feel;
     InfoMark liftInfo;

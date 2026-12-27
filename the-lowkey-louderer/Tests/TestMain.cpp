@@ -255,13 +255,13 @@ void hands()
     }
     {
         auto on = [&] (StageView& s) { return e.page.getLocalArea (s.amount.get(), s.amount->getLocalBounds()); }; const auto a = on (e.lift), b = on (e.limit);
-        check (a.getY() == 184 && a.getHeight() == 220 && b.getY() == a.getY() && b.getHeight() == a.getHeight(), "Lift's and Limit's sliders are the same size, at the same height");
+        check (a.getBottom() == e.page.getLocalArea (&e.input.gain, e.input.gain.getLocalBounds()).getBottom() && a.getHeight() == 220 && b.getY() == a.getY() && b.getHeight() == a.getHeight(), "Lift's and Limit's sliders are the same size, and end level with the input");
         check (a.getCentreX() - 78 == 28 && b.getCentreX() * 2 == e.lift.getRight() * 2 + 72, "and Limit's stands halfway between the graphs");
     }
     {
         auto middle = [&] { const auto b = e.page.getLocalArea (&e.feel, e.feel.slider.getBounds()); return b.getX() + b.getRight(); };       // twice, to stay whole
         auto line = [&] { return 2 * (e.lift.getRight() + e.limit.inset / 2); };
-        check (middle() == line() && e.feel.slider.getWidth() == 268, "the Soft to Hard slider is exactly half under each graph");
+        check (middle() == line() && e.feel.slider.getWidth() == 214, "the Soft to Hard slider is exactly half under each graph");
         p.width[0] = 520; p.width[1] = 368; e.step (0); check (middle() == line(), "and follows the line between them");
     }
     for (float w = 300; w <= 588; w += 6) { p.width[0] = w; p.width[1] = 888 - w; e.step (0); if (! apart()) { check (false, "names overlap at " + f (w)); break; } }

@@ -540,8 +540,8 @@ void PeakView::step (double seconds)
 void PeakView::paint (juce::Graphics& g)
 {
     const float peak = proc.peak; const bool over = peak > 1.0f;
-    g.setColour (Look::bright); g.setFont (Look::font (14.4f)); g.drawText ("Peak", 0, 0, 44, 28, Align::centred, false);
-    const Rect light (15, 36, 14, 8), tube (15, 50, 14, 324);
+    g.setColour (Look::bright); g.setFont (Look::font (14.4f)); g.drawText ("Peak", Rect (0, 3.2f, 44, 28.8f), Align::centred, false);
+    const Rect light (15, 63, 14, 7), tube (15, 73, 14, 164);      // together exactly as tall as the output's track
     if (over) glow (g, light, 3, Look::red, 6, 0.45f);
     g.setColour (over ? Look::red : rgb (0x0a3246)); g.fillRoundedRectangle (light, 3);
     g.setColour (over ? Look::red.brighter (0.5f) : rgb (0x2a6379)); g.drawRoundedRectangle (light.reduced (0.5f), 3, 1);
@@ -556,8 +556,8 @@ void PeakView::paint (juce::Graphics& g)
     }
     g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 4, 1.1f);
     g.setColour (Look::quiet); g.setFont (Look::font (10));
-    for (int db : { 0, -6, -12, -18, -24, -30 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 32, juce::jmax (44, juce::roundToInt (y ((float) db)) - 7), 22, 14, Align::centredLeft, false);
-    g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (13)); g.drawText (peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"), 0, 380, 44, 20, Align::centred, false);
+    for (int db : { 0, -6, -12, -18, -24, -30 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 32, juce::roundToInt (y ((float) db)) - (db == 0 ? 5 : 7), 22, 14, Align::centredLeft, false);
+    g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (12)); g.drawText (peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"), Rect (0, 33.6f, 44, 24), Align::centred, false);
 }
 
 //==============================================================================
@@ -600,7 +600,7 @@ LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
     page.addAndMakeVisible (output); output.setBounds (969, 0, 86, 700);        // under the dB louder box, level with the input
     page.addAndMakeVisible (louder); louder.setBounds (998, 169, 76, 50);
-    page.addAndMakeVisible (peak); peak.setBounds (1041, 246, 56, 404);     // its number is level with the word under the output
+    page.addAndMakeVisible (peak); peak.setBounds (1041, 390, 56, 242);     // level with the output, words and all
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
     setResizeLimits (664, 480, 2212, 1600);

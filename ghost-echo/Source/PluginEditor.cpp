@@ -138,6 +138,18 @@ namespace
         g.fillRoundedRectangle (r.reduced (3.0f), corner - 3.0f);
     }
 
+    // From 0 to 1 between two moments, starting and landing gently.
+    float glide (double now, double from, double to)
+    {
+        const double t = juce::jlimit (0.0, 1.0, (now - from) / (to - from));
+        return (float) (t * t * t * (t * (t * 6.0 - 15.0) + 10.0));
+    }
+
+    // The scene, in seconds: the smoke at the beanie goes, then the lights, then the film
+    // runs, then everything comes back and Formant wakes up.
+    constexpr float logoScale = 17.0f / 242.0f;
+    constexpr double filmStart = 277.0 / 60.0 - 3.25, lightsOut = 1.35, allBlack = 2.4, lightsOn = 13.6, allBack = 14.6;
+
     void prepareSlider (juce::Slider& s)
     {
         s.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
@@ -276,7 +288,7 @@ void GhostKnob::paint (juce::Graphics& g)
 
 // ---- Fader ------------------------------------------------------------------
 
-GhostFader::GhostFader (const Layout::Fader& f) : place (f)
+GhostFader::GhostFader (const Layout::Fader& f, bool bothWays) : place (f), twoWay (bothWays)
 {
     prepareSlider (*this);
     setSliderStyle (f.horizontal ? juce::Slider::LinearHorizontal : juce::Slider::LinearVertical);
@@ -293,8 +305,13 @@ juce::Rectangle<float> GhostFader::getArea() const
 void GhostFader::paint (juce::Graphics& g)
 {
     useDesignPixels (g, *this, getArea());
+    paintAt (g, (float) valueToProportionOfLength (getValue()));
+}
+
+void GhostFader::paintAt (juce::Graphics& g, float v)
+{
+    juce::Graphics::ScopedSaveState whole (g);
     g.addTransform (juce::AffineTransform::translation (place.x, place.y));
-    const float v = (float) valueToProportionOfLength (getValue());
     const float travel = faderTravel * place.length;
     const float y = travel * (0.5f - v);
 
@@ -322,10 +339,11 @@ void GhostFader::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff020102));
     g.fillRoundedRectangle (slot.reduced (6.6f, 7.0f), 5.2f);
 
-    // Light, from the bottom up to the handle
+    // Light, from the bottom (or the middle) to the handle
     const float bottom = travel * 0.5f + 16.0f;
     {
-        const juce::Rectangle<float> light (-3.7f, y, 7.4f, bottom - y);
+        const auto light = twoWay ? juce::Rectangle<float>::leftTopRightBottom (-3.7f, juce::jmin (0.0f, y), 3.7f, juce::jmax (0.0f, y))
+                                  : juce::Rectangle<float> (-3.7f, y, 7.4f, bottom - y);
         for (int i = 0; i < 8; ++i)
         {
             const float grow = 15.0f - 1.9f * (float) i;
@@ -360,6 +378,120 @@ void GhostFader::paint (juce::Graphics& g)
     g.fillRoundedRectangle (mark.expanded (1.0f), 3.9f);
     g.setGradientFill (silver (mark.getY(), mark.getBottom() + 10.0f));
     g.fillRoundedRectangle (mark, 2.9f);
+}
+
+// ---- Formant ------------------------------------------------------------------
+
+FormantFader::FormantFader() : GhostFader (Layout::formant, true) {}
+
+juce::Rectangle<float> FormantFader::getArea() const
+{
+    auto r = GhostFader::getArea().expanded (0.0f, 6.0f);
+    return r.withLeft (formantWordX - 28.0f);
+}
+
+bool FormantFader::hitTest (int x, int)
+{
+    return (float) x > ((place.x - 40.0f) - getArea().getX()) * (float) getWidth() / getArea().getWidth();
+}
+
+void FormantFader::mouseDown (const juce::MouseEvent& e)
+{
+    setWake (wakeLength);
+    GhostFader::mouseDown (e);
+}
+
+void FormantFader::setWake (double seconds)
+{
+    seconds = juce::jlimit (0.0, wakeLength, seconds);
+    if (seconds != std::exchange (wake, seconds))
+        repaint();
+    if (wake >= wakeLength)
+        glow = {};
+}
+
+void FormantFader::paintWord (juce::Graphics& g)
+{
+    const juce::String word ("FORMANT");
+    const auto font = static_cast<GhostLook&> (getLookAndFeel()).fontWithCapHeight (place.labelHeight);
+    for (int i = 0; i < word.length(); ++i)
+    {
+        juce::GlyphArrangement one;
+        one.addLineOfText (font, word.substring (i, i + 1), 0.0f, 0.0f);
+        juce::Path p;
+        one.createPath (p);
+        const float y = place.y + ((float) i - 3.0f) * formantWordPitch;
+        g.setGradientFill (silver (y - place.labelHeight * 0.4f, y + place.labelHeight * 0.5f));
+        g.fillPath (p, juce::AffineTransform::translation (formantWordX - p.getBounds().getCentreX(), y + place.labelHeight * 0.5f));
+    }
+}
+
+void FormantFader::paint (juce::Graphics& g)
+{
+    const auto area = getArea();
+    useDesignPixels (g, *this, area);
+    const float value = (float) valueToProportionOfLength (getValue());
+    if (wake >= wakeLength)
+    {
+        paintWord (g);
+        paintAt (g, value);
+        return;
+    }
+
+    // Up to the top, down to the bottom, and home.
+    const auto u = wake;
+    const float at = 0.5f + 0.5f * glide (u, 1.25, 1.95) - glide (u, 2.0, 2.95) + value * glide (u, 3.0, 3.7);
+
+    // A soft light that everything gives off as it comes on: made once, small, and stretched.
+    if (glow.isNull())
+    {
+        const int w = juce::roundToInt (area.getWidth() * 0.5f), h = juce::roundToInt (area.getHeight() * 0.5f);
+        juce::Image shape (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+        {
+            juce::Graphics s (shape);
+            s.addTransform (juce::AffineTransform::translation (-area.getX(), -area.getY()).scaled (0.5f));
+            paintWord (s);
+            paintAt (s, 0.5f);
+        }
+        juce::ImageConvolutionKernel blur (13);
+        blur.createGaussianBlur (4.5f);
+        blur.setOverallSum (1.0f);
+        glow = shape.createCopy();
+        blur.applyToImage (glow, shape, shape.getBounds());
+    }
+
+    const float front = area.getBottom() - (area.getHeight() + 14.0f) * glide (u, 0.05, 1.0);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        if (front > area.getY() - 14.0f)
+        {
+            // Below the climbing light everything shows, with a soft edge.
+            const float below = juce::jmax (1.0f, area.getBottom() - front);
+            juce::Image mask (juce::Image::ARGB, 1, juce::jmax (1, juce::roundToInt (below)), true, juce::SoftwareImageType());
+            for (int y = 0; y < mask.getHeight(); ++y)
+                mask.setPixelAt (0, y, juce::Colours::white.withAlpha (juce::jmin (1.0f, (float) y / 14.0f)));
+            g.reduceClipRegion (mask, juce::AffineTransform::scale (area.getWidth(), below / (float) mask.getHeight()).translated (area.getX(), front));
+        }
+        paintWord (g);
+        paintAt (g, at);
+        const auto pulse = (float) (0.63 * std::exp (-juce::square ((u - 1.1) / 0.32)));
+        if (pulse > 0.01f)
+        {
+            g.setColour (cyan.withAlpha (pulse));
+            g.drawImage (glow, area, juce::RectanglePlacement::stretchToFit, true);
+        }
+    }
+
+    const float beam = 0.75f * (float) juce::jmin (1.0, u / 0.2) * (1.0f - glide (u, 0.9, 1.35));
+    if (beam > 0.01f)
+    {
+        g.addTransform (juce::AffineTransform::scale (1.7f, 1.0f, place.x, front));
+        juce::ColourGradient light (cyan.withAlpha (beam), place.x, front, cyan.withAlpha (0.0f), place.x, front + 44.0f, true);
+        for (double t : { 0.2, 0.4, 0.6, 0.8 })
+            light.addColour (t, cyan.withAlpha (beam * (float) std::exp (-juce::square (t * 2.2))));
+        g.setGradientFill (light);
+        g.fillEllipse (juce::Rectangle<float> (88.0f, 88.0f).withCentre ({ place.x, front }));
+    }
 }
 
 // ---- Rhythm box -------------------------------------------------------------
@@ -569,6 +701,10 @@ GhostEchoEditor::GhostEchoEditor (GhostEchoProcessor& p)
     for (int i = 0; i < numKnobs; ++i)
         setUp (*knobs.add (new GhostKnob (Layout::knobs[i], i == color)), knobIds[i]);
 
+    setUp (formant, ParamIDs::formant);
+    formant.setTitle ("Formant");
+    formant.setVisible (Secret::isFound());
+
     addAndMakeVisible (rhythmBox);
     addAndMakeVisible (bypass);
     bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, ParamIDs::colorBypass, bypass);
@@ -582,12 +718,15 @@ GhostEchoEditor::GhostEchoEditor (GhostEchoProcessor& p)
         c->setSizeLimits (600, 400, 1536, 1024);
     }
     setSize (900, 600);
+    watcher.start (codeValues(), juce::Time::getMillisecondCounterHiRes() * 0.001);
     startTimerHz (30);
 }
 
 GhostEchoEditor::~GhostEchoEditor()
 {
     stopTimer();
+    sceneClock.reset();
+    putCodeBack();
     setLookAndFeel (nullptr);
 }
 
@@ -601,6 +740,164 @@ void GhostEchoEditor::timerCallback()
 {
     refreshNames();
     showGhosts (ghosts.towards (wantedGhosts()));
+
+    if (scene != nullptr)
+        return;
+    if (Secret::isFound() && ! formant.isVisible())     // found in another window
+        formant.setVisible (true);
+    if (watcher.update (codeValues(), juce::Time::getMillisecondCounterHiRes() * 0.001, isMouseButtonDownAnywhere()) && isShowing())
+        startScene();
+}
+
+// ---- The hidden scene ---------------------------------------------------------
+
+const double GhostEchoEditor::sceneLength = allBack + 0.05 + FormantFader::wakeLength;
+
+CodeWatcher::Values GhostEchoEditor::codeValues() const
+{
+    auto get = [this] (const char* id) { return processor.apvts.getParameter (id)->getValue(); };
+    return { get (ParamIDs::feedback), get (ParamIDs::dry), get (ParamIDs::reverb), get (ParamIDs::widener), get (ParamIDs::presence) };
+}
+
+void GhostEchoEditor::putCodeBack()
+{
+    if (! std::exchange (codeToPutBack, false))
+        return;
+    const char* const ids[] = { ParamIDs::feedback, ParamIDs::dry, ParamIDs::reverb, ParamIDs::widener, ParamIDs::presence };
+    for (size_t i = 0; i < CodeWatcher::size; ++i)
+    {
+        auto* param = processor.apvts.getParameter (ids[i]);
+        if (std::abs (param->getValue() - CodeWatcher::code[i]) > 0.005f)
+            continue;                                       // moved since, so leave it
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (watcher.whereTheyWere()[i]);
+        param->endChangeGesture();
+    }
+}
+
+void GhostEchoEditor::startScene()
+{
+    if (scene != nullptr)
+        return;
+    firstTime = ! formant.isVisible();
+    codeToPutBack = true;
+    Secret::setFound();
+    processor.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withParameterInfoChanged (true));
+
+    scene = std::make_unique<SceneView> (*this);
+    addAndMakeVisible (*scene);
+    scene->setBounds (getLocalBounds());
+    sceneStart = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    showScene (0.0);
+    sceneClock = std::make_unique<juce::VBlankAttachment> (this, [this] { tickScene(); });
+}
+
+void GhostEchoEditor::tickScene()
+{
+    const double t = juce::Time::getMillisecondCounterHiRes() * 0.001 - sceneStart;
+    showScene (t);
+    if (t >= sceneLength)
+        endScene();
+}
+
+void GhostEchoEditor::endScene()
+{
+    juce::Component::SafePointer<GhostEchoEditor> safe (this);     // not from inside its own callback
+    juce::MessageManager::callAsync ([safe] { if (safe != nullptr && safe->scene == nullptr) safe->sceneClock.reset(); });
+    putCodeBack();
+    scene.reset();
+    formant.setVisible (true);
+    formant.setWake (FormantFader::wakeLength);
+    smokeGone = 0.0f;
+    quietFace = {};
+    watcher.start (codeValues(), juce::Time::getMillisecondCounterHiRes() * 0.001);
+    repaint();
+}
+
+void GhostEchoEditor::showScene (double t)
+{
+    if (scene == nullptr)
+        return;
+    sceneTime = t;
+    const float smoke = glide (t, 0.1, 1.35) * (1.0f - glide (t, allBack + 0.1, allBack + 1.7));
+    const float dark = glide (t, lightsOut, allBlack) * (1.0f - glide (t, lightsOn, allBack));
+
+    if (t >= allBlack + 0.1)
+        putCodeBack();                                      // out of sight, and the song sounds right again soon
+    if (firstTime && t >= allBack)
+    {
+        formant.setWake (t - allBack);
+        formant.setVisible (true);
+    }
+    if (smoke != std::exchange (smokeGone, smoke) && dark < 1.0f)
+        repaint (0, 0, getWidth(), getHeight());
+    scene->show (dark, t - filmStart);
+    scene->setInterceptsMouseClicks (dark > 0.0f, false);
+}
+
+GhostEchoEditor::SceneView::SceneView (GhostEchoEditor& e)
+    : owner (e), player (BinaryData::scene_film, (size_t) BinaryData::scene_filmSize),
+      picture (juce::Image::ARGB, (int) Layout::scene.w, (int) Layout::scene.h, true, juce::SoftwareImageType()),
+      logo (juce::Drawable::parseSVGPath (juce::String::fromUTF8 (BinaryData::logo_txt, BinaryData::logo_txtSize)))
+{
+    logo.setUsingNonZeroWinding (false);
+}
+
+void GhostEchoEditor::SceneView::mouseDown (const juce::MouseEvent&)
+{
+    if (owner.sceneTime > allBlack && owner.sceneTime < lightsOn)
+        owner.sceneStart -= lightsOn - owner.sceneTime;
+}
+
+void GhostEchoEditor::SceneView::show (float newDarkness, double seconds)
+{
+    const bool changed = std::exchange (darkness, newDarkness) != newDarkness;
+    setOpaque (darkness >= 1.0f);
+    bool moved = false;
+    if (darkness > 0.0f)
+        moved = player.show (juce::jlimit (0, player.frames - 1, (int) (seconds * player.rate + 0.01)));
+    if (moved)
+    {
+        const auto& p = player.picture();
+        juce::Image::BitmapData out (picture, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < picture.getHeight(); ++y)
+        {
+            const auto *l = p.plane[0].row (y), *b = p.plane[1].row (y / 2), *r = p.plane[2].row (y / 2);
+            auto* to = reinterpret_cast<juce::PixelARGB*> (out.getLinePointer (y));
+            for (int x = 0; x < picture.getWidth(); ++x)
+            {
+                const int c = (int) l[x] << 10, cb = (int) b[x / 2] - 128, cr = (int) r[x / 2] - 128;
+                auto clip = [] (int v) { return (juce::uint8) juce::jlimit (0, 255, (v + 512) >> 10); };
+                to[x].setARGB (255, clip (c + 1436 * cr), clip (c - 352 * cb - 731 * cr), clip (c + 1816 * cb));
+            }
+        }
+    }
+    if (changed)
+        repaint();
+    else if (moved)
+        repaint ((rect (Layout::scene) * ((float) getWidth() / width)).getSmallestIntegerContainer());
+}
+
+void GhostEchoEditor::SceneView::paint (juce::Graphics& g)
+{
+    if (darkness <= 0.0f)
+        return;
+    const auto film = rect (Layout::scene) * ((float) getWidth() / width);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.excludeClipRegion (film.getSmallestIntegerContainer());
+        g.fillAll (juce::Colours::black.withAlpha (darkness));
+    }
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (film.getSmallestIntegerContainer());
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.setOpacity (darkness);
+        g.drawImage (picture, film.getSmallestIntegerContainer().toFloat());
+    }
+    const float scale = (float) getWidth() / width;
+    g.setColour (juce::Colour (0xffacacb0).withAlpha (darkness));
+    g.fillPath (logo, juce::AffineTransform::scale (logoScale).translated (1484.0f - 2150.0f * logoScale, 962.0f).scaled (scale));
 }
 
 GhostTrail::Look GhostEchoEditor::wantedGhosts() const
@@ -639,6 +936,17 @@ void GhostEchoEditor::drawLabels (juce::Graphics& g) const
     }
 }
 
+void GhostEchoEditor::makeFace (juce::Image& target, GhostTrail& behind, const juce::Image& panel, float scale) const
+{
+    const int w = juce::jmin (panel.getWidth(), juce::roundToInt (scale));
+    const int h = juce::roundToInt ((float) w * height / width);
+    target = shrink (panel, w, h).convertedToFormat (juce::Image::ARGB).createCopy();
+    juce::Graphics f (target);
+    f.addTransform (juce::AffineTransform::scale ((float) target.getWidth() / width, (float) target.getHeight() / height));
+    drawLabels (f);
+    behind.prepare (target, shrink);
+}
+
 void GhostEchoEditor::paint (juce::Graphics& g)
 {
     // The panel and words are put together once, at this screen's own resolution.
@@ -646,14 +954,9 @@ void GhostEchoEditor::paint (juce::Graphics& g)
     if (std::abs (scale - faceScale) > 0.01f)
     {
         faceScale = scale;
-        const int w = juce::jmin (panelArt.getWidth(), juce::roundToInt (scale));
-        const int h = juce::roundToInt ((float) w * height / width);
-        face = shrink (panelArt, w, h).convertedToFormat (juce::Image::ARGB).createCopy();
-        juce::Graphics f (face);
-        f.addTransform (juce::AffineTransform::scale ((float) face.getWidth() / width, (float) face.getHeight() / height));
-        drawLabels (f);
-        trail.prepare (face, shrink);
+        makeFace (face, trail, panelArt, scale);
         drawnGhosts.wet = -1.0f;
+        quietFace = {};
     }
     if (ghosts != drawnGhosts)
     {
@@ -662,6 +965,28 @@ void GhostEchoEditor::paint (juce::Graphics& g)
     }
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     g.drawImage (face, getLocalBounds().toFloat());
+
+    // During the hidden scene the smoke at the beanie fades away and back.
+    if (smokeGone > 0.0f)
+    {
+        if (quietFace.isNull())
+        {
+            auto panel = panelArt.createCopy();
+            {
+                juce::Graphics p (panel);
+                p.drawImage (juce::ImageFileFormat::loadFrom (BinaryData::quiet_png, (size_t) BinaryData::quiet_pngSize), panel.getBounds().toFloat());
+            }
+            makeFace (quietFace, quietTrail, panel, scale);
+            drawnQuiet.wet = -1.0f;
+        }
+        if (ghosts != drawnQuiet)
+        {
+            drawnQuiet = ghosts;
+            quietTrail.draw (quietFace, ghosts);
+        }
+        g.setOpacity (smokeGone);
+        g.drawImage (quietFace, getLocalBounds().toFloat());
+    }
 }
 
 void GhostEchoEditor::resized()
@@ -670,6 +995,8 @@ void GhostEchoEditor::resized()
     auto place = [s] (juce::Component& c, juce::Rectangle<float> area) { c.setBounds ((area * s).toNearestInt()); };
     for (auto* k : knobs)  place (*k, k->getArea());
     for (auto* f : faders) place (*f, f->getArea());
+    place (formant, formant.getArea());
+    if (scene != nullptr) scene->setBounds (getLocalBounds());
     place (rhythmBox, rect (Layout::rhythmBox));
     place (bypass, rect (bypassButton));
     place (presetBar, rect (Layout::presetBar));

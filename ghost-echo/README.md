@@ -18,6 +18,9 @@ Works in Logic Pro and Ableton Live.
 The blue ghosts show the echo: Wet fades them in, Feedback adds them one by one, and Reverb
 softens them into smoke. They are only redrawn while one of those moves.
 
+There is also something hidden in the window. No spoilers here; what it opens up is remembered
+on that computer, and songs that use it sound the same everywhere.
+
 Signal order: Echo > Color > Presence > Widen > Reverb > Sidechain > Wet.
 The dry sound is never processed, and the plug-in adds no delay to the track.
 
@@ -33,6 +36,9 @@ Afterlife (ambient wash). They live in `Source/PluginProcessor.h`.
 The plug-in draws the lights, pointers, sliders and words itself, so they are sharp at
 any size. Positions are in `Source/Layout.h`. Lettering is Montserrat (SIL Open Font
 License, `Resources/Montserrat-OFL.txt`).
+
+`Resources/scene.film` is a short silent film in the small format of `Source/SceneFilm.h`.
+`tools/make-scene.cpp` makes it from raw frames.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).
@@ -50,7 +56,8 @@ cmake --build build --config Release
 ```
 
 Add `-DGHOST_ECHO_TESTS=ON` and build `GhostEchoTests` for the offline sound, CPU and
-picture checks. Run it with a folder name, and `pictures` after it for pictures only.
+picture checks. Run it with a folder name, and `pictures` after it for pictures only,
+or `live` to run the real window.
 
 JUCE is used under its AGPLv3 / JUCE licence terms; check the JUCE licence before
 selling the plug-in.

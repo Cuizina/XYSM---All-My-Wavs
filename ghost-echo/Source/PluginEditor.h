@@ -4,6 +4,8 @@
 #include "PluginProcessor.h"
 #include "Layout.h"
 #include "GhostTrail.h"
+#include "SceneFilm.h"
+#include "Secret.h"
 
 // Shared look: the design's lettering, its cyan, and dark menus.
 struct GhostLook : juce::LookAndFeel_V4
@@ -40,11 +42,32 @@ struct GhostKnob : juce::Slider
 
 struct GhostFader : juce::Slider
 {
-    explicit GhostFader (const Layout::Fader&);
+    explicit GhostFader (const Layout::Fader&, bool twoWay = false);
     void paint (juce::Graphics&) override;
-    juce::Rectangle<float> getArea() const;
+    virtual juce::Rectangle<float> getArea() const;
+    void paintAt (juce::Graphics&, float proportion);
 
     const Layout::Fader place;
+    const bool twoWay;                           // light grows from the middle to either side
+};
+
+// The slider that the secret code unlocks. The first time, it lights up from the bottom and
+// shows off its travel; that is only for show and changes nothing in the sound.
+struct FormantFader : GhostFader
+{
+    FormantFader();
+    void paint (juce::Graphics&) override;
+    juce::Rectangle<float> getArea() const override;
+    bool hitTest (int x, int y) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    static constexpr double wakeLength = 3.75;
+    void setWake (double seconds);               // wakeLength or more: fully awake
+    double wake = wakeLength;
+
+private:
+    void paintWord (juce::Graphics&);
+    juce::Image glow;
 };
 
 class GhostEchoEditor : public juce::AudioProcessorEditor,
@@ -59,6 +82,12 @@ public:
 
     // Brings the names and the blue ghosts up to date at once. Public for tests.
     void refresh();
+
+    // The hidden scene. Its clock normally follows the screen; tests set it by hand.
+    void startScene();
+    void showScene (double seconds);
+    bool isScenePlaying() const { return scene != nullptr; }
+    static const double sceneLength;
 
 private:
     // The box that shows the echo time. Click for the list, scroll to step.
@@ -102,7 +131,27 @@ private:
         juce::String shownText;
     };
 
+    // Black over the whole window with the film in the middle. A click skips to the end.
+    struct SceneView : juce::Component
+    {
+        explicit SceneView (GhostEchoEditor&);
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void show (float darkness, double filmSeconds);
+
+        GhostEchoEditor& owner;
+        film::Player player;
+        juce::Image picture;
+        juce::Path logo;
+        float darkness = 0.0f;
+    };
+
     void timerCallback() override;
+    void tickScene();
+    void endScene();
+    void putCodeBack();
+    CodeWatcher::Values codeValues() const;
+    void makeFace (juce::Image& target, GhostTrail&, const juce::Image& panel, float scale) const;
     void refreshNames();
     GhostTrail::Look wantedGhosts() const;
     void showGhosts (GhostTrail::Look);
@@ -115,8 +164,19 @@ private:
     GhostTrail trail;
     GhostTrail::Look ghosts, drawnGhosts;        // as they should be; as they are on the face
 
+    std::unique_ptr<SceneView> scene;
+    std::unique_ptr<juce::VBlankAttachment> sceneClock;
+    double sceneStart = 0.0, sceneTime = 0.0;
+    bool firstTime = false, codeToPutBack = false;
+    CodeWatcher watcher;
+    juce::Image quietFace;                       // the panel without the smoke at the beanie
+    GhostTrail quietTrail;
+    GhostTrail::Look drawnQuiet;
+    float smokeGone = 0.0f;
+
     juce::OwnedArray<GhostKnob> knobs;
     juce::OwnedArray<GhostFader> faders;
+    FormantFader formant;
     RhythmBox rhythmBox { processor };
     PresetBar presetBar { processor };
     BypassButton bypass;

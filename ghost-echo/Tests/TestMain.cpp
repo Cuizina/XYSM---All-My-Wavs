@@ -10,7 +10,7 @@ namespace
     constexpr double twoPi = juce::MathConstants<double>::twoPi;
     constexpr int sec = 48000;
 
-    struct Settings { float dry = 0, wet = 1, feedback = 0, color = 0, widener = 0, reverb = 0, presence = 0; int rhythm = 6; bool plain = false; float sidechain = 0; };
+    struct Settings { float dry = 0, wet = 1, feedback = 0, color = 0, widener = 0, reverb = 0, presence = 0; int rhythm = 6; bool plain = false; float sidechain = 0; float formant = 0; };
 
     void apply (GhostEchoProcessor& p, const Settings& s)
     {
@@ -19,6 +19,7 @@ namespace
         set (ParamIDs::color, s.color);       set (ParamIDs::widener, s.widener); set (ParamIDs::reverb, s.reverb);
         set (ParamIDs::presence, s.presence); set (ParamIDs::rhythm, (float) s.rhythm);
         set (ParamIDs::sidechain, s.sidechain);
+        set (ParamIDs::formant, s.formant);
         set (ParamIDs::colorBypass, s.plain ? 1.0f : 0.0f);
     }
 
@@ -203,7 +204,44 @@ int main (int argc, char** argv)
     const bool picturesOnly = argc > 2 && juce::String (argv[2]) == "pictures";
 
     int failures = 0;
+    Secret::folder() = outDir.getChildFile ("secret");        // never the real one
+    Secret::forgetForTests();
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "PASS " : "FAIL ") << what << std::endl; if (! ok) ++failures; };
+
+    // "live": the real window with its real clocks, from turning the knobs to the end of the scene.
+    if (argc > 2 && juce::String (argv[2]) == "live")
+    {
+        GhostEchoProcessor p;
+        const Settings before { 0.7f, 0.8f, 0.3f, 0.3f, 0.4f, 0.35f, 0.4f };
+        apply (p, before);
+        auto editor = std::make_unique<GhostEchoEditor> (p);
+        editor->addToDesktop (0);
+        editor->setVisible (true);
+        juce::Timer::callAfterDelay (1000, [&] { apply (p, { 0, 0.8f, 1, 0.3f, 0, 0, 1 }); });
+        juce::Timer::callAfterDelay (2500, [&] { check (editor->isScenePlaying(), "the code starts the scene"); });
+        juce::Timer::callAfterDelay (5000, [&]
+        {
+            check (std::abs (p.apvts.getRawParameterValue (ParamIDs::dry)->load() - 0.7f) < 0.001f, "the knobs go back while it is dark");
+            writePng (editor->createComponentSnapshot (editor->getLocalBounds(), true), outDir.getChildFile ("live-5.png"));
+        });
+        juce::Timer::callAfterDelay (22500, [&]
+        {
+            check (! editor->isScenePlaying() && Secret::isFound(), "the scene ends by itself");
+            writePng (editor->createComponentSnapshot (editor->getLocalBounds(), true), outDir.getChildFile ("live-end.png"));
+            apply (p, { 0, 0.8f, 1, 0.3f, 0, 0, 1 });
+        });
+        juce::Timer::callAfterDelay (24000, [&]
+        {
+            check (editor->isScenePlaying(), "and plays again when asked");
+            editor = nullptr;
+            check (std::abs (p.apvts.getRawParameterValue (ParamIDs::feedback)->load() - 0.3f) < 0.001f, "closing the window halfway puts the knobs back too");
+            juce::MessageManager::getInstance()->stopDispatchLoop();
+        });
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        Secret::forgetForTests();
+        std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << std::endl;
+        return failures == 0 ? 0 : 1;
+    }
 
     if (! picturesOnly)
     {
@@ -470,6 +508,96 @@ int main (int argc, char** argv)
         writeWav (run ({ 1, 0.5f, 0.6f, 0, 0.3f, 0.3f, 0.3f, 5, false, 0.6f }, phrase), outDir.getChildFile ("sidechain-60.wav"));
     }
 
+    // ---- Formant --------------------------------------------------------------------------
+    {
+        // A steady buzz on one note through two vowel resonances.
+        auto sung = [] (double note, double shift)
+        {
+            Buffer b (2, sec * 4);
+            Biquad one, two;
+            one.setPeak (sec, 700 * shift, 4.0, 24);
+            two.setPeak (sec, 2200 * shift, 5.0, 24);
+            double ph = 0;
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                ph += note * (1.0 + 0.003 * std::sin (twoPi * 5.0 * i / sec)) / sec;
+                double v = 0;
+                for (int h = 1; h * note < 12000; ++h) v += std::sin (twoPi * ph * h) / h;
+                const float y = two.process (one.process ((float) (0.02 * v)));
+                b.setSample (0, i, y);
+                b.setSample (1, i, 0.5f * y);
+            }
+            return b;
+        };
+        auto vowel = [] (const Buffer& b, double lo, double hi)        // where the resonance sits
+        {
+            double best = -999, at = 0;
+            for (double hz = lo; hz < hi; hz *= 1.03) { const double v = bandDb (b, hz / 1.12, hz * 1.12, sec * 2, sec); if (v > best) { best = v; at = hz; } }
+            return at;
+        };
+        Settings s; s.plain = true;
+        for (double note : { 110.0, 220.0, 330.0 })
+        {
+            const auto in = sung (note, 1.0);
+            const auto off = run (s, in);
+            for (float f : { -1.0f, -0.5f, 0.5f, 1.0f })
+            {
+                Settings t = s; t.formant = f;
+                const auto out = run (t, in);
+                const double want = std::pow (2.0, f * Formant::semitones / 12.0);
+                const double moved = vowel (out, 1600 * want, 3000 * want) / vowel (off, 1600, 3000), loud = rmsDb (out, 0, sec * 2, sec) - rmsDb (off, 0, sec * 2, sec);
+                double pitch = 0, best = -999;
+                for (double hz = note * 0.7; hz < note * 1.45; hz *= 1.005) { const double v = toneDb (out, hz, sec * 2); if (v > best) { best = v; pitch = hz; } }
+                const double sides = rmsDb (out, 1, sec * 2, sec) - rmsDb (out, 0, sec * 2, sec);
+                std::cout << "     Formant " << juce::String (f, 1) << ", note at " << note << " Hz: vowel moved x" << juce::String (moved, 2) << " (aim x" << juce::String (want, 2)
+                          << "), note now at " << juce::String (pitch, 1) << " Hz, loudness " << db (loud) << "\n";
+                check (std::abs (std::log2 (moved / want)) < 0.2 && std::abs (pitch / note - 1.0) < 0.015 && std::abs (loud) < 1.5 && std::abs (sides + 6.02) < 0.1,
+                       "Formant moves the vowel and keeps the note, the loudness and the stereo picture");
+            }
+        }
+
+        // The same for every echo, and no later than the echo would have been.
+        const auto hit = burst (sec * 4, sec / 10, 200.0);
+        Settings t = s; t.feedback = 0.8f; t.rhythm = 6;
+        const auto open = run (t, hit);
+        t.formant = 0.8f;
+        const auto moved = run (t, hit);
+        auto tone = [&] (int echo) { const int at = echo * sec / 2; return (bandDb (moved, 3000, 9000, at, 6000) - bandDb (open, 3000, 9000, at, 6000)) - (bandDb (moved, 300, 900, at, 6000) - bandDb (open, 300, 900, at, 6000)); };
+        std::cout << "     Formant tilt on echoes 1 to 4: " << db (tone (1)) << ", " << db (tone (2)) << ", " << db (tone (3)) << ", " << db (tone (4)) << "\n";
+        check (std::abs (tone (4) - tone (1)) < 0.5, "Formant is the same for every echo");
+        double best = -1; int late = 0;
+        for (int d = -300; d <= 300; ++d)
+        {
+            double sum = 0;
+            for (int i = sec / 2; i < sec / 2 + 6000; ++i) sum += (double) open.getSample (0, i) * moved.getSample (0, i + d);
+            if (sum > best) { best = sum; late = d; }
+        }
+        check (std::abs (late) <= 4, "Formant echoes stay on the beat (" + juce::String (late) + " samples off)");
+
+        const auto held = sine (200.0, 0.25f, sec * 6);
+        const double steady = worstStep (run (s, held), sec * 2, sec * 5);
+        const auto turn = run (s, held, 48000, 256, 120, [] (GhostEchoProcessor& p, Tempo&, int at)
+        {
+            Settings v; v.plain = true; v.formant = (at / 24000) % 3 == 0 ? 0.0f : (float) std::sin (at * 0.0001);
+            apply (p, v);
+        });
+        std::cout << "     roughest step: held " << steady << ", moving Formant and switching it off and on " << worstStep (turn, sec * 2, sec * 6) << "\n";
+        check (worstStep (turn, sec * 2, sec * 6) < 4 * steady + 0.001, "moving Formant doesn't click");
+
+        for (float f : { -1.0f, 1.0f })
+        {
+            Settings v { 0, 1, 0.5f, 0, 0, 0, 0, 5 }; v.formant = f;
+            const auto out = run (v, phrase);
+            check (sane (out, 1.5f), "Formant on a voice");
+            writeWav (out, outDir.getChildFile (f < 0 ? "formant-deeper.wav" : "formant-smaller.wav"));
+        }
+        for (double fs : { 44100.0, 96000.0, 192000.0 })
+        {
+            Settings v { 1, 1, 0.9f, -0.5f, 1, 1, 1, 0 }; v.formant = 0.7f;
+            check (sane (run (v, burst ((int) fs, (int) fs / 4), fs, 333, 290.0)), "Formant stable at " + juce::String (fs) + " Hz with very short echoes");
+        }
+    }
+
     // ---- Feedback never runs away ----------------------------------------------------------
     {
         Settings s { 1, 1, 1, 0, 1, 1, 1, 0 };
@@ -567,7 +695,7 @@ int main (int argc, char** argv)
     writeWav (phrase, outDir.getChildFile ("dry.wav"));
 
     // ---- CPU -----------------------------------------------------------------------------------
-    for (auto [name, s] : { std::pair { "plain echo", Settings {} }, std::pair { "everything on", Settings { 1, 1, 0.8f, -0.6f, 1, 1, 1 } } })
+    for (auto [name, s] : { std::pair { "plain echo", Settings {} }, std::pair { "everything on", Settings { 1, 1, 0.8f, -0.6f, 1, 1, 1, 6, false, 0.5f, 0.6f } } })
     {
         const auto in = burst (sec * 20, sec * 20);
         const auto t0 = juce::Time::getHighResolutionTicks();
@@ -576,6 +704,52 @@ int main (int argc, char** argv)
         std::cout << "     sound CPU, " << name << ": " << juce::String (load, 2) << "% of one core\n";
         check (load < 10.0, juce::String ("CPU ") + name);
     }
+    }
+
+    // ---- The secret code -------------------------------------------------------------------------
+    {
+        const CodeWatcher::Values normal { 0.35f, 1.0f, 0.2f, 0.3f, 0.4f };
+        CodeWatcher w;
+        auto hold = [&w] (const CodeWatcher::Values& v, double from, double to, bool dragging = false)
+        {
+            bool fired = false;
+            for (double t = from; t < to; t += 0.033) fired = w.update (v, t, dragging) || fired;
+            return fired;
+        };
+        std::array<int, 5> order { 0, 1, 2, 3, 4 };
+        int worked = 0, tried = 0;
+        do
+        {
+            w.start (normal, 0);
+            auto v = normal;
+            double t = 10;
+            bool early = hold (v, 0, t);
+            for (int i = 0; i < 5; ++i)
+            {
+                v[(size_t) order[(size_t) i]] = CodeWatcher::code[(size_t) order[(size_t) i]];
+                const bool fired = hold (v, t, t + 2);
+                early = early || (fired && i < 4);
+                if (i == 4 && fired && ! early && w.whereTheyWere() == normal) ++worked;
+                t += 2;
+            }
+            ++tried;
+        } while (std::next_permutation (order.begin(), order.end()));
+        check (worked == tried, "the code works in all " + juce::String (tried) + " orders and remembers where the knobs were");
+
+        w.start (CodeWatcher::code, 0);
+        check (! hold (CodeWatcher::code, 0, 60), "opening a window that is already on the code does nothing");
+        w.start (normal, 0);
+        check (! hold (CodeWatcher::code, 1, 5, true) && hold (CodeWatcher::code, 5, 6) && ! hold (CodeWatcher::code, 6, 60), "it waits for the mouse, then plays once");
+        w.start ({ 0.35f, 0.0f, 0.2f, 0.3f, 0.4f }, 0);
+        hold ({ 0.35f, 0.0f, 0.2f, 0.3f, 0.4f }, 0, 10);
+        check (hold (CodeWatcher::code, 10, 12) && w.whereTheyWere()[1] == 0.0f, "Dry stays down for somebody who had it down");
+
+        GhostEchoProcessor p;
+        auto* hidden = p.apvts.getParameter (ParamIDs::formant);
+        check (! Secret::isFound() && hidden->getName (32) == "???", "hosts don't give Formant away");
+        Secret::setFound();
+        check (hidden->getName (32) == "Formant" && Secret::folder().getChildFile ("found").existsAsFile(), "once found, it is remembered on this computer");
+        Secret::forgetForTests();
     }
 
     // ---- Pictures ----------------------------------------------------------------------------------
@@ -589,6 +763,49 @@ int main (int argc, char** argv)
             editor.refresh();
             writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale), outDir.getChildFile (name));
         };
+        shoot ("locked.png", { 0.7f, 0.8f, 0.3f, 0.3f, 0.4f, 0.35f, 0.4f }, 1536);
+        {
+            // The hidden scene, played by hand.
+            apply (p, { 0.7f, 0.8f, 0.3f, 0.3f, 0.4f, 0.35f, 0.4f });
+            GhostEchoEditor stage (p);
+            stage.setSize (1536, 1024);
+            apply (p, { 0, 0.8f, 1, 0.3f, 0, 0, 1 });
+            stage.refresh();
+            stage.startScene();
+            double slowest = 0, total = 0; int count = 0;
+            juce::Image screen (juce::Image::ARGB, 1800, 1200, true, juce::SoftwareImageType());
+            for (double t : { 0.0, 0.8, 1.9, 3.5, 5.0, 6.5, 8.0, 9.2, 11.0, 12.5, 14.1, 15.0, 15.7, 16.4, 17.2, 18.3 })
+            {
+                stage.showScene (t);
+                if (t >= 14.0) stage.refresh();
+                writePng (stage.createComponentSnapshot (stage.getLocalBounds(), true), outDir.getChildFile ("scene-" + juce::String (t, 1) + ".png"));
+            }
+            stage.setSize (900, 600);
+            stage.showScene (3.0);
+            for (double t = 3.0; t < 13.0; t += 1.0 / 60.0)
+            {
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                stage.showScene (t);
+                juce::Graphics g (screen);
+                g.addTransform (juce::AffineTransform::scale (2.0f));
+                stage.paintEntireComponent (g, true);
+                const double ms = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0;
+                if (count++ > 0) { slowest = juce::jmax (slowest, ms); total += ms; }
+            }
+            std::cout << "     one frame of the scene (Retina): " << juce::String (total / (count - 1), 1) << " ms, slowest " << juce::String (slowest, 1) << " ms\n";
+            check (std::abs (p.apvts.getRawParameterValue (ParamIDs::dry)->load() - 0.7f) < 0.001f && std::abs (p.apvts.getRawParameterValue (ParamIDs::feedback)->load() - 0.3f) < 0.001f
+                       && std::abs (p.apvts.getRawParameterValue (ParamIDs::reverb)->load() - 0.35f) < 0.001f && std::abs (p.apvts.getRawParameterValue (ParamIDs::widener)->load() - 0.4f) < 0.001f
+                       && std::abs (p.apvts.getRawParameterValue (ParamIDs::presence)->load() - 0.4f) < 0.001f && p.apvts.getRawParameterValue (ParamIDs::formant)->load() == 0.0f,
+                   "after the scene the knobs are back where they were, and Formant is in the middle");
+        }
+        {
+            GhostEchoEditor found (p);
+            found.setSize (1536, 1024);
+            apply (p, { 1, 1, 1, 0.3f, 0.35f, 0, 0.4f, 6, false, 0.5f, -0.48f });
+            found.refresh();
+            writePng (found.createComponentSnapshot (found.getLocalBounds(), true, 2.0f), outDir.getChildFile ("formant.png"));
+        }
+        Secret::forgetForTests();
         shoot ("ui-design.png", { 0.62f, 0.62f, 0.64f, 0.28f, 0.64f, 0.64f, 0.64f, 6, false, 0.62f }, 1536);
         shoot ("ui-zero.png", { 0, 0, 0, 0, 0, 0, 0, 5 }, 1536);
         shoot ("ui-full.png", { 1, 1, 1, 1, 1, 1, 1, 2, false, 1 }, 1536);

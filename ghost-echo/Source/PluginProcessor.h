@@ -19,6 +19,7 @@ namespace ParamIDs
     inline constexpr const char* reverb   = "reverb";
     inline constexpr const char* presence = "presence";
     inline constexpr const char* sidechain = "sidechain";
+    inline constexpr const char* formant  = "formant";
 }
 
 // Echo times. "beats" are quarter notes. Songs and automation remember the place in this
@@ -59,7 +60,7 @@ struct FactoryPreset
 };
 
 // The first one is the plain starting point; the other eight are the presets.
-// Sidechain and Color Bypass are off in all of them.
+// Sidechain and Color Bypass are off in all of them, and Formant is in the middle.
 inline constexpr FactoryPreset factoryPresets[] = {
     { "Fresh Ghost",    "clean start",         6, 1.0f, 0.35f, 0.35f,  0.00f, 0.00f, 0.00f, 0.00f },
     { "Lead Haunt",     "lead vocals",         6, 1.0f, 0.24f, 0.32f, -0.45f, 0.25f, 0.20f, 0.45f },
@@ -114,7 +115,7 @@ private:
     void readParameters();
     float get (const std::atomic<float>* p) const { return p->load (std::memory_order_relaxed); }
 
-    std::atomic<float> *dry, *wet, *rhythm, *feedback, *color, *colorBypass, *widener, *reverb, *presence, *sidechain;
+    std::atomic<float> *dry, *wet, *rhythm, *feedback, *color, *colorBypass, *widener, *reverb, *presence, *sidechain, *formant;
     std::atomic<int> currentPreset { 0 };
 
     double tempo = 120.0;

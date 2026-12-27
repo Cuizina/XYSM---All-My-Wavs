@@ -34,10 +34,14 @@ namespace Layout
         { 117.0f, 323.8f, false, 1.0f, 209.6f, 18.5f, 58.0f },
         { 273.4f, 323.8f, false, 1.0f, 209.6f, 18.5f, 63.5f },
         { 769.6f, 922.0f, true,  1.43f, 867.0f, 14.0f, 128.0f } };
+    // The hidden one, with its name standing beside it from top to bottom.
+    inline constexpr Fader formant { 445.0f, 667.1f, false, 1.225f, 0.0f, 14.0f, 0.0f };
+    inline constexpr float formantWordX = 388.0f, formantWordPitch = 26.8f;
     inline constexpr float faderTravel = 147.6f;         // of the handle, 0% to 100%, at length 1
 
     inline constexpr Area rhythmBox { 107.8f, 446.6f, 175.8f, 53.0f };
     inline constexpr Area bypassButton { 156.2f, 838.0f, 76.0f, 25.0f };      // in the gap under Color
     inline constexpr Area ghostTrail { 690.0f, 150.0f, 540.0f, 530.0f };     // same as BOX in tools/ghosts.py
+    inline constexpr Area scene { 400.0f, 150.0f, 850.0f, 730.0f };          // what scene.film shows
     inline constexpr Area presetBar { 613.0f, 22.0f, 310.0f, 36.0f };
 }

@@ -1,5 +1,16 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Secret.h"
+
+namespace
+{
+    // Hosts list every parameter by name, so this one keeps its name to itself until it's found.
+    struct HiddenParameter : juce::AudioParameterFloat
+    {
+        using AudioParameterFloat::AudioParameterFloat;
+        juce::String getName (int length) const override { return Secret::isFound() ? AudioParameterFloat::getName (length) : juce::String ("???"); }
+    };
+}
 
 GhostEchoProcessor::GhostEchoProcessor()
     : AudioProcessor (BusesProperties()
@@ -17,6 +28,7 @@ GhostEchoProcessor::GhostEchoProcessor()
     reverb   = apvts.getRawParameterValue (ParamIDs::reverb);
     presence = apvts.getRawParameterValue (ParamIDs::presence);
     sidechain = apvts.getRawParameterValue (ParamIDs::sidechain);
+    formant = apvts.getRawParameterValue (ParamIDs::formant);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout GhostEchoProcessor::createLayout()
@@ -65,6 +77,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout GhostEchoProcessor::createLa
         return p == 0 ? juce::String ("Off") : juce::String (p) + "%";
     });
     add (ParamIDs::sidechain, "Sidechain", 0.0f, 0.0f, offOrPercent);
+
+    auto body = juce::AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int)
+                    {
+                        const int p = juce::roundToInt (v * 100.0f);
+                        return p == 0 ? juce::String ("Normal") : (p < 0 ? "Deeper " : "Smaller ") + juce::String (std::abs (p)) + "%";
+                    })
+                    .withValueFromStringFunction ([] (const juce::String& s)
+                    {
+                        const float v = s.retainCharacters ("0123456789.").getFloatValue() / 100.0f;
+                        const bool isDeep = s.containsIgnoreCase ("deep") || s.trimStart().startsWithChar ('-');
+                        return juce::jlimit (-1.0f, 1.0f, isDeep ? -v : v);
+                    });
+    layout.add (std::make_unique<HiddenParameter> (juce::ParameterID { ParamIDs::formant, 1 }, "Formant",
+                                                   juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f, body));
     return layout;
 }
 
@@ -84,6 +111,7 @@ void GhostEchoProcessor::readParameters()
     const auto& r = rhythms[juce::jlimit (0, numRhythms - 1, juce::roundToInt (get (rhythm)))];
     echo.setTime (r.beats * 60.0 / tempo);
     echo.setFeedback (get (feedback));
+    echo.setFormant (get (formant));
     echo.setColor (get (color), get (colorBypass) > 0.5f);
     presenceStage.setAmount (get (presence));
     widenerStage.setAmount (get (widener));
@@ -183,7 +211,7 @@ void GhostEchoProcessor::setCurrentProgram (int index)
     const auto& p = factoryPresets[index];
     const std::pair<const char*, float> values[] = {
         { ParamIDs::rhythm, (float) p.rhythm }, { ParamIDs::dry, p.dry }, { ParamIDs::wet, p.wet }, { ParamIDs::feedback, p.feedback },
-        { ParamIDs::color, p.color }, { ParamIDs::colorBypass, 0.0f }, { ParamIDs::widener, p.widener }, { ParamIDs::reverb, p.reverb }, { ParamIDs::presence, p.presence }, { ParamIDs::sidechain, 0.0f } };
+        { ParamIDs::color, p.color }, { ParamIDs::colorBypass, 0.0f }, { ParamIDs::widener, p.widener }, { ParamIDs::reverb, p.reverb }, { ParamIDs::presence, p.presence }, { ParamIDs::sidechain, 0.0f }, { ParamIDs::formant, 0.0f } };
     for (const auto& [id, value] : values)
         if (auto* param = apvts.getParameter (id))
         {
@@ -203,7 +231,7 @@ bool GhostEchoProcessor::presetIsModified() const
     const auto& p = factoryPresets[juce::jlimit (0, numFactoryPresets - 1, currentPreset.load())];
     auto differs = [this] (const std::atomic<float>* now, float then) { return std::abs (get (now) - then) > 0.005f; };
     return differs (rhythm, (float) p.rhythm) || differs (dry, p.dry) || differs (wet, p.wet) || differs (feedback, p.feedback)
-        || differs (color, p.color) || differs (colorBypass, 0.0f) || differs (widener, p.widener) || differs (reverb, p.reverb) || differs (presence, p.presence) || differs (sidechain, 0.0f);
+        || differs (color, p.color) || differs (colorBypass, 0.0f) || differs (widener, p.widener) || differs (reverb, p.reverb) || differs (presence, p.presence) || differs (sidechain, 0.0f) || differs (formant, 0.0f);
 }
 
 void GhostEchoProcessor::getStateInformation (juce::MemoryBlock& destData)

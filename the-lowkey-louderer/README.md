@@ -11,6 +11,7 @@ Logic Pro and Ableton Live.
 | Limit, ceiling | The line on the graph. True peaks stay under it. |
 | Soft to Hard | The character of both panels, centered between the graphs. Soft: the lift comes back slowly after a hit, and Limit starts easing in 2 dB before the line and lets go in about 90 ms. Hard: the lift comes back about six times as quickly, so more detail comes up between hits, and Limit waits for the line and lets go in about 30 ms. Neither adds harmonics or clips. |
 | Output | Level after Limit, down only (to -18 dB). |
+| Peak | The true peaks that leave the plug-in, down to -36 dB. The white line and the number are the highest so far. The light on top turns red when a peak goes over 0 dB. It stays red until you click the meter or start the song again. |
 | Power buttons | Take one panel out. |
 | Click a name | Puts that graph away or brings it back. The panel keeps working. |
 | Click the edge of a graph | Takes the space of the graph that is put away. |

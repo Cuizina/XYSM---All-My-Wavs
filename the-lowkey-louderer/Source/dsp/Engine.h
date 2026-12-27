@@ -26,7 +26,7 @@ public:
     void prepare (double rate, int channelCount)
     {
         channels = channelCount;
-        lift.prepare (rate); for (auto& l : limit) l.prepare (rate);
+        lift.prepare (rate); for (auto& l : limit) l.prepare (rate); for (auto& m : meter) m.prepare();
         delaySize = 1; while (delaySize < getLatency() + 2) delaySize *= 2;
         for (auto& d : dry) d.assign ((size_t) delaySize, 0.0f);
         inMeter.prepare (rate); outMeter.prepare (rate);
@@ -40,10 +40,10 @@ public:
     void reset()
     {
         push();
-        lift.reset(); for (auto& l : limit) l.reset();
+        lift.reset(); for (auto& l : limit) l.reset(); for (auto& m : meter) m.reset();
         for (auto& d : dry) std::fill (d.begin(), d.end(), 0.0f);
         for (auto* g : { &input, &output }) g->snap();
-        dryAt = 0; inMeter.reset(); outMeter.reset(); column = {}; columnAt = 0; energyIn = energyOut = 0;
+        dryAt = 0; level = 0; inMeter.reset(); outMeter.reset(); column = {}; columnAt = 0; energyIn = energyOut = 0;
     }
 
     int getLatency() const { return lift.latency() + limit[0].latency(); }
@@ -66,7 +66,7 @@ public:
                 column.limited = std::max (column.limited, std::abs (x[c]));
 
                 plain[c] = dry[c][(size_t) ((dryAt - getLatency() + delaySize) & (delaySize - 1))];
-                data[c][i] = o * x[c];
+                data[c][i] = o * x[c]; level = std::max (level, meter[c].next (data[c][i], level * 0.3f));
             }
             inMeter.add (plain, channels); outMeter.add (x, channels);
             dryAt = (dryAt + 1) & (delaySize - 1);
@@ -83,6 +83,8 @@ public:
     // How much louder Lift and Limit together made the sound, over the last three seconds.
     float louder() const { return inMeter.shortTerm > -60 && outMeter.shortTerm > -60 ? outMeter.shortTerm - inMeter.shortTerm : 0.0f; }
 
+    float level = 0;                // the highest true peak going out. Whoever reads it sets it back to 0
+
 private:
     void push()
     {
@@ -95,6 +97,7 @@ private:
     int channels = 2, delaySize = 1, dryAt = 0, columnLength = 300, columnAt = 0;
     Lift lift;
     Limit limit[2];                 // left and right
+    Between meter[2];
     std::vector<float> dry[2];
     Glide input, output;
     Loudness inMeter, outMeter;      // before and after, both without the output gain

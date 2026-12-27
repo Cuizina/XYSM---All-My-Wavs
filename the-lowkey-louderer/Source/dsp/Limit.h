@@ -13,7 +13,6 @@
 // 4. The gain is smoothed over exactly the look-ahead, so it is always down in time.
 struct Limit
 {
-    static constexpr int taps = 32, phases = 8;      // between-sample detector, delay 16 samples
     static constexpr double lookahead = 0.005;
 
     void prepare (double sampleRate)
@@ -25,18 +24,7 @@ struct Limit
         ahead.prepare (rate, lookahead);
         size = 1; while (size < latency() + 2) size *= 2;
         for (auto* d : { &sound, &power }) d->assign ((size_t) size, 0.0f);
-        history.assign (2 * taps, 0.0f);
-        for (int p = 1; p < phases; ++p)
-        {
-            double sum = 0;
-            for (int i = 0; i < taps; ++i)
-            {
-                const double t = i - (taps / 2 - 1) - p / (double) phases, pi = 3.141592653589793;
-                const double u = t / (taps / 2 + 0.5), w = 0.35 + 0.65 * std::cos (pi * 0.5 * u);
-                fir[p][i] = (float) (std::sin (pi * t) / (pi * t) * w); sum += fir[p][i];
-            }
-            for (auto& f : fir[p]) f = (float) (f / sum);
-        }
+        between.prepare();
         reset();
     }
 
@@ -44,11 +32,11 @@ struct Limit
     {
         low.reset(); bass.reset(); ahead.reset (0);
         for (auto* g : { &ceiling, &hard, &on }) g->snap();
-        for (auto* d : { &sound, &power, &history }) std::fill (d->begin(), d->end(), 0.0f);
-        write = hist = 0; quick = slow = 0;
+        for (auto* d : { &sound, &power }) std::fill (d->begin(), d->end(), 0.0f);
+        between.reset(); write = 0; quick = slow = 0;
     }
 
-    int latency() const { return taps / 2 + ahead.window; }
+    int latency() const { return Between::delay + ahead.window; }
 
     // Gain needed, in dB, for a peak this far over the line. The knee is never less than needed.
     static float needed (float over, float knee)
@@ -66,18 +54,7 @@ struct Limit
         const float bassPeak = bass.next (std::abs (low.next (x))), line = c * 0.985f;
 
         sound[(size_t) write] = x; power[(size_t) write] = w;
-        history[(size_t) hist] = history[(size_t) (hist + taps)] = x;
-        const float* s = history.data() + hist + 1;           // oldest first
-        float peak = std::abs (s[taps / 2 - 1]), near = 0;
-        for (int t = taps / 2 - 4; t < taps / 2 + 4; ++t) near = std::max (near, std::abs (s[t]));
-        if (near * 3.2f >= c)                                 // lower can't matter between samples
-            for (int q = 1; q < phases; ++q)
-            {
-                float y = 0;
-                for (int t = 0; t < taps; ++t) y += s[t] * fir[q][t];
-                peak = std::max (peak, std::abs (y));
-            }
-        if (++hist == taps) hist = 0;
+        const float peak = between.next (x, c * 0.3125f);
 
         const float need = peak > line * 0.79f ? needed (gainToDb (peak / line), knee) : 0.0f;
         const float bassNeed = bassPeak > line * 0.79f ? needed (gainToDb (bassPeak / line), knee) : 0.0f;
@@ -106,7 +83,7 @@ private:
     Peak bass;
     Ahead ahead;
     float quick = 0, slow = 0;
-    float fir[phases][taps] = {};
-    std::vector<float> sound, power, history;
-    int size = 256, write = 0, hist = 0;
+    Between between;
+    std::vector<float> sound, power;
+    int size = 256, write = 0;
 };

@@ -521,10 +521,43 @@ void GainView::paint (juce::Graphics& g)
 void LouderView::paint (juce::Graphics& g)
 {
     const auto box = getLocalBounds().toFloat();
-    g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 9);
-    g.setColour (Look::bright.withAlpha (0.45f)); g.drawRoundedRectangle (box.reduced (0.6f), 9, 1.1f);
-    g.setColour (Look::ink); g.setFont (Look::font (22)); g.drawText (decibels (value, true), box.withHeight (38).translated (0, 1), Align::centred, false);
-    g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
+    g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 8);
+    g.setColour (Look::bright.withAlpha (0.45f)); g.drawRoundedRectangle (box.reduced (0.6f), 8, 1.1f);
+    g.setColour (Look::ink); g.setFont (Look::font (20)); g.drawText (decibels (value, true), box.withHeight (34).translated (0, 1), Align::centred, false);
+    g.setFont (Look::font (10.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 21), Align::centredTop, false);
+}
+
+//==============================================================================
+PeakView::PeakView (LowkeyProcessor& p) : proc (p) { setTitle ("Peak. Click to start over."); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+void PeakView::step (double seconds)
+{
+    const float was = shown;
+    shown = std::max (proc.takeLevel(), shown * dbToGain (-24.0f * (float) seconds)); if (shown < 0.001f) shown = 0;
+    if (shown != was || proc.peak > 0) repaint();
+}
+
+void PeakView::paint (juce::Graphics& g)
+{
+    const float peak = proc.peak; const bool over = peak > 1.0f;
+    g.setColour (Look::bright); g.setFont (Look::font (14.4f)); g.drawText ("Peak", 0, 0, 44, 28, Align::centred, false);
+    const Rect light (15, 36, 14, 8), tube (15, 50, 14, 324);
+    if (over) glow (g, light, 3, Look::red, 6, 0.45f);
+    g.setColour (over ? Look::red : rgb (0x0a3246)); g.fillRoundedRectangle (light, 3);
+    g.setColour (over ? Look::red.brighter (0.5f) : rgb (0x2a6379)); g.drawRoundedRectangle (light.reduced (0.5f), 3, 1);
+
+    auto y = [&] (float db) { return tube.getY() + tube.getHeight() * juce::jlimit (0.0f, 1.0f, -db / 36.0f); };        // 0 dB is right at the top
+    juce::Path shape; shape.addRoundedRectangle (tube, 4);
+    {
+        juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
+        g.setGradientFill (fade (tube, { rgb (0x0a3246), rgb (0x04202f), rgb (0x02212b) })); g.fillRect (tube);
+        if (shown > 0) { g.setGradientFill (fade (tube, { rgb (0x5cf5de), rgb (0x3ce7d0), rgb (0x22d0c0), rgb (0x1bc4b7) })); g.fillRect (tube.withTop (y (gainToDb (shown)))); }
+        if (peak > 0.016f) { g.setColour (over ? Look::red : juce::Colours::white); g.fillRect (Rect (tube.getX(), std::max (tube.getY(), y (gainToDb (peak)) - 1), tube.getWidth(), 2)); }
+    }
+    g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 4, 1.1f);
+    g.setColour (Look::quiet); g.setFont (Look::font (10));
+    for (int db : { 0, -6, -12, -18, -24, -30 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 32, juce::jmax (44, juce::roundToInt (y ((float) db)) - 7), 22, 14, Align::centredLeft, false);
+    g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (13)); g.drawText (peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"), 0, 380, 44, 20, Align::centred, false);
 }
 
 //==============================================================================
@@ -538,7 +571,7 @@ void LowkeyEditor::Backdrop::paint (juce::Graphics& g)
     { g.setGradientFill ({ c, x, y, c.withAlpha (0.0f), x + reach, y, true }); g.fillEllipse (x - reach, y - reach, reach * 2, reach * 2); };
     pool (rgb (0x0b4a86).withAlpha (0.16f), 0, 520, 420); pool (rgb (0x0b4a86).withAlpha (0.18f), r.getRight(), 330, 460);
     pool (rgb (0x0b7f8c).withAlpha (0.16f), 260, 860, 330); pool (rgb (0x0b7f8c).withAlpha (0.14f), 660, 870, 330);
-    glow (g, { 994, 169, 84, 56 }, 9, Look::mint, 12, 0.10f);           // around the dB louder box
+    glow (g, { 998, 169, 76, 50 }, 8, Look::mint, 12, 0.10f);           // around the dB louder box
     g.setColour (Look::edge.withAlpha (0.10f)); g.drawRect (r, 1.5f);
 
     g.setColour (Look::name);
@@ -554,7 +587,7 @@ void LowkeyEditor::Backdrop::paint (juce::Graphics& g)
 }
 
 LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
-    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), lift (0, p, history, shown), limit (1, p, history, shown), feel (p, limit.card), liftInfo (lift.card)
+    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), lift (0, p, history, shown), limit (1, p, history, shown), feel (p, limit.card), liftInfo (lift.card), peak (p)
 {
     setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
@@ -565,8 +598,9 @@ LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
     page.addAndMakeVisible (feel); page.addAndMakeVisible (liftInfo);
     for (auto* s : { &limit, &lift }) page.addChildComponent (s->card);
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
-    page.addAndMakeVisible (output); output.setBounds (994, 0, 86, 700);       // under the dB louder box, level with the input
-    page.addAndMakeVisible (louder); louder.setBounds (994, 169, 84, 56);
+    page.addAndMakeVisible (output); output.setBounds (969, 0, 86, 700);        // under the dB louder box, level with the input
+    page.addAndMakeVisible (louder); louder.setBounds (998, 169, 76, 50);
+    page.addAndMakeVisible (peak); peak.setBounds (1041, 246, 56, 404);     // its number is level with the word under the output
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
     setResizeLimits (664, 480, 2212, 1600);
@@ -634,4 +668,5 @@ void LowkeyEditor::step (double seconds)
 
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();
     if (readings) { louder.value = proc.louder; louder.repaint(); }
+    peak.step (seconds);
 }

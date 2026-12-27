@@ -63,6 +63,13 @@ void LowkeyProcessor::reset() { engine.set (readSettings()); engine.reset(); }
 void LowkeyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    bool playing = wasPlaying;
+    if (auto* head = getPlayHead())
+        if (auto position = head->getPosition())
+            playing = position->getIsPlaying();
+    if (restart.exchange (false) || (playing && ! wasPlaying)) peak = 0;
+    wasPlaying = playing;
+
     engine.set (readSettings());
     if (buffer.getNumChannels() == 0) return;
     float* data[2] = { buffer.getWritePointer (0), buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr };
@@ -72,6 +79,7 @@ void LowkeyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (scope.blockSize1 > 0) columns[(size_t) scope.startIndex1] = c;
     });
     louder = engine.louder();
+    level = std::max (level.load(), engine.level); peak = std::max (peak.load(), engine.level); engine.level = 0;
 }
 
 void LowkeyProcessor::getStateInformation (juce::MemoryBlock& data)

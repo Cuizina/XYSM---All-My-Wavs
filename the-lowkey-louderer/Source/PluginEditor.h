@@ -10,7 +10,7 @@ namespace Look
     // Deep navy, teal glass, mint light. Names in the light blue of the ceiling tags.
     const juce::Colour window { 0xff031524 }, well { 0xff011a22 }, button { 0xff0a3046 }, line { 0xff2f7488 }, grid { 0xff0b3239 },
         quiet { 0xffcfe6ee }, words { 0xfff4fcfe }, bright { 0xfff2ffff }, off { 0xff64899a }, ink { 0xff02161c },
-        name { 0xffbdf4f1 }, wave { 0xff005a5e }, change { 0xff62ffe9 }, faint { 0xff04474c }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 };
+        name { 0xffbdf4f1 }, wave { 0xff005a5e }, change { 0xff62ffe9 }, faint { 0xff04474c }, red { 0xffff4f5e }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 };
     juce::Font font (float height);
 }
 
@@ -180,6 +180,17 @@ struct LouderView : juce::Component
     float value = 0;
 };
 
+// The peaks that leave the plug-in. The light on top turns red when one goes over 0 dB and stays on until a click.
+struct PeakView : juce::Component
+{
+    explicit PeakView (LowkeyProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { proc.restartPeak(); }
+    void step (double seconds);
+    LowkeyProcessor& proc;
+    float shown = 0;                 // jumps up with the level and falls back evenly
+};
+
 class LowkeyEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -208,6 +219,7 @@ public:
     FeelView feel;
     InfoMark liftInfo;
     LouderView louder;
+    PeakView peak;
 
 private:
     double lastTime = 0, sinceReading = 1;

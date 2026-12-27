@@ -36,14 +36,16 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
-    // For the window.
+    // For the window. The peak starts over when asked to, and each time the song starts.
+    void restartPeak() { restart = true; }
+    float takeLevel() { return level.exchange (0); }        // the highest since the last time
     template <typename Take> void readColumns (Take&& take)
     {
         const auto scope = fifo.read (fifo.getNumReady());
         for (int i = 0; i < scope.blockSize1; ++i) take (columns[(size_t) (scope.startIndex1 + i)]);
         for (int i = 0; i < scope.blockSize2; ++i) take (columns[(size_t) (scope.startIndex2 + i)]);
     }
-    std::atomic<float> louder { 0 };
+    std::atomic<float> louder { 0 }, peak { 0 };
 
     // How the window is set up, for Lift and Limit: panel widths, how far each wave is stretched sideways, and which
     // graphs are put away. Saved with the song. A graph that is put away can lose all its width.
@@ -60,6 +62,9 @@ private:
 
     std::atomic<float>* values[7] = {};
     Engine engine;
+    bool wasPlaying = false;
+    std::atomic<bool> restart { false };
+    std::atomic<float> level { 0 };
     juce::AbstractFifo fifo { 4096 };
     std::array<Column, 4096> columns;
 

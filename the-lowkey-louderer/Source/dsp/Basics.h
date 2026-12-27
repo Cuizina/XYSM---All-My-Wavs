@@ -96,3 +96,49 @@ private:
     int at1 = 0, at2 = 0, first = 0, count = 0;
     long long now = 0;
 };
+
+// Reads the peaks between samples (8x), which is where a converter or an MP3 would clip.
+struct Between
+{
+    static constexpr int taps = 32, phases = 8, delay = taps / 2;
+
+    void prepare()
+    {
+        history.assign (2 * taps, 0.0f); hist = 0;
+        for (int p = 1; p < phases; ++p)
+        {
+            double sum = 0;
+            for (int i = 0; i < taps; ++i)
+            {
+                const double t = i - (taps / 2 - 1) - p / (double) phases, pi = 3.141592653589793;
+                const double u = t / (taps / 2 + 0.5), w = 0.35 + 0.65 * std::cos (pi * 0.5 * u);
+                fir[p][i] = (float) (std::sin (pi * t) / (pi * t) * w); sum += fir[p][i];
+            }
+            for (auto& f : fir[p]) f = (float) (f / sum);
+        }
+    }
+    void reset() { std::fill (history.begin(), history.end(), 0.0f); hist = 0; }
+
+    // The peak around the sample that came in `delay` ago. Below `from`, only the samples themselves are looked at.
+    float next (float x, float from)
+    {
+        history[(size_t) hist] = history[(size_t) (hist + taps)] = x;
+        const float* s = history.data() + hist + 1;           // oldest first
+        float peak = std::abs (s[taps / 2 - 1]), near = 0;
+        for (int t = taps / 2 - 4; t < taps / 2 + 4; ++t) near = std::max (near, std::abs (s[t]));
+        if (near >= from)
+            for (int q = 1; q < phases; ++q)
+            {
+                float y = 0;
+                for (int t = 0; t < taps; ++t) y += s[t] * fir[q][t];
+                peak = std::max (peak, std::abs (y));
+            }
+        if (++hist == taps) hist = 0;
+        return peak;
+    }
+
+private:
+    float fir[phases][taps] = {};
+    std::vector<float> history;
+    int hist = 0;
+};

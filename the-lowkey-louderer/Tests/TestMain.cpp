@@ -27,7 +27,7 @@ Settings off() { Settings s; s.liftOn = s.limitOn = false; return s; }
 Settings onlyLift (float amount) { auto s = off(); s.liftOn = true; s.lift = amount; return s; }
 Settings onlyLimit (float push, float hard) { auto s = off(); s.limitOn = true; s.input = push; s.hard = hard; return s; }
 
-struct Result { Buffer out; int latency; float louder; };
+struct Result { Buffer out; int latency; float louder, peak; };
 Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 512, std::function<void (LowkeyProcessor&, int)> during = {})
 {
     LowkeyProcessor p;
@@ -46,7 +46,7 @@ Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 51
     }
     Buffer out (2, in.getNumSamples());
     for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, b, c, late, in.getNumSamples());
-    return { out, late, p.louder };
+    return { out, late, p.louder, p.peak };
 }
 
 Buffer make (int n, std::function<float (int)> g) { Buffer b (2, n); for (int i = 0; i < n; ++i) { const float v = g (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; }
@@ -180,6 +180,16 @@ void sound()
         check (gainToDb ((float) most) < -80, "limiting the left leaves the right alone");
     }
 
+    std::cout << "Peak meter\n";
+    {
+        const auto o = run (onlyLimit (6, 1), song); check (std::abs (gainToDb (o.peak) - truePeakDb (o.out)) < 0.1 && o.peak < 1, "with Limit on it reads " + f (gainToDb (o.peak), 2) + " (measured " + f (truePeakDb (o.out), 2) + ") and stays out of the red");
+        auto s = off(); s.input = 3; const auto loud = run (s, song); check (loud.peak > 1 && std::abs (gainToDb (loud.peak) - truePeakDb (loud.out)) < 0.1, "with Limit off and too much input it goes red (" + f (gainToDb (loud.peak), 2) + ")");
+        s.output = -6; check (run (s, song).peak < 1, "and turning the output down clears that");
+        const auto tricky = make (sec, [] (int i) { return 0.98f * (float) std::sin (twoPi * 0.25 * i + twoPi / 8) * 1.4142f; }); check (tricky.getMagnitude (0, sec) < 1 && run (off(), tricky).peak > 1.2f, "peaks that fall between the samples count too");
+        LowkeyProcessor p; apply (p, off()); p.setPlayConfigDetails (2, 2, sec, 512); p.prepareToPlay (sec, 512); Buffer b (2, 512); juce::MidiBuffer midi;
+        for (int k = 0; k < 10; ++k) { b.clear(); if (k == 1) b.setSample (0, 100, 1.5f); p.processBlock (b, midi); } const bool stays = p.peak > 1.4f; p.restartPeak(); b.clear(); p.processBlock (b, midi); check (stays && p.peak == 0, "red stays until a click clears it");
+    }
+
     std::cout << "Clicks\n";
     {
         // A steady low tone: anything switched while it plays must not leave a tick up high.
@@ -268,7 +278,7 @@ void pictures (const juce::File& folder)
     snap ("lift-away", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.folded[0] = true; p.width[0] = 0; p.width[1] = 888; });
     snap ("limit-away", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.folded[1] = true; p.width[1] = 0; p.width[0] = 888; });
     snap ("narrow", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.width[0] = 300; p.width[1] = 588; p.stretch[1] = 3; });
-    s.limitOn = false; snap ("limit-off", s, 1); snap ("new", {}, 1);
+    s.limitOn = false; snap ("limit-off", s, 1); snap ("red", s, 2); snap ("new", {}, 1);
 }
 }
 

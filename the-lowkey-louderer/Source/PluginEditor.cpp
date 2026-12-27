@@ -40,7 +40,7 @@ static void glow (juce::Graphics& g, Rect r, float corner, juce::Colour c, float
 
 void History::add (const Column& c)
 {
-    slices[(size_t) (++newest & 4095)] = { c.lifted, c.limited, c.reduction };
+    slices[(size_t) (++newest & 4095)] = { c.lifted, c.pushed, c.limited, c.reduction };
     lifts[(size_t) (newest % (juce::int64) lifts.size())] = c.lift;
 }
 
@@ -50,7 +50,7 @@ History::Slice History::group (juce::int64 which, int size) const
     for (juce::int64 n = which * size; n < (which + 1) * size; ++n)
     {
         const auto& s = slices[(size_t) (n & 4095)];
-        most.lifted = std::max (most.lifted, s.lifted); most.limited = std::max (most.limited, s.limited); most.reduction = std::min (most.reduction, s.reduction);
+        most.lifted = std::max (most.lifted, s.lifted); most.pushed = std::max (most.pushed, s.pushed); most.limited = std::max (most.limited, s.limited); most.reduction = std::min (most.reduction, s.reduction);
     }
     return most;
 }
@@ -89,7 +89,7 @@ void Fader::paint (juce::Graphics& g)
     const float light = lit ? 1.0f : 0.4f;
     if (kind == big || kind == small)
     {
-        const float k = kind == big ? 1.0f : 0.4f;
+        const float k = kind == big ? 0.5f : 0.4f;
         const auto track = r.withSizeKeepingCentre (14 * k, r.getHeight() - 2);
         g.setColour (rgb (0x092b3d)); g.fillRoundedRectangle (track, 7 * k);
         g.setColour (rgb (0x2a5f75).withAlpha (0.9f)); g.drawRoundedRectangle (track.reduced (0.4f), 7 * k, 0.9f);
@@ -114,9 +114,9 @@ void Fader::paint (juce::Graphics& g)
             juce::Graphics::ScopedSaveState keep (g); juce::Path body; body.addRoundedRectangle (cap, corner); g.reduceClipRegion (body);
             g.setGradientFill ({ Look::mint.withAlpha (0.6f), cap.getCentreX(), cap.getBottom(), Look::mint.withAlpha (0.0f), cap.getCentreX() + 24 * k, cap.getBottom(), true }); g.fillRect (cap);
         }
-        g.setGradientFill (fade (cap, { rgb (0x9ccbd8), rgb (0x5f9db0), rgb (0x63b4bd), rgb (0x9af0ea) })); g.drawRoundedRectangle (cap.reduced (0.6f), corner, kind == big ? 1.4f : 1.0f);
-        const auto mark = cap.withSizeKeepingCentre (60 * k - (kind == big ? 5.0f : 3.0f), kind == big ? 2.4f : 1.6f);
-        g.setColour (Look::edge.withAlpha (0.25f)); g.fillRoundedRectangle (mark.expanded (0, kind == big ? 2.0f : 1.0f), 2);
+        g.setGradientFill (fade (cap, { rgb (0x9ccbd8), rgb (0x5f9db0), rgb (0x63b4bd), rgb (0x9af0ea) })); g.drawRoundedRectangle (cap.reduced (0.6f), corner, 1.0f);
+        const auto mark = cap.withSizeKeepingCentre (60 * k - 3.0f, 1.6f);
+        g.setColour (Look::edge.withAlpha (0.25f)); g.fillRoundedRectangle (mark.expanded (0, 1), 2);
         g.setColour (Look::bright); g.fillRoundedRectangle (mark, 1);
     }
     else if (kind == ceiling)
@@ -148,7 +148,7 @@ juce::Slider::SliderLayout FlatLook::getSliderLayout (juce::Slider& s)
 {
     const auto r = s.getLocalBounds();
     if (auto* f = dynamic_cast<Fader*> (&s))
-        return { f->kind == Fader::feel ? r.reduced (6, 0) : r.reduced (0, f->kind == Fader::big ? 18 : f->kind == Fader::small ? 9 : 12), {} };
+        return { f->kind == Fader::feel ? r.reduced (6, 0) : r.reduced (0, f->kind == Fader::ceiling ? 12 : 9), {} };
     return { r, {} };
 }
 
@@ -247,7 +247,7 @@ void StageHead::mouseUp (const juce::MouseEvent& e)
 }
 
 StageView::StageView (int w, LowkeyProcessor& p, History& h, Layout& l)
-    : which (w), inset (w == 0 ? 92 : 28), card (w), head (*this), proc (p), history (h), shown (l),
+    : which (w), inset (w == 0 ? 64 : 72), middle (inset - 36), card (w), head (*this), proc (p), history (h), shown (l),
       powerAttachment (p.apvts, switches[w], head.power)
 {
     auto add = [&] (std::unique_ptr<Fader>& fader, juce::Component& parent, Fader::Kind kind, const char* id, const char* name)
@@ -255,15 +255,9 @@ StageView::StageView (int w, LowkeyProcessor& p, History& h, Layout& l)
         fader = std::make_unique<Fader> (kind, name); parent.addAndMakeVisible (*fader);
         sliders.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, id, *fader));
     };
-    if (w == 0)
-    {
-        addAndMakeVisible (shaft); shaft.setBounds (0, 146, 92, 500); shaft.setInterceptsMouseClicks (false, true);
-        add (amount, shaft, Fader::big, ParamIDs::lift, "Lift amount"); amount->setBounds (12, 38, 60, 440);
-    }
-    else
-    {
-        add (ceiling, *this, Fader::ceiling, ParamIDs::ceiling, "Limit ceiling");
-    }
+    addAndMakeVisible (shaft); shaft.setBounds (0, 146, inset, 500); shaft.setInterceptsMouseClicks (false, true);
+    add (amount, shaft, Fader::big, w == 0 ? ParamIDs::lift : ParamIDs::push, w == 0 ? "Lift amount" : "Limit gain"); amount->setBounds (middle - 20, 38, 40, 220);
+    if (w == 1) add (ceiling, *this, Fader::ceiling, ParamIDs::ceiling, "Limit ceiling");
     setSize ((int) LowkeyProcessor::usual[w], height);
 }
 
@@ -293,7 +287,8 @@ void StageView::fold (bool away)
 void StageView::refresh (bool readings)
 {
     const bool on = isOn();
-    if (amount) { if (amount->lit != on) repaint(); amount->lit = on; amount->setTopLeftPosition (12, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount->setVisible (shown.open[which] > 0); }
+    if (amount->lit != on) repaint();
+    amount->lit = on; amount->setTopLeftPosition (middle - 20, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount->setVisible (shown.open[which] > 0);
     if (head.power.lit != on) { head.power.lit = on; head.repaint(); }
     if (ceiling) ceiling->setVisible (on && shown.open[which] > 0.99f && graph().getWidth() >= 170);
     if (readings)
@@ -306,7 +301,7 @@ void StageView::refresh (bool readings)
             float least = 1; for (int i = 0; i < 40; ++i) least = std::min (least, history.group (last - i, 4).reduction);        // the last second
             reading = gainToDb (least);
         }
-        repaint (inset, 676, getWidth() - inset, 36); if (which == 0) repaint (0, 146, 92, 38);
+        repaint (inset, 676, getWidth() - inset, 36); repaint (0, 146, inset, 38);
     }
     repaint (graph().toNearestInt().expanded (2));
 }
@@ -384,11 +379,8 @@ void StageView::paint (juce::Graphics& g)
         g.reduceClipRegion (0, 146, width, height);
         g.addTransform (juce::AffineTransform::translation (0, (shown.open[which] - 1) * 528));
     }
-    if (which == 0)
-    {
-        g.setColour (Look::words); g.setFont (Look::font (17)); g.drawText (decibels (value (ParamIDs::lift), true) + " dB", -2, 148, 90, 30, Align::centred, false);
-        g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("AMOUNT", 0, 634, 84, 24, Align::centred, false);
-    }
+    g.setColour (Look::words); g.setFont (Look::font (13.5f)); g.drawText (decibels ((float) amount->getValue(), true) + " dB", middle - 34, 150, 68, 30, Align::centred, false);
+    g.setColour (Look::quiet); g.setFont (Look::font (11)); g.drawText (which == 0 ? "AMOUNT" : "GAIN", middle - 34, 409, 68, 20, Align::centred, false);
 
     if (graph.getWidth() < 38) return;        // on its way in or out
     juce::Path box; box.addRoundedRectangle (graph, 13);
@@ -427,7 +419,7 @@ void StageView::paint (juce::Graphics& g)
                 for (int i = 0; i < count; ++i) p.lineTo (x (i), levelY (std::min (1.5f, level (points[(size_t) i]))));
                 p.lineTo (x (count - 1), floorY); p.closeSubPath(); return p;
             };
-            const auto lifted = shape ([] (const History::Slice& s) { return s.lifted; });
+            const auto lifted = shape ([this] (const History::Slice& s) { return which == 0 ? s.lifted : s.pushed; });
             if (which == 0)             // only the sound itself: lifted parts are simply taller
             {
                 g.setGradientFill (fade (graph, { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) })); g.fillPath (lifted);
@@ -436,7 +428,7 @@ void StageView::paint (juce::Graphics& g)
             {
                 // A peak that goes over the line is drawn as one solid shape, cut by the line.
                 const float roof = dbToGain ((float) ceiling->getValue()), line = levelY (roof);
-                const auto held = shape ([roof] (const History::Slice& s) { return s.lifted > roof ? s.lifted : s.limited; });
+                const auto held = shape ([roof] (const History::Slice& s) { return s.pushed > roof ? s.pushed : s.limited; });
                 {
                     juce::Graphics::ScopedSaveState below (g); g.reduceClipRegion (graph.withTop (line).getSmallestIntegerContainer());
                     g.setColour (Look::faint); g.fillPath (lifted);
@@ -511,7 +503,7 @@ GainView::GainView (LowkeyProcessor& p, const char* id, const juce::String& n)
 
 void GainView::paint (juce::Graphics& g)
 {
-    g.addTransform (juce::AffineTransform::scale (0.8f, 0.8f, 42, 646));      // GAIN stays level with the big sliders' words
+    g.addTransform (juce::AffineTransform::scale (0.8f, 0.8f, 42, 646));
     g.setColour (Look::bright); g.setFont (Look::font (18)); g.drawText (name, 0, 330, 84, 36, Align::centred, false);
     g.setColour (Look::words); g.setFont (Look::font (15)); g.drawText (decibels ((float) gain.getValue(), true) + " dB", -3, 368, 92, 30, Align::centred, false);
     g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText ("GAIN", 0, 634, 84, 24, Align::centred, false);
@@ -533,7 +525,7 @@ PeakView::PeakView (LowkeyProcessor& p) : proc (p) { setTitle ("Peak. Click to s
 void PeakView::step (double seconds)
 {
     const float was = shown;
-    shown = std::max (proc.takeLevel(), shown * dbToGain (-24.0f * (float) seconds)); if (shown < 0.001f) shown = 0;
+    shown = std::max (proc.takeLevel(), shown * dbToGain (-16.0f * (float) seconds)); if (shown < 0.001f) shown = 0;
     if (shown != was || proc.peak > 0) repaint();
 }
 
@@ -545,17 +537,17 @@ void PeakView::paint (juce::Graphics& g)
     g.setColour (over ? Look::red : rgb (0x0a3246)); g.fillRoundedRectangle (light, 2.8f);
     g.setColour (over ? Look::red.brighter (0.5f) : rgb (0x2a6379)); g.drawRoundedRectangle (light.reduced (0.4f), 2.8f, 0.9f);
 
-    auto y = [&] (float db) { return tube.getY() + tube.getHeight() * juce::jlimit (0.0f, 1.0f, -db / 36.0f); };        // 0 dB is right at the top
+    auto y = [&] (float db) { return tube.getY() + tube.getHeight() * juce::jlimit (0.0f, 1.0f, -db / 18.0f); };        // 0 dB is right at the top
     juce::Path shape; shape.addRoundedRectangle (tube, 2.8f);
     {
         juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
         g.setGradientFill (fade (tube, { rgb (0x0a3246), rgb (0x04202f), rgb (0x02212b) })); g.fillRect (tube);
         if (shown > 0) { g.setGradientFill (fade (tube, { rgb (0x5cf5de), rgb (0x3ce7d0), rgb (0x22d0c0), rgb (0x1bc4b7) })); g.fillRect (tube.withTop (y (gainToDb (shown)))); }
-        if (peak > 0.016f) { g.setColour (over ? Look::red : juce::Colours::white); g.fillRect (Rect (tube.getX(), std::max (tube.getY(), y (gainToDb (peak)) - 1), tube.getWidth(), 2)); }
+        if (peak > 0.126f) { g.setColour (over ? Look::red : juce::Colours::white); g.fillRect (Rect (tube.getX(), std::max (tube.getY(), y (gainToDb (peak)) - 1), tube.getWidth(), 2)); }
     }
     g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.4f), 2.8f, 0.9f);
     g.setColour (Look::quiet); g.setFont (Look::font (10));
-    for (int db : { 0, -6, -12, -18, -24, -30 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 30, juce::roundToInt (y ((float) db)) - (db == 0 ? 5 : 7), 22, 14, Align::centredLeft, false);
+    for (int db : { 0, -3, -6, -9, -12, -15 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 30, juce::roundToInt (y ((float) db)) - (db == 0 ? 5 : 7), 22, 14, Align::centredLeft, false);
     g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (12)); g.drawText (peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"), Rect (0, 33.6f, 44, 24), Align::centred, false);
 }
 

@@ -21,7 +21,7 @@ void apply (LowkeyProcessor& p, const Settings& s)
 {
     using namespace ParamIDs;
     set (p, input, s.input); set (p, lift, s.lift); set (p, liftOn, s.liftOn); set (p, ceiling, s.ceiling);
-    set (p, hard, s.hard); set (p, limitOn, s.limitOn); set (p, output, s.output);
+    set (p, hard, s.hard); set (p, limitOn, s.limitOn); set (p, output, s.output); set (p, push, s.push);
 }
 Settings off() { Settings s; s.liftOn = s.limitOn = false; return s; }
 Settings onlyLift (float amount) { auto s = off(); s.liftOn = true; s.lift = amount; return s; }
@@ -180,6 +180,13 @@ void sound()
         check (gainToDb ((float) most) < -80, "limiting the left leaves the right alone");
     }
 
+    {
+        auto s = onlyLimit (0, 0.5f); s.push = 8; const auto o = run (s, song); check (worstDifference (o.out, run (onlyLimit (8, 0.5f), song).out) < -100, "its gain pushes into the line just as the input does");
+        check (truePeakDb (o.out) <= -0.95 && o.louder > 2, "stays under it, and counts in the box (" + f (o.louder) + ")");
+        s.limitOn = false; check (worstDifference (run (s, song).out, song) < -120, "and is out of the way when Limit is off");
+        for (float hard : { 0.0f, 1.0f }) { Settings all; all.input = 18; all.lift = 12; all.push = 12; all.hard = hard; const double t = truePeakDb (run (all, song).out); check (t < -0.7, "everything all the way up, " + juce::String (hard > 0 ? "Hard" : "Soft") + ": true peak " + f (t, 2)); }
+    }
+
     std::cout << "Peak meter\n";
     {
         const auto o = run (onlyLimit (6, 1), song); check (std::abs (gainToDb (o.peak) - truePeakDb (o.out)) < 0.1 && o.peak < 1, "with Limit on it reads " + f (gainToDb (o.peak), 2) + " (measured " + f (truePeakDb (o.out), 2) + ") and stays out of the red");
@@ -193,10 +200,10 @@ void sound()
     std::cout << "Clicks\n";
     {
         // A steady low tone: anything switched while it plays must not leave a tick up high.
-        auto tone = sine (200, 0.3f, 3 * sec); Settings s; s.lift = 9; s.input = 6; s.ceiling = -3;
+        auto tone = sine (200, 0.3f, 3 * sec); Settings s; s.lift = 9; s.input = 6; s.ceiling = -3; s.push = 4;
         auto tick = [&] (const char* id) { auto o = run (s, tone, sec, 480, [id] (LowkeyProcessor& p, int at) { if (id != nullptr && at == 72000) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.0f : 1.0f); } }).out; double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); return gainToDb ((float) m); };
         note ("steady " + f (tick (nullptr)));
-        for (auto* id : { ParamIDs::liftOn, ParamIDs::lift, ParamIDs::limitOn, ParamIDs::hard }) { const double t = tick (id); check (t < -60, juce::String (id) + " " + f (t)); }
+        for (auto* id : { ParamIDs::liftOn, ParamIDs::lift, ParamIDs::limitOn, ParamIDs::hard, ParamIDs::push }) { const double t = tick (id); check (t < -60, juce::String (id) + " " + f (t)); }
     }
 
     std::cout << "Rates and blocks\n";
@@ -233,18 +240,23 @@ void hands()
     auto apart = [&] { return e.lift.head.getRight() < e.limit.head.getX() && e.limit.head.getRight() <= 967; };
 
     check (std::abs (e.lift.graph().getWidth() - e.limit.graph().getWidth()) < 1, "both graphs start equally wide");
-    drag (e.lift, edge(), { 60, 0 }); check (e.lift.getWidth() == 536 && tiled(), "the edge between them widens Lift");
+    drag (e.lift, edge(), { 60, 0 }); check (e.lift.getWidth() == 500 && tiled(), "the edge between them widens Lift");
     drag (e.limit, limitEdge(), { -900, 0 }); check (e.lift.getWidth() == 300 && tiled() && apart(), "or Limit, while both still fit");
-    twice (e.limit, limitEdge()); check (e.lift.getWidth() == 476, "a double-click puts it back");
-    drag (e.lift, { 78 + 92 + 15, 500 }, { 0, -90 }); check (std::abs (p.stretch[0] - 2) < 0.05f && p.stretch[1] == 1.0f, "dragging the scale up makes that wave longer");
-    twice (e.lift, { 78 + 92 + 15, 500 }); check (p.stretch[0] == 1.0f, "and a double-click puts it back");
+    twice (e.limit, limitEdge()); check (e.lift.getWidth() == 440, "a double-click puts it back");
+    drag (e.lift, { 78 + 64 + 15, 500 }, { 0, -90 }); check (std::abs (p.stretch[0] - 2) < 0.05f && p.stretch[1] == 1.0f, "dragging the scale up makes that wave longer");
+    twice (e.lift, { 78 + 64 + 15, 500 }); check (p.stretch[0] == 1.0f, "and a double-click puts it back");
     for (auto* s : { &e.lift, &e.limit })
     {
         auto& other = s == &e.lift ? e.limit : e.lift; auto name = [&] { return s->head.getPosition().toFloat() + juce::Point<float> (20, 30); };
         drag (s->head, name(), {}); check (p.folded[s->which] && s->getWidth() > 300 && apart(), "a click on the name puts the graph away, its space stays");
         drag (other, s == &e.lift ? limitEdge() : edge(), {}); check (other.getWidth() == 888 && apart(), "a click on the other graph's edge takes the space");
         juce::MemoryBlock kin; p.getStateInformation (kin); LowkeyProcessor q; q.setStateInformation (kin.getData(), (int) kin.getSize()); check (q.folded[s->which] && q.width[other.which] == 888.0f, "which is saved with the song");
-        drag (s->head, name(), {}); check (! p.folded[s->which] && e.lift.getWidth() == 476 && apart(), "and another click brings it back");
+        drag (s->head, name(), {}); check (! p.folded[s->which] && e.lift.getWidth() == 440 && apart(), "and another click brings it back");
+    }
+    {
+        auto on = [&] (StageView& s) { return e.page.getLocalArea (s.amount.get(), s.amount->getLocalBounds()); }; const auto a = on (e.lift), b = on (e.limit);
+        check (a.getY() == 184 && a.getHeight() == 220 && b.getY() == a.getY() && b.getHeight() == a.getHeight(), "Lift's and Limit's sliders are the same size, at the same height");
+        check (a.getCentreX() - 78 == 28 && b.getCentreX() * 2 == e.lift.getRight() * 2 + 72, "and Limit's stands halfway between the graphs");
     }
     {
         auto middle = [&] { const auto b = e.page.getLocalArea (&e.feel, e.feel.slider.getBounds()); return b.getX() + b.getRight(); };       // twice, to stay whole
@@ -273,7 +285,7 @@ void pictures (const juce::File& folder)
         note (name + ": full repaint " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms");
         auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
     };
-    Settings s; s.lift = 0; s.input = 2; snap ("lift-0", s, 2); s.lift = 6; snap ("all-on", s, 2); s.lift = 12; snap ("lift-12", s, 2); s.lift = 6;
+    Settings s; s.lift = 0; s.input = 2; s.push = 3; snap ("lift-0", s, 2); s.lift = 6; snap ("all-on", s, 2); s.lift = 12; snap ("lift-12", s, 2); s.lift = 6;
     snap ("info", s, 2, [] (LowkeyProcessor&, LowkeyEditor& e) { e.lift.card.setVisible (true); e.limit.card.setVisible (true); });
     snap ("lift-away", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.folded[0] = true; p.width[0] = 0; p.width[1] = 888; });
     snap ("limit-away", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.folded[1] = true; p.width[1] = 0; p.width[0] = 888; });

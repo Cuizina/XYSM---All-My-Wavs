@@ -7,8 +7,8 @@ LowkeyProcessor::LowkeyProcessor()
       apvts (*this, nullptr, "LowkeyLouderer", createLayout())
 {
     using namespace ParamIDs;
-    const char* ids[] = { input, lift, ceiling, hard, output, liftOn, limitOn };
-    for (int i = 0; i < 7; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
+    const char* ids[] = { input, lift, ceiling, hard, output, liftOn, limitOn, push };
+    for (int i = 0; i < 8; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
 }
 
 // Logic keeps automation by position, so new controls go at the end with a higher version, and none is ever taken out.
@@ -23,8 +23,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout LowkeyProcessor::createLayou
         .withValueFromStringFunction ([] (const juce::String& s) { return s.retainCharacters ("-0123456789.").getFloatValue(); });
 
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    auto number = [&] (const char* id, const char* name, float low, float high, float step, float start, const juce::AudioParameterFloatAttributes& text)
-    { layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (low, high, step), start, text)); };
+    auto number = [&] (const char* id, const char* name, float low, float high, float step, float start, const juce::AudioParameterFloatAttributes& text, int since = 1)
+    { layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, since }, name, juce::NormalisableRange<float> (low, high, step), start, text)); };
     auto button = [&] (const char* id, const char* name, bool start)
     { layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, start)); };
 
@@ -36,13 +36,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout LowkeyProcessor::createLayou
     number (hard,    "Soft to Hard", 0, 1, 0, s.hard, percent);
     button (limitOn, "Limit On", s.limitOn);
     number (output,  "Output Gain", -18, 0, 0.01f, s.output, decibels);      // down only, so nothing goes back over the ceiling
+    number (push,    "Limit Gain", 0, 12, 0.01f, s.push, decibels, 2);
     return layout;
 }
 
 Settings LowkeyProcessor::readSettings() const
 {
-    float v[7]; for (int i = 0; i < 7; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
-    return { v[0], v[1], v[2], v[3], v[4], v[5] > 0.5f, v[6] > 0.5f };
+    float v[8]; for (int i = 0; i < 8; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
+    return { v[0], v[1], v[2], v[3], v[4], v[5] > 0.5f, v[6] > 0.5f, v[7] };
 }
 
 bool LowkeyProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -86,7 +87,7 @@ void LowkeyProcessor::getStateInformation (juce::MemoryBlock& data)
 {
     if (auto xml = apvts.copyState().createXml())
     {
-        for (int i = 0; i < 2; ++i) { const juce::String n (i); xml->setAttribute ("width" + n, width[i].load()); xml->setAttribute ("stretch" + n, stretch[i].load()); xml->setAttribute ("folded" + n, folded[i].load()); }
+        for (int i = 0; i < 2; ++i) { const juce::String n (i); xml->setAttribute ("panel" + n, width[i].load()); xml->setAttribute ("stretch" + n, stretch[i].load()); xml->setAttribute ("folded" + n, folded[i].load()); }
         copyXmlToBinary (*xml, data);
     }
 }
@@ -100,11 +101,12 @@ void LowkeyProcessor::setStateInformation (const void* data, int size)
             for (int i = 0; i < 2; ++i)
             {
                 const juce::String n (i);
-                w[i] = (float) xml->getDoubleAttribute ("width" + n, usual[i]);
+                // "width" was for the panels before Limit had a slider. Those songs open with the usual widths.
+                w[i] = (float) xml->getDoubleAttribute ("panel" + n, usual[i]);
                 folded[i] = xml->getBoolAttribute ("folded" + n);
                 stretch[i] = juce::jlimit (1.0f, longest, (float) xml->getDoubleAttribute ("stretch" + n, 1));
                 fits = fits && w[i] >= least (i) - 1;
-                for (auto* a : { "width", "folded", "stretch" }) xml->removeAttribute (a + n);
+                for (auto* a : { "panel", "width", "folded", "stretch" }) xml->removeAttribute (a + n);
             }
             fits = fits && std::abs (w[0] + w[1] - panelsWidth) < 1;
             for (int i = 0; i < 2; ++i) width[i] = fits ? w[i] : usual[i];

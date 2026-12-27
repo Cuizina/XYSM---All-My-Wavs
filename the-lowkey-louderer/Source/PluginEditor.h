@@ -17,7 +17,7 @@ namespace Look
 // What the panels draw: a few seconds of levels, newest first.
 struct History
 {
-    struct Slice { float lifted = 0, limited = 0, reduction = 1; };
+    struct Slice { float lifted = 0, pushed = 0, limited = 0, reduction = 1; };
     void add (const Column&);
     // The highest levels in one group of `size` slices. Groups start at fixed slices, so a wave keeps its shape as it moves.
     Slice group (juce::int64 which, int size) const;
@@ -117,13 +117,14 @@ struct StageView : juce::Component
     void resized() override;
     void refresh (bool readings);
     bool isOn() const;
+    std::unique_ptr<Fader> amount, ceiling;       // the slider on the left, and the tag on Limit's line
     void widen (float to);
     void fold (bool away);
 
     static constexpr int left = 78, height = 770;
     static constexpr float floorY = 670.0f, unit = 420.0f;      // silence, and full scale above it
     const int which;
-    const int inset;                 // room for the big slider on Lift, a gap on Limit
+    const int inset, middle;         // room for the slider on the left of the graph, and where its middle is
     InfoCard card;                   // sits on the page, since it can be wider than the panel
     StageHead head;                  // so does this
     float clear() const { return shown.open[which] * juce::jlimit (0.0f, 1.0f, (graph().getWidth() - 130) / 40); }      // the words under the graph
@@ -140,8 +141,7 @@ private:
     LowkeyProcessor& proc;
     History& history;
     Layout& shown;
-    juce::Component shaft;           // the big slider moves in here, so it goes out of sight behind the name
-    std::unique_ptr<Fader> amount, ceiling;
+    juce::Component shaft;           // the slider moves in here, so it goes out of sight behind the name
     Part hot = none, grabbed = none;
     int grabbedAt = 0;
     bool moved = false;              // far enough to be a drag and not a click

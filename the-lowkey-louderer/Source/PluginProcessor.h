@@ -6,7 +6,7 @@
 namespace ParamIDs
 {
     inline constexpr const char *input = "input", *lift = "lift", *liftOn = "liftOn", *ceiling = "ceiling",
-        *hard = "hard", *limitOn = "limitOn", *output = "output";
+        *hard = "hard", *limitOn = "limitOn", *output = "output", *push = "limitGain";
 }
 
 class LowkeyProcessor : public juce::AudioProcessor
@@ -49,7 +49,7 @@ public:
 
     // How the window is set up, for Lift and Limit: panel widths, how far each wave is stretched sideways, and which
     // graphs are put away. Saved with the song. A graph that is put away can lose all its width.
-    static constexpr float usual[2] = { 476, 412 }, panelsWidth = usual[0] + usual[1], narrowest = 300, longest = 4;
+    static constexpr float usual[2] = { 440, 448 }, panelsWidth = usual[0] + usual[1], narrowest = 300, longest = 4;
     std::atomic<float> width[2] = { usual[0], usual[1] }, stretch[2] = { 1, 1 };
     std::atomic<bool> folded[2] = { false, false };
     float least (int which) const { return folded[which] ? 0.0f : narrowest; }
@@ -60,7 +60,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     Settings readSettings() const;
 
-    std::atomic<float>* values[7] = {};
+    std::atomic<float>* values[8] = {};
     Engine engine;
     bool wasPlaying = false;
     std::atomic<bool> restart { false };

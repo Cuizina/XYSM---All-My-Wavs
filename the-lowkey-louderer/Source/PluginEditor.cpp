@@ -540,23 +540,22 @@ void PeakView::step (double seconds)
 void PeakView::paint (juce::Graphics& g)
 {
     const float peak = proc.peak; const bool over = peak > 1.0f;
-    g.setColour (Look::bright); g.setFont (Look::font (14.4f)); g.drawText ("Peak", Rect (0, 3.2f, 44, 28.8f), Align::centred, false);
-    const Rect light (15, 63, 14, 7), tube (15, 73, 14, 164);      // together exactly as tall as the output's track
-    if (over) glow (g, light, 3, Look::red, 6, 0.45f);
-    g.setColour (over ? Look::red : rgb (0x0a3246)); g.fillRoundedRectangle (light, 3);
-    g.setColour (over ? Look::red.brighter (0.5f) : rgb (0x2a6379)); g.drawRoundedRectangle (light.reduced (0.5f), 3, 1);
+    const Rect light (19.2f, 63, 5.6f, 7), tube (19.2f, 73, 5.6f, 164);      // together exactly as tall as the output's track, and as thin
+    if (over) glow (g, light, 2.8f, Look::red, 6, 0.45f);
+    g.setColour (over ? Look::red : rgb (0x0a3246)); g.fillRoundedRectangle (light, 2.8f);
+    g.setColour (over ? Look::red.brighter (0.5f) : rgb (0x2a6379)); g.drawRoundedRectangle (light.reduced (0.4f), 2.8f, 0.9f);
 
     auto y = [&] (float db) { return tube.getY() + tube.getHeight() * juce::jlimit (0.0f, 1.0f, -db / 36.0f); };        // 0 dB is right at the top
-    juce::Path shape; shape.addRoundedRectangle (tube, 4);
+    juce::Path shape; shape.addRoundedRectangle (tube, 2.8f);
     {
         juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
         g.setGradientFill (fade (tube, { rgb (0x0a3246), rgb (0x04202f), rgb (0x02212b) })); g.fillRect (tube);
         if (shown > 0) { g.setGradientFill (fade (tube, { rgb (0x5cf5de), rgb (0x3ce7d0), rgb (0x22d0c0), rgb (0x1bc4b7) })); g.fillRect (tube.withTop (y (gainToDb (shown)))); }
         if (peak > 0.016f) { g.setColour (over ? Look::red : juce::Colours::white); g.fillRect (Rect (tube.getX(), std::max (tube.getY(), y (gainToDb (peak)) - 1), tube.getWidth(), 2)); }
     }
-    g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 4, 1.1f);
+    g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.4f), 2.8f, 0.9f);
     g.setColour (Look::quiet); g.setFont (Look::font (10));
-    for (int db : { 0, -6, -12, -18, -24, -30 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 32, juce::roundToInt (y ((float) db)) - (db == 0 ? 5 : 7), 22, 14, Align::centredLeft, false);
+    for (int db : { 0, -6, -12, -18, -24, -30 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 30, juce::roundToInt (y ((float) db)) - (db == 0 ? 5 : 7), 22, 14, Align::centredLeft, false);
     g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (12)); g.drawText (peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"), Rect (0, 33.6f, 44, 24), Align::centred, false);
 }
 
@@ -600,7 +599,7 @@ LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
     page.addAndMakeVisible (output); output.setBounds (969, 0, 86, 700);        // under the dB louder box, level with the input
     page.addAndMakeVisible (louder); louder.setBounds (998, 169, 76, 50);
-    page.addAndMakeVisible (peak); peak.setBounds (1041, 390, 56, 242);     // level with the output, words and all
+    page.addAndMakeVisible (peak); peak.setBounds (1041, 390, 56, 242);     // level with the output
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
     setResizeLimits (664, 480, 2212, 1600);

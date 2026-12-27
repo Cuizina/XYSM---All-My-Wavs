@@ -9,16 +9,14 @@ Logic Pro and Ableton Live.
 | Input | Level into Lift, up or down 18 dB. |
 | Lift, Amount | How much the quietest parts are raised, up to 12 dB. The louder something is, the less it is raised. Full-scale peaks stay where they are. |
 | Limit, ceiling | The line on the graph. True peaks stay under it. |
-| Soft to Hard | Soft starts easing in 2 dB before the line and lets go in about 90 ms. Hard waits for the line and lets go in about 30 ms. Neither clips. |
-| Output | Level after Limit, down only (to -18 dB). The LUFS meter reads after it. |
+| Soft to Hard | Limit's character, centered between the two graphs. Soft starts easing in 2 dB before the line and lets go in about 90 ms. Hard waits for the line and lets go in about 30 ms. Neither clips. |
+| Output | Level after Limit, down only (to -18 dB). |
 | Power buttons | Take one panel out. |
 | Click a name | Puts that graph away or brings it back. The panel keeps working. |
 | Click the edge of a graph | Takes the space of the graph that is put away. |
 | Drag the edge between the graphs | Widens one, narrows the other. Double-click for equal widths. |
 | Drag the scale on the left of a graph up or down | Makes the wave longer, up to 4x. Double-click for normal length. |
-| Headphones | Plays only what the plug-in changes. |
 | dB louder | How much louder the sound is than it came in, over the last three seconds. Input and output don't count. |
-| LUFS | Bar: 400 ms. Big number: 3 s. White line and "Song": since playback started. Click to start over. |
 
 New sound comes in on the right of the graphs and moves to the left. Lift's graph is only the sound
 itself: lifted parts are simply taller. Limit's shows from the top how far the level is held back.

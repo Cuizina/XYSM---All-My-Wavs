@@ -21,13 +21,13 @@ void apply (LowkeyProcessor& p, const Settings& s)
 {
     using namespace ParamIDs;
     set (p, input, s.input); set (p, lift, s.lift); set (p, liftOn, s.liftOn); set (p, ceiling, s.ceiling);
-    set (p, hard, s.hard); set (p, limitOn, s.limitOn); set (p, output, s.output); set (p, difference, s.difference);
+    set (p, hard, s.hard); set (p, limitOn, s.limitOn); set (p, output, s.output);
 }
 Settings off() { Settings s; s.liftOn = s.limitOn = false; return s; }
 Settings onlyLift (float amount) { auto s = off(); s.liftOn = true; s.lift = amount; return s; }
 Settings onlyLimit (float push, float hard) { auto s = off(); s.limitOn = true; s.input = push; s.hard = hard; return s; }
 
-struct Result { Buffer out; int latency; float whole, louder; };
+struct Result { Buffer out; int latency; float louder; };
 Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 512, std::function<void (LowkeyProcessor&, int)> during = {})
 {
     LowkeyProcessor p;
@@ -46,7 +46,7 @@ Result run (const Settings& s, const Buffer& in, double fs = sec, int block = 51
     }
     Buffer out (2, in.getNumSamples());
     for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, b, c, late, in.getNumSamples());
-    return { out, late, p.whole, p.louder };
+    return { out, late, p.louder };
 }
 
 Buffer make (int n, std::function<float (int)> g) { Buffer b (2, n); for (int i = 0; i < n; ++i) { const float v = g (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; }
@@ -120,9 +120,7 @@ void sound()
     { auto quiet = song; quiet.applyGain (dbToGain (-4)); check (worstDifference (run ({}, quiet).out, quiet) < -120, "a new instance leaves a mix that peaks at -5 alone"); }
     {
         Settings s; s.lift = 6; s.input = 4; const auto full = run (s, song); s.output = -6; auto low = run (s, song).out; low.applyGain (dbToGain (6)); check (worstDifference (low, full.out) < -100, "output turns the finished sound down by exactly that much");
-        check (std::abs (full.whole - loudness (full.out)) < 0.3, "the meter agrees with the sound (" + f (full.whole) + " LUFS)");
-        s.output = 0; s.difference = true; auto in = song; in.applyGain (dbToGain (4)); const auto heard = run (s, song).out; auto sum = in; for (int c = 0; c < 2; ++c) sum.addFrom (c, 0, heard, c, 0, in.getNumSamples());
-        check (worstDifference (sum, full.out) < -100, "the difference plus the sound that came in is the finished sound");
+        const double up = loudness (full.out) - loudness (song) - 4; check (std::abs (full.louder - up) < 0.7, "the box says how much louder it got, without the input (" + f (full.louder) + ", measured " + f (up) + ")");
     }
 
     std::cout << "Lift\n";
@@ -175,7 +173,7 @@ void sound()
         auto tone = sine (200, 0.3f, 3 * sec); Settings s; s.lift = 9; s.input = 6; s.ceiling = -3;
         auto tick = [&] (const char* id) { auto o = run (s, tone, sec, 480, [id] (LowkeyProcessor& p, int at) { if (id != nullptr && at == 72000) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.0f : 1.0f); } }).out; double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); return gainToDb ((float) m); };
         note ("steady " + f (tick (nullptr)));
-        for (auto* id : { ParamIDs::liftOn, ParamIDs::lift, ParamIDs::limitOn, ParamIDs::hard, ParamIDs::difference }) { const double t = tick (id); check (t < -60, juce::String (id) + " " + f (t)); }
+        for (auto* id : { ParamIDs::liftOn, ParamIDs::lift, ParamIDs::limitOn, ParamIDs::hard }) { const double t = tick (id); check (t < -60, juce::String (id) + " " + f (t)); }
     }
 
     std::cout << "Rates and blocks\n";
@@ -225,6 +223,12 @@ void hands()
         juce::MemoryBlock kin; p.getStateInformation (kin); LowkeyProcessor q; q.setStateInformation (kin.getData(), (int) kin.getSize()); check (q.folded[s->which] && q.width[other.which] == 888.0f, "which is saved with the song");
         drag (s->head, name(), {}); check (! p.folded[s->which] && e.lift.getWidth() == 476 && apart(), "and another click brings it back");
     }
+    {
+        auto middle = [&] { const auto b = e.page.getLocalArea (&e.feel, e.feel.slider.getBounds()); return b.getX() + b.getRight(); };       // twice, to stay whole
+        auto line = [&] { return 2 * (e.lift.getRight() + e.limit.inset / 2); };
+        check (middle() == line() && e.feel.slider.getWidth() == 268, "the Soft to Hard slider is exactly half under each graph");
+        p.width[0] = 520; p.width[1] = 368; e.step (0); check (middle() == line(), "and follows the line between them");
+    }
     for (float w = 300; w <= 588; w += 6) { p.width[0] = w; p.width[1] = 888 - w; e.step (0); if (! apart()) { check (false, "names overlap at " + f (w)); break; } }
 }
 
@@ -248,7 +252,6 @@ void pictures (const juce::File& folder)
     };
     Settings s; s.lift = 0; s.input = 2; snap ("lift-0", s, 2); s.lift = 6; snap ("all-on", s, 2); s.lift = 12; snap ("lift-12", s, 2); s.lift = 6;
     snap ("info", s, 2, [] (LowkeyProcessor&, LowkeyEditor& e) { e.lift.card.setVisible (true); e.limit.card.setVisible (true); });
-    snap ("difference", s, 2, [] (LowkeyProcessor&, LowkeyEditor& e) { e.listen.card.setVisible (true); });
     snap ("lift-away", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.folded[0] = true; p.width[0] = 0; p.width[1] = 888; });
     snap ("limit-away", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.folded[1] = true; p.width[1] = 0; p.width[0] = 888; });
     snap ("narrow", s, 2, [] (LowkeyProcessor& p, LowkeyEditor&) { p.width[0] = 300; p.width[1] = 588; p.stretch[1] = 3; });

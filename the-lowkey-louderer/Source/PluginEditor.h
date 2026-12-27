@@ -48,19 +48,16 @@ struct Fader : juce::Slider
     bool lit = true;
 };
 
-struct FlatButton : juce::Button
+struct PowerButton : juce::Button
 {
-    enum Kind { power, headphones };
-    FlatButton (const juce::String& name, Kind);
+    explicit PowerButton (const juce::String& name);
     void paintButton (juce::Graphics&, bool over, bool down) override;
-    const Kind kind;
     bool lit = true;
 };
 
-// The card that explains a panel, or the headphones.
+// The card that explains a panel.
 struct InfoCard : juce::Component
 {
-    static constexpr int difference = 2;      // instead of a panel
     explicit InfoCard (int which);
     void paint (juce::Graphics&) override;
     const int which;
@@ -74,16 +71,6 @@ struct InfoMark : juce::Component
     void mouseEnter (const juce::MouseEvent&) override { card.setVisible (true); card.toFront (false); repaint(); }
     void mouseExit (const juce::MouseEvent&) override { card.setVisible (false); repaint(); }
     InfoCard& card;
-};
-
-// Round, with headphones on it. Resting the mouse on it for a moment brings up a card that says what it does.
-struct ListenButton : FlatButton, private juce::Timer
-{
-    ListenButton() : FlatButton ("Hear the difference", headphones) {}
-    void mouseEnter (const juce::MouseEvent& e) override { FlatButton::mouseEnter (e); startTimer (700); }
-    void mouseExit (const juce::MouseEvent& e) override { FlatButton::mouseExit (e); stopTimer(); card.setVisible (false); }
-    void timerCallback() override { stopTimer(); card.setVisible (true); card.toFront (false); }
-    InfoCard card { InfoCard::difference };
 };
 
 // What is on the screen while panels glide to a new width and graphs slide in or out.
@@ -104,7 +91,7 @@ struct StageHead : juce::Component
     void place (int x, int width);
 
     static constexpr int top = 84;
-    FlatButton power;
+    PowerButton power;
 
 private:
     bool overName (juce::Point<int> p) const { return p.y >= 10 && p.y < 54 && p.x >= 0 && p.x < titleSize; }
@@ -139,6 +126,7 @@ struct StageView : juce::Component
     const int inset;                 // room for the big slider on Lift, a gap on Limit
     InfoCard card;                   // sits on the page, since it can be wider than the panel
     StageHead head;                  // so does this
+    float clear() const { return shown.open[which] * juce::jlimit (0.0f, 1.0f, (graph().getWidth() - 130) / 40); }      // the words under the graph
     Rect graph() const { return { (float) inset, 150, (float) (getWidth() - inset), 520 }; }
 
 private:
@@ -146,9 +134,6 @@ private:
     enum Part { none, edge, scale };
     Part partAt (juce::Point<int>) const;
     void setHot (Part);
-    float clear() const { return shown.open[which] * juce::jlimit (0.0f, 1.0f, (graph().getWidth() - 130) / 40); }      // the words and slider under the graph
-    // The character slider never gets longer than it is at the usual width. It starts at the left edge of the graph.
-    int extra() const { return std::max (0, getWidth() - (int) LowkeyProcessor::usual[which]); }
     float levelY (float level) const { return floorY - unit * level; }
     float value (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
 
@@ -156,14 +141,25 @@ private:
     History& history;
     Layout& shown;
     juce::Component shaft;           // the big slider moves in here, so it goes out of sight behind the name
-    std::unique_ptr<Fader> amount, feel, ceiling;
-    InfoMark info;
+    std::unique_ptr<Fader> amount, ceiling;
     Part hot = none, grabbed = none;
     int grabbedAt = 0;
     bool moved = false;              // far enough to be a drag and not a click
     float widthThen = 0, stretchThen = 1, reading = 0;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> sliders;
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;
+};
+
+// Limit's character, from Soft to Hard. It sits under both graphs, with its middle on the line between them.
+struct FeelView : juce::Component
+{
+    FeelView (LowkeyProcessor&, InfoCard&);
+    void paint (juce::Graphics&) override;
+    // The middle of the slider is the middle of this.
+    static constexpr int track = 268, toLeft = track / 2 + 42, toRight = track / 2 + 76;
+    Fader slider;
+    InfoMark info;
+    juce::AudioProcessorValueTreeState::SliderAttachment attachment;
 };
 
 // Input goes up or down before anything else. Output goes down after everything else.
@@ -176,13 +172,12 @@ struct GainView : juce::Component
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
 };
 
-struct MeterView : juce::Component
+// How much louder everything is than it came in, over the last three seconds.
+struct LouderView : juce::Component
 {
-    explicit MeterView (LowkeyProcessor&);
+    LouderView() { setTitle ("dB louder"); }
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override { proc.restartLoudness(); }
-    LowkeyProcessor& proc;
-    float louder = 0;                // what the box says
+    float value = 0;
 };
 
 class LowkeyEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -196,7 +191,6 @@ public:
     void resized() override;
     void step (double seconds);         // brings everything up to date. Public for tests.
     juce::Component page;
-    ListenButton listen;
 
 private:
     struct Backdrop : juce::Component { void paint (juce::Graphics&) override; };       // drawn once, then kept as a picture
@@ -211,10 +205,11 @@ private:
 
 public:
     StageView lift, limit;
-    MeterView meter;
+    FeelView feel;
+    InfoMark liftInfo;
+    LouderView louder;
 
 private:
-    juce::AudioProcessorValueTreeState::ButtonAttachment listenAttachment;
     double lastTime = 0, sinceReading = 1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LowkeyEditor)

@@ -38,14 +38,6 @@ static void glow (juce::Graphics& g, Rect r, float corner, juce::Colour c, float
     }
 }
 
-// A piece of dark glass, brighter along its top and bottom edge.
-static void glass (juce::Graphics& g, Rect r, float corner, float light)
-{
-    g.setColour (juce::Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (r.expanded (1.5f), corner + 1.5f);
-    g.setGradientFill (fade (r, { rgb (0x1c5068), rgb (0x0b364b), rgb (0x082b3e), rgb (0x072a3c), rgb (0x0d4153) })); g.setOpacity (light); g.fillRoundedRectangle (r, corner);
-    g.setGradientFill (fade (r, { Look::edge, rgb (0x3b7c92), rgb (0x3b7c92), rgb (0x6cc6d2) })); g.setOpacity (light); g.drawRoundedRectangle (r.reduced (0.5f), corner, 1.1f);
-}
-
 void History::add (const Column& c)
 {
     slices[(size_t) (++newest & 4095)] = { c.lifted, c.limited, c.reduction };
@@ -161,30 +153,16 @@ juce::Slider::SliderLayout FlatLook::getSliderLayout (juce::Slider& s)
 }
 
 //==============================================================================
-FlatButton::FlatButton (const juce::String& name, Kind k) : juce::Button (name), kind (k)
+PowerButton::PowerButton (const juce::String& name) : juce::Button (name)
 {
     setClickingTogglesState (true);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
-void FlatButton::paintButton (juce::Graphics& g, bool over, bool)
+void PowerButton::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
     const bool on = getToggleState();
-    if (kind == headphones)
-    {
-        const float k = r.getWidth() / 43.0f;
-        const auto disc = r.reduced (1.5f * k);
-        if (on) { glow (g, disc, disc.getWidth() / 2, Look::mint, 1.5f, 0.3f); g.setGradientFill (fade (disc, { rgb (0x7dffdf), rgb (0x55ebc6) })); g.fillEllipse (disc); }
-        else glass (g, disc, disc.getWidth() / 2, 1.0f);
-        if (over) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillEllipse (disc); }
-        const auto c = r.getCentre(); juce::Path band;
-        band.addCentredArc (c.x, c.y + k, 8.5f * k, 8.5f * k, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
-        band.lineTo (c.x + 8.5f * k, c.y + 4 * k); band.startNewSubPath (c.x - 8.5f * k, c.y + k); band.lineTo (c.x - 8.5f * k, c.y + 4 * k);
-        g.setColour (on ? Look::ink : Look::name); g.strokePath (band, { 2.0f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
-        for (float side : { -1.0f, 1.0f }) g.fillRoundedRectangle (Rect (5 * k, 9 * k).withCentre ({ c.x + side * 7.2f * k, c.y + 5 * k }), 2 * k);
-        return;
-    }
     const bool lively = on && lit;
     const auto disc = r.reduced (1);
     if (lively) for (int i = 3; i > 0; --i) { g.setColour (Look::mint.withAlpha (0.05f)); g.fillEllipse (disc.expanded ((float) i * 0.5f)); }
@@ -214,9 +192,7 @@ void InfoCard::paint (juce::Graphics& g)
           { "Loud parts", "Stay where they are, so hits keep their punch. Near silence stays down too, and so does the hiss." } },
         { { "Soft", "Starts easing in just before the line and lets go slowly." },
           { "Hard", "Waits for the line and lets go quicker. Tighter." },
-          { "Never clips", "Wherever the slider is, it only turns the level down." } },
-        { { "Hear the difference", "Plays only what the plug-in adds: the quiet parts it brings up, and any peaks Limit takes away." },
-          { nullptr, "It's only for listening. Turn it off to hear your mix again." } } };
+          { "Never clips", "Wherever the slider is, it only turns the level down." } } };
 
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
     g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 11);
@@ -226,7 +202,7 @@ void InfoCard::paint (juce::Graphics& g)
     for (const auto& [title, about] : cards[which])
     {
         if (! first) { text.append ("\n", Look::font (13), Look::words); text.append ("\n", Look::font (4), Look::words); }
-        if (title != nullptr) text.append (juce::String (title) + "\n", Look::font (14), Look::name);
+        text.append (juce::String (title) + "\n", Look::font (14), Look::name);
         text.append (about, Look::font (13), Look::words); first = false;
     }
     juce::TextLayout layout; layout.createLayout (text, r.getWidth() - 28);
@@ -242,7 +218,7 @@ void InfoMark::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-StageHead::StageHead (StageView& s) : power (juce::String (names[s.which]) + " on", FlatButton::power), stage (s), titleSize (textWidth (names[s.which], 26) + 25) { addAndMakeVisible (power); }
+StageHead::StageHead (StageView& s) : power (juce::String (names[s.which]) + " on"), stage (s), titleSize (textWidth (names[s.which], 26) + 25) { addAndMakeVisible (power); }
 
 void StageHead::place (int x, int width)
 {
@@ -271,7 +247,7 @@ void StageHead::mouseUp (const juce::MouseEvent& e)
 }
 
 StageView::StageView (int w, LowkeyProcessor& p, History& h, Layout& l)
-    : which (w), inset (w == 0 ? 92 : 28), card (w), head (*this), proc (p), history (h), shown (l), info (card),
+    : which (w), inset (w == 0 ? 92 : 28), card (w), head (*this), proc (p), history (h), shown (l),
       powerAttachment (p.apvts, switches[w], head.power)
 {
     auto add = [&] (std::unique_ptr<Fader>& fader, juce::Component& parent, Fader::Kind kind, const char* id, const char* name)
@@ -286,21 +262,14 @@ StageView::StageView (int w, LowkeyProcessor& p, History& h, Layout& l)
     }
     else
     {
-        add (feel, *this, Fader::feel, ParamIDs::hard, "Soft to Hard");
         add (ceiling, *this, Fader::ceiling, ParamIDs::ceiling, "Limit ceiling");
     }
-    addAndMakeVisible (info);
     setSize ((int) LowkeyProcessor::usual[w], height);
 }
 
 void StageView::resized()
 {
-    const int w = getWidth(), right = w - extra();
-    if (graph().getWidth() < 170) return;        // what is placed here is hidden by then
-    if (which == 0) { info.setBounds (inset + textWidth ("Quiet parts", 14) + 5, 683, 24, 24); return; }
-    info.setBounds (right - 22, 726, 24, 24);
-    feel->setBounds (inset + 42, 718, right - inset - 42 - 74, 40);
-    ceiling->setBounds (w - 62, juce::roundToInt (floorY - unit) - 12, 58, juce::roundToInt (unit * (1.0f - dbToGain (-12))) + 24);
+    if (ceiling) ceiling->setBounds (getWidth() - 62, juce::roundToInt (floorY - unit) - 12, 58, juce::roundToInt (unit * (1.0f - dbToGain (-12))) + 24);
 }
 
 bool StageView::isOn() const { return value (switches[which]) > 0.5f; }
@@ -325,11 +294,8 @@ void StageView::refresh (bool readings)
 {
     const bool on = isOn();
     if (amount) { if (amount->lit != on) repaint(); amount->lit = on; amount->setTopLeftPosition (12, 38 + juce::roundToInt ((shown.open[which] - 1) * 528)); amount->setVisible (shown.open[which] > 0); }
-    if (feel) { if (feel->lit != on) repaint(); feel->lit = on; }
     if (head.power.lit != on) { head.power.lit = on; head.repaint(); }
     if (ceiling) ceiling->setVisible (on && shown.open[which] > 0.99f && graph().getWidth() >= 170);
-    const float seen = clear();
-    for (juce::Component* c : { (juce::Component*) feel.get(), (juce::Component*) &info }) if (c != nullptr) { c->setAlpha (seen); c->setVisible (seen > 0.05f); }
     if (readings)
     {
         reading = 0;
@@ -410,11 +376,6 @@ void StageView::paint (juce::Graphics& g)
     if (shown.open[which] < 0.004f) return;
     const float seen = clear();
     g.setColour (Look::quiet.withAlpha (seen));
-    if (which == 1)
-    {
-        g.setFont (Look::font (13));
-        g.drawText ("Soft", inset, 718, 70, 40, Align::centredLeft, false); g.drawText ("Hard", width - 100 - extra(), 718, 70, 40, Align::centredRight, false);
-    }
     g.setFont (Look::font (14)); g.drawText (which == 0 ? "Quiet parts" : "Held back", inset, 680, 150, 30, Align::centredLeft, false);
     g.setColour (ink.withAlpha (seen)); g.setFont (Look::font (18)); g.drawText (on ? decibels (reading, true) + " dB" : juce::String ("Off"), width - 90, 680, 90, 30, Align::centredRight, false);
 
@@ -528,6 +489,20 @@ void StageView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+FeelView::FeelView (LowkeyProcessor& p, InfoCard& card) : slider (Fader::feel, "Soft to Hard"), info (card), attachment (p.apvts, ParamIDs::hard, slider)
+{
+    setSize (2 * toRight, 40);
+    addAndMakeVisible (slider); slider.setBounds (toRight - track / 2, 0, track, 40);
+    addAndMakeVisible (info); info.setBounds (getWidth() - 24, 8, 24, 24);
+}
+
+void FeelView::paint (juce::Graphics& g)
+{
+    g.setColour (Look::quiet); g.setFont (Look::font (13));
+    g.drawText ("Soft", slider.getX() - 78, 0, 70, 40, Align::centredRight, false); g.drawText ("Hard", slider.getRight() + 8, 0, 70, 40, Align::centredLeft, false);
+}
+
+//==============================================================================
 GainView::GainView (LowkeyProcessor& p, const char* id, const juce::String& n)
     : name (n), gain (Fader::small, n + " gain"), attachment (p.apvts, id, gain)
 {
@@ -543,50 +518,13 @@ void GainView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-MeterView::MeterView (LowkeyProcessor& p) : proc (p)
+void LouderView::paint (juce::Graphics& g)
 {
-    setTitle ("Loudness. Click to start over."); setMouseCursor (juce::MouseCursor::PointingHandCursor);
-}
-
-void MeterView::paint (juce::Graphics& g)
-{
-    {   // How much louder everything is than it came in, over the last three seconds.
-        const Rect box (18, 0, 84, 56);
-        g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 9);
-        g.setColour (Look::bright.withAlpha (0.45f)); g.drawRoundedRectangle (box.reduced (0.6f), 9, 1.1f);
-        g.setColour (Look::ink); g.setFont (Look::font (22)); g.drawText (decibels (louder, true), box.withHeight (38).translated (0, 1), Align::centred, false);
-        g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
-    }
-    g.addTransform (juce::AffineTransform::translation (0, 106));       // the LUFS meter, under the box
-    const Rect tube (43, 0, 34, 360);        // on the middle of the box
-    auto y = [] (float lufs) { return 8.0f + 344.0f * juce::jlimit (0.0f, 1.0f, -lufs / 30.0f); };
-    const float now = proc.momentary, recent = proc.shortTerm, whole = proc.whole, peak = proc.peak;
-    juce::Path shape; shape.addRoundedRectangle (tube, 7);
-    {
-        juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
-        g.setGradientFill (fade (tube, { rgb (0x0a3246), rgb (0x04202f), rgb (0x02212b) })); g.fillRect (tube);
-        if (now > -30)
-        {
-            const auto bar = tube.withTop (y (now));
-            g.setGradientFill (fade (tube, { rgb (0x5cf5de), rgb (0x3ce7d0), rgb (0x22d0c0), rgb (0x1bc4b7) })); g.fillRect (bar);
-            g.setGradientFill (fade (tube, { rgb (0x9bfffb), rgb (0x9bfffb).withAlpha (0.12f), rgb (0x9bfffb).withAlpha (0.0f), rgb (0x9bfffb).withAlpha (0.12f), rgb (0x9bfffb) }, true)); g.setOpacity (0.75f); g.fillRect (bar);
-        }
-        if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (tube.getX(), y (whole) - 1.2f, tube.getWidth(), 2.4f)); }
-    }
-    g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 7, 1.1f);
-    const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
-    g.setColour (Look::quiet); g.setFont (Look::font (12));
-    for (int l : { 0, -6, -9, -14, -20, -30 })
-    {
-        const float at = juce::jlimit (8.0f, 352.0f, y ((float) l));
-        g.fillRect (Rect (82, at - 0.5f, 6, 1)); g.drawText (l == 0 ? juce::String ("0") : minus + juce::String (-l), 92, juce::roundToInt (at) - 8, 28, 16, Align::centredLeft, false);
-    }
-    auto show = [] (float v) { return v <= Loudness::silence ? juce::String::fromUTF8 ("\xe2\x80\x93") : decibels (v, false); };
-    g.setColour (Look::words); g.setFont (Look::font (28)); g.drawText (show (recent), 0, 368, 120, 36, Align::centred, false);
-    g.setFont (Look::font (12)); g.drawText (show (whole), 58, 432, 44, 18, Align::centredRight, false);
-    g.drawText (peak > 0.0001f ? decibels (gainToDb (peak), true) : show (-99), 58, 454, 44, 18, Align::centredRight, false);
-    g.setColour (Look::quiet); g.drawText ("Right now", 0, 404, 120, 16, Align::centred, false);
-    g.drawText ("Song", 18, 432, 44, 18, Align::centredLeft, false); g.drawText ("Peak", 18, 454, 44, 18, Align::centredLeft, false);
+    const auto box = getLocalBounds().toFloat();
+    g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 9);
+    g.setColour (Look::bright.withAlpha (0.45f)); g.drawRoundedRectangle (box.reduced (0.6f), 9, 1.1f);
+    g.setColour (Look::ink); g.setFont (Look::font (22)); g.drawText (decibels (value, true), box.withHeight (38).translated (0, 1), Align::centred, false);
+    g.setFont (Look::font (11.5f)); g.drawText ("dB louder", box.withTop (box.getBottom() - 23), Align::centredTop, false);
 }
 
 //==============================================================================
@@ -601,7 +539,6 @@ void LowkeyEditor::Backdrop::paint (juce::Graphics& g)
     pool (rgb (0x0b4a86).withAlpha (0.16f), 0, 520, 420); pool (rgb (0x0b4a86).withAlpha (0.18f), r.getRight(), 330, 460);
     pool (rgb (0x0b7f8c).withAlpha (0.16f), 260, 860, 330); pool (rgb (0x0b7f8c).withAlpha (0.14f), 660, 870, 330);
     glow (g, { 994, 169, 84, 56 }, 9, Look::mint, 12, 0.10f);           // around the dB louder box
-    glow (g, { 1019, 275, 34, 360 }, 7, Look::mint, 12, 0.07f);         // and the meter
     g.setColour (Look::edge.withAlpha (0.10f)); g.drawRect (r, 1.5f);
 
     g.setColour (Look::name);
@@ -612,14 +549,12 @@ void LowkeyEditor::Backdrop::paint (juce::Graphics& g)
     g.strokePath (drips, { Title::drip * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded }, place);
     for (juce::Path::Iterator i (drips); i.next();) if (i.elementType == juce::Path::Iterator::lineTo) g.fillEllipse (Rect (Title::drop, Title::drop).withCentre ({ i.x1, i.y1 }).transformedBy (place));
 
-    g.setColour (Look::words); g.setFont (Look::font (18)); g.drawText ("LUFS", 994, 233, 84, 36, Align::centred, false);
     auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false);
     g.setColour (rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1035, 768, 111, 20, true, juce::Justification::centredRight));
 }
 
 LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
-    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), lift (0, p, history, shown), limit (1, p, history, shown), meter (p),
-      listenAttachment (p.apvts, ParamIDs::difference, listen)
+    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), lift (0, p, history, shown), limit (1, p, history, shown), feel (p, limit.card), liftInfo (lift.card)
 {
     setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
@@ -627,12 +562,11 @@ LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
     backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
     for (auto* s : { &limit, &lift }) page.addAndMakeVisible (s);
     for (auto* s : { &limit, &lift }) page.addAndMakeVisible (s->head);
+    page.addAndMakeVisible (feel); page.addAndMakeVisible (liftInfo);
     for (auto* s : { &limit, &lift }) page.addChildComponent (s->card);
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
     page.addAndMakeVisible (output); output.setBounds (1098, 0, 86, 700);
-    page.addAndMakeVisible (meter); meter.setBounds (976, 169, 120, 584);
-    page.addAndMakeVisible (listen); listen.setBounds (1021, 101, 31, 31);      // in line with the power buttons
-    page.addChildComponent (listen.card); listen.card.setBounds (874, 146, 268, 176);
+    page.addAndMakeVisible (louder); louder.setBounds (994, 169, 84, 56);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
     setResizeLimits (707, 480, 2356, 1600);
@@ -677,10 +611,17 @@ void LowkeyEditor::step (double seconds)
     for (auto* s : { &lift, &limit })
     {
         if (shown.open[s->which] > 0 && shown.open[s->which] < 1) s->repaint();
-        const int tall = s->which == 0 ? 204 : 222, bottom = s->which == 0 ? 676 : 714;
-        s->card.setBounds (juce::jlimit (36, designWidth - 36 - 268, s->getX() + s->inset), bottom - tall, 268, tall);
         s->refresh (readings);
     }
+
+    // The character slider follows the line between the graphs, as far as its words fit under them. It belongs to Limit.
+    const int start = StageView::left + (shown.open[0] > 0.5f && lift.getWidth() > 200 ? lift.inset : limit.inset);
+    const int centre = juce::jlimit (start + FeelView::toLeft, right - FeelView::toRight, middle + limit.inset / 2);
+    feel.setTopLeftPosition (centre - feel.getWidth() / 2, 718);
+    if (feel.slider.lit != limit.isOn()) { feel.slider.lit = limit.isOn(); feel.repaint(); }
+    liftInfo.setBounds (lift.getX() + lift.inset + textWidth ("Quiet parts", 14) + 5, 683, 24, 24);
+    for (auto [part, seen] : { std::pair<juce::Component*, float> { &feel, shown.open[1] }, { &liftInfo, lift.clear() } }) { part->setAlpha (seen); part->setVisible (seen > 0.05f); }
+    lift.card.setBounds (lift.getX() + lift.inset, 676 - 204, 268, 204); limit.card.setBounds (centre - 134, 714 - 222, 268, 222);
     // The names stay over their graphs. The power button goes to the end of the graph, or right beside the name when the
     // graph is away. Where the two would meet, Limit's name gives way, then Lift's button.
     auto wide = [&] (StageView& s, int from) { const float least = (float) s.head.least(); return juce::roundToInt (least + std::max (0.0f, (float) (s.getRight() - from) - least) * shown.open[s.which]); };
@@ -689,6 +630,5 @@ void LowkeyEditor::step (double seconds)
     lift.head.place (first, std::min (wide (lift, first), second - 26 - first)); limit.head.place (second, wide (limit, second));
 
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();
-    if (readings) meter.louder = proc.louder;
-    meter.repaint();
+    if (readings) { louder.value = proc.louder; louder.repaint(); }
 }

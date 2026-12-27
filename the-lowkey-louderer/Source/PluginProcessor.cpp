@@ -7,8 +7,8 @@ LowkeyProcessor::LowkeyProcessor()
       apvts (*this, nullptr, "LowkeyLouderer", createLayout())
 {
     using namespace ParamIDs;
-    const char* ids[] = { input, lift, ceiling, hard, output, liftOn, limitOn, difference };
-    for (int i = 0; i < 8; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
+    const char* ids[] = { input, lift, ceiling, hard, output, liftOn, limitOn };
+    for (int i = 0; i < 7; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
 }
 
 // Logic keeps automation by position, so new controls go at the end with a higher version, and none is ever taken out.
@@ -29,21 +29,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout LowkeyProcessor::createLayou
     { layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, start)); };
 
     const Settings s;
-    number (input,      "Input Gain", -18, 18, 0.01f, s.input, decibels);
-    number (lift,       "Lift Amount", 0, 12, 0.01f, s.lift, decibels);
-    button (liftOn,     "Lift On", s.liftOn);
-    number (ceiling,    "Limit Ceiling", -12, 0, 0.01f, s.ceiling, decibels);
-    number (hard,       "Limit Soft to Hard", 0, 1, 0, s.hard, percent);
-    button (limitOn,    "Limit On", s.limitOn);
-    number (output,     "Output Gain", -18, 0, 0.01f, s.output, decibels);      // down only, so nothing goes back over the ceiling
-    button (difference, "Hear The Difference", s.difference);
+    number (input,   "Input Gain", -18, 18, 0.01f, s.input, decibels);
+    number (lift,    "Lift Amount", 0, 12, 0.01f, s.lift, decibels);
+    button (liftOn,  "Lift On", s.liftOn);
+    number (ceiling, "Limit Ceiling", -12, 0, 0.01f, s.ceiling, decibels);
+    number (hard,    "Limit Soft to Hard", 0, 1, 0, s.hard, percent);
+    button (limitOn, "Limit On", s.limitOn);
+    number (output,  "Output Gain", -18, 0, 0.01f, s.output, decibels);      // down only, so nothing goes back over the ceiling
     return layout;
 }
 
 Settings LowkeyProcessor::readSettings() const
 {
-    float v[8]; for (int i = 0; i < 8; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
-    return { v[0], v[1], v[2], v[3], v[4], v[5] > 0.5f, v[6] > 0.5f, v[7] > 0.5f };
+    float v[7]; for (int i = 0; i < 7; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
+    return { v[0], v[1], v[2], v[3], v[4], v[5] > 0.5f, v[6] > 0.5f };
 }
 
 bool LowkeyProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -64,13 +63,6 @@ void LowkeyProcessor::reset() { engine.set (readSettings()); engine.reset(); }
 void LowkeyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    bool playing = wasPlaying;
-    if (auto* head = getPlayHead())
-        if (auto position = head->getPosition())
-            playing = position->getIsPlaying();
-    if (restart.exchange (false) || (playing && ! wasPlaying)) { engine.outMeter.restartWhole(); engine.peakSeen = 0; }
-    wasPlaying = playing;
-
     engine.set (readSettings());
     if (buffer.getNumChannels() == 0) return;
     float* data[2] = { buffer.getWritePointer (0), buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr };
@@ -79,7 +71,7 @@ void LowkeyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const auto scope = fifo.write (1);
         if (scope.blockSize1 > 0) columns[(size_t) scope.startIndex1] = c;
     });
-    momentary = engine.outMeter.momentary; shortTerm = engine.outMeter.shortTerm; whole = engine.outMeter.whole; peak = engine.peakSeen; louder = engine.louder();
+    louder = engine.louder();
 }
 
 void LowkeyProcessor::getStateInformation (juce::MemoryBlock& data)

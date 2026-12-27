@@ -6,7 +6,7 @@
 namespace ParamIDs
 {
     inline constexpr const char *input = "input", *lift = "lift", *liftOn = "liftOn", *ceiling = "ceiling",
-        *hard = "hard", *limitOn = "limitOn", *output = "output", *difference = "difference";
+        *hard = "hard", *limitOn = "limitOn", *output = "output";
 }
 
 class LowkeyProcessor : public juce::AudioProcessor
@@ -36,15 +36,14 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
-    // For the window. Loudness starts over when asked to, and each time the song starts.
-    void restartLoudness() { restart = true; }
+    // For the window.
     template <typename Take> void readColumns (Take&& take)
     {
         const auto scope = fifo.read (fifo.getNumReady());
         for (int i = 0; i < scope.blockSize1; ++i) take (columns[(size_t) (scope.startIndex1 + i)]);
         for (int i = 0; i < scope.blockSize2; ++i) take (columns[(size_t) (scope.startIndex2 + i)]);
     }
-    std::atomic<float> momentary { Loudness::silence }, shortTerm { Loudness::silence }, whole { Loudness::silence }, peak { 0 }, louder { 0 };
+    std::atomic<float> louder { 0 };
 
     // How the window is set up, for Lift and Limit: panel widths, how far each wave is stretched sideways, and which
     // graphs are put away. Saved with the song. A graph that is put away can lose all its width.
@@ -59,10 +58,8 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     Settings readSettings() const;
 
-    std::atomic<float>* values[8] = {};
+    std::atomic<float>* values[7] = {};
     Engine engine;
-    bool wasPlaying = false;
-    std::atomic<bool> restart { false };
     juce::AbstractFifo fifo { 4096 };
     std::array<Column, 4096> columns;
 

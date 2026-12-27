@@ -42,7 +42,7 @@ struct Peak
     void prepare (double rate, double seconds) { k = (float) std::exp (-1.0 / (rate * seconds)); hold = (int) (rate * 0.016); }
     float next (float x)
     {
-        if (x >= value * 0.999f) { value = std::max (x, value * k); wait = hold; }
+        if (x >= value * 0.999f) { value = std::max (x, value); wait = hold; }
         else if (wait > 0) --wait;
         else { value *= k; if (value < 1.0e-9f) value = 0; }
         return value;

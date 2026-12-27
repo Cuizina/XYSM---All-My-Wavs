@@ -190,9 +190,9 @@ void InfoCard::paint (juce::Graphics& g)
     static const std::vector<std::pair<const char*, const char*>> cards[] = {
         { { "Lift", "Makes the quiet parts louder: tails, body and small details. The slider sets how much the quietest ones get." },
           { "Loud parts", "Stay where they are, so hits keep their punch. Near silence stays down too, and so does the hiss." } },
-        { { "Soft", "Starts easing in just before the line and lets go slowly." },
-          { "Hard", "Waits for the line and lets go quicker. Tighter." },
-          { "Never clips", "Wherever the slider is, it only turns the level down." } } };
+        { { "Soft", "Lift comes up slowly, so you barely notice it. Limit eases in just before the line." },
+          { "Hard", "Lift comes back quickly between the hits, so it sounds denser. Limit waits for the line and lets go sooner." },
+          { "Always clean", "Nothing is ever clipped, wherever the slider is." } } };
 
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
     g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 11);
@@ -550,7 +550,7 @@ void LowkeyEditor::Backdrop::paint (juce::Graphics& g)
     for (juce::Path::Iterator i (drips); i.next();) if (i.elementType == juce::Path::Iterator::lineTo) g.fillEllipse (Rect (Title::drop, Title::drop).withCentre ({ i.x1, i.y1 }).transformedBy (place));
 
     auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false);
-    g.setColour (rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1035, 768, 111, 20, true, juce::Justification::centredRight));
+    g.setColour (rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (967, 768, 111, 20, true, juce::Justification::centredRight));
 }
 
 LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
@@ -565,12 +565,12 @@ LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
     page.addAndMakeVisible (feel); page.addAndMakeVisible (liftInfo);
     for (auto* s : { &limit, &lift }) page.addChildComponent (s->card);
     page.addAndMakeVisible (input); input.setBounds (-4, 0, 86, 700);
-    page.addAndMakeVisible (output); output.setBounds (1098, 0, 86, 700);
+    page.addAndMakeVisible (output); output.setBounds (994, 0, 86, 700);       // under the dB louder box, level with the input
     page.addAndMakeVisible (louder); louder.setBounds (994, 169, 84, 56);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
-    setResizeLimits (707, 480, 2356, 1600);
-    setSize (942, 640);
+    setResizeLimits (664, 480, 2212, 1600);
+    setSize (885, 640);
     step (0);
     startTimerHz (60);
 }
@@ -614,14 +614,17 @@ void LowkeyEditor::step (double seconds)
         s->refresh (readings);
     }
 
-    // The character slider follows the line between the graphs, as far as its words fit under them. It belongs to Limit.
+    // The character slider follows the line between the graphs, as far as its words fit under them.
+    // Where only Lift's graph is left, it starts at that graph's left edge, as it does under Limit's.
     const int start = StageView::left + (shown.open[0] > 0.5f && lift.getWidth() > 200 ? lift.inset : limit.inset);
-    const int centre = juce::jlimit (start + FeelView::toLeft, right - FeelView::toRight, middle + limit.inset / 2);
+    const float alone = (1 - shown.open[1]) * juce::jlimit (0.0f, 1.0f, 1 - (float) limit.getWidth() / LowkeyProcessor::narrowest);
+    const int between = juce::jlimit (start + FeelView::toLeft, right - FeelView::toRight, middle + limit.inset / 2);
+    const int centre = between + juce::roundToInt ((float) (start + FeelView::toLeft - between) * alone);
     feel.setTopLeftPosition (centre - feel.getWidth() / 2, 718);
-    if (feel.slider.lit != limit.isOn()) { feel.slider.lit = limit.isOn(); feel.repaint(); }
+    const bool on = lift.isOn() || limit.isOn(); if (feel.slider.lit != on) { feel.slider.lit = on; feel.repaint(); }
     liftInfo.setBounds (lift.getX() + lift.inset + textWidth ("Quiet parts", 14) + 5, 683, 24, 24);
-    for (auto [part, seen] : { std::pair<juce::Component*, float> { &feel, shown.open[1] }, { &liftInfo, lift.clear() } }) { part->setAlpha (seen); part->setVisible (seen > 0.05f); }
-    lift.card.setBounds (lift.getX() + lift.inset, 676 - 204, 268, 204); limit.card.setBounds (centre - 134, 714 - 222, 268, 222);
+    for (auto [part, seen] : { std::pair<juce::Component*, float> { &feel, std::max (shown.open[0], shown.open[1]) }, { &liftInfo, lift.clear() } }) { part->setAlpha (seen); part->setVisible (seen > 0.05f); }
+    lift.card.setBounds (lift.getX() + lift.inset, 676 - 204, 268, 204); limit.card.setBounds (centre - 134, 714 - 266, 268, 266);
     // The names stay over their graphs. The power button goes to the end of the graph, or right beside the name when the
     // graph is away. Where the two would meet, Limit's name gives way, then Lift's button.
     auto wide = [&] (StageView& s, int from) { const float least = (float) s.head.least(); return juce::roundToInt (least + std::max (0.0f, (float) (s.getRight() - from) - least) * shown.open[s.which]); };

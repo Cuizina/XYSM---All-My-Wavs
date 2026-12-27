@@ -86,7 +86,7 @@ public:
 private:
     void push()
     {
-        lift.amount.target = now.liftOn ? now.lift : 0.0f;
+        lift.amount.target = now.liftOn ? now.lift : 0.0f; lift.hard.target = now.hard;
         for (auto& l : limit) { l.ceiling.target = dbToGain (now.ceiling); l.hard.target = now.hard; l.on.target = now.limitOn ? 1.0f : 0.0f; }
         input.target = dbToGain (now.input); output.target = dbToGain (now.output);
     }

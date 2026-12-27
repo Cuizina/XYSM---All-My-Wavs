@@ -153,6 +153,19 @@ void sound()
         check (std::abs (first) < 0.8 && quiet > 9, "a hit after a quiet part keeps its level (" + f (first, 2) + " dB) while the quiet part is lifted " + f (quiet) + " dB");
     }
 
+    for (float hard : { 0.0f, 1.0f })
+    {
+        auto s = onlyLift (12); s.hard = hard; const juce::String name (hard > 0 ? "Hard" : "Soft"); double worst = -200;
+        for (float db : { -6.0f, -18.0f }) for (double hz : { 35.0, 60.0, 200.0, 997.0 }) worst = std::max (worst, thdDb (run (s, sine (hz, dbToGain (db))).out, hz));
+        check (worst < -70, name + " adds no harmonics either, down to 35 Hz: " + f (worst) + " dB");
+        const auto o = run (s, song).out; check (o.getMagnitude (0, o.getNumSamples()) < dbToGain (0.5f), name + ": beat at +12 is " + f (loudness (o)) + " LUFS, peak " + f (gainToDb (o.getMagnitude (0, o.getNumSamples()))));
+    }
+    {   // How long after a hit the quiet sound under it is 6 dB up again.
+        auto hit = make (4 * sec, [] (int i) { const double t = i / (double) sec; return (float) (0.02 * std::sin (twoPi * 1000 * t) + (t > 2 && t < 2.05 ? 0.8 * std::sin (twoPi * 180 * (t - 2)) : 0)); });
+        auto back = [&] (float hard) { auto s = onlyLift (12); s.hard = hard; const auto o = run (s, hit).out; int at = 2 * sec + 2640; while (at < 4 * sec - 960 && change (hit, o, at, 480) < 6) at += 48; return (at - 2 * sec - 2400) / 48.0; };
+        const double soft = back (0), middle = back (0.3f), hard = back (1); check (soft > middle * 1.3 && middle > hard * 1.8, "after a hit the lift is back in " + f (soft, 0) + " ms at Soft, " + f (middle, 0) + " where it starts, " + f (hard, 0) + " at Hard");
+    }
+
     std::cout << "Limit\n";
     for (float push : { 3.0f, 6.0f, 12.0f }) for (float hard : { 0.0f, 0.5f, 1.0f })
     {

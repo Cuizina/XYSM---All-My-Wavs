@@ -9,7 +9,7 @@ Logic Pro and Ableton Live.
 | Input | Level into Lift, up or down 18 dB. |
 | Lift, Amount | How much the quietest parts are raised, up to 12 dB. The louder something is, the less it is raised. Full-scale peaks stay where they are. |
 | Limit, ceiling | The line on the graph. True peaks stay under it. |
-| Soft to Hard | Limit's character, centered between the two graphs. Soft starts easing in 2 dB before the line and lets go in about 90 ms. Hard waits for the line and lets go in about 30 ms. Neither clips. |
+| Soft to Hard | The character of both panels, centered between the graphs. Soft: the lift comes back slowly after a hit, and Limit starts easing in 2 dB before the line and lets go in about 90 ms. Hard: the lift comes back about six times as quickly, so more detail comes up between hits, and Limit waits for the line and lets go in about 30 ms. Neither adds harmonics or clips. |
 | Output | Level after Limit, down only (to -18 dB). |
 | Power buttons | Take one panel out. |
 | Click a name | Puts that graph away or brings it back. The panel keeps working. |

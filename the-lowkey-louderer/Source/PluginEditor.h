@@ -150,13 +150,13 @@ private:
     juce::AudioProcessorValueTreeState::ButtonAttachment powerAttachment;
 };
 
-// Limit's character, from Soft to Hard. It sits under both graphs, with its middle on the line between them.
+// The character of Lift and Limit, from Soft to Hard. It sits under both graphs, with its middle on the line between them.
 struct FeelView : juce::Component
 {
     FeelView (LowkeyProcessor&, InfoCard&);
     void paint (juce::Graphics&) override;
     // The middle of the slider is the middle of this.
-    static constexpr int track = 268, toLeft = track / 2 + 42, toRight = track / 2 + 76;
+    static constexpr int track = 268, toLeft = track / 2 + 35, toRight = track / 2 + 76;
     Fader slider;
     InfoMark info;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
@@ -183,7 +183,7 @@ struct LouderView : juce::Component
 class LowkeyEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int designWidth = 1178, designHeight = 800;
+    static constexpr int designWidth = 1106, designHeight = 800;
 
     explicit LowkeyEditor (LowkeyProcessor&);
     ~LowkeyEditor() override;

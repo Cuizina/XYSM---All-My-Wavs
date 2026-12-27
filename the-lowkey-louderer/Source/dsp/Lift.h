@@ -11,6 +11,8 @@
 //    of the mix the way separate bands would.
 // 3. The level is a held envelope, not the waveform, so no harmonics are added. The lift is gone
 //    before a hit arrives, because it looks ahead, and comes back gradually after it.
+//    From Soft to Hard it comes back quicker and reaches full lift sooner, so more detail comes
+//    up between the hits. Nothing else changes, so Hard is denser but just as clean.
 // 4. A range that is close to silence is not lifted, so hiss and room noise stay down, also while
 //    something else plays.
 //
@@ -23,10 +25,10 @@ struct Lift
     void prepare (double rate)
     {
         const double split[bands - 1] = { 120, 700, 4000 };
-        const double fall[bands + 1] = { 0.26, 0.18, 0.13, 0.10, 0.18 };
         for (auto& side : splits) for (int b = 0; b < bands - 1; ++b) side[b].prepare (rate, split[b]);
         for (auto& side : closer) for (int b = 0; b < bands - 1; ++b) side[b].prepare (rate, split[b]);
         for (int b = 0; b <= bands; ++b) level[b].prepare (rate, fall[b]);
+        sampleRate = rate; hard.prepare (rate, 0.04);
         for (auto& a : ahead) a.prepare (rate, lookahead);
         amount.prepare (rate, 0.04);
         size = 1; while (size < latency() + 2) size *= 2;
@@ -40,13 +42,13 @@ struct Lift
         for (auto& l : level) l.reset();
         for (auto& a : ahead) a.reset (1);
         for (auto& side : sound) for (auto& line : side) std::fill (line.begin(), line.end(), 0.0f);
-        amount.snap(); write = 0;
+        amount.snap(); hard.snap(); setSpeed(); write = 0;
     }
 
     int latency() const { return ahead[0].window; }
 
     // How much of the lift something gets, from how far it is under the point where "loud" starts.
-    static float share (float under) { return ease (under / 22.0f); }
+    static float share (float under, float range) { return ease (under / range); }
     // Full above -60 dB, none under -76.
     static float awake (float level) { return ease ((level + 76.0f) / 16.0f); }
 
@@ -71,13 +73,15 @@ struct Lift
                 sound[c][b][(size_t) write] = part;
             }
         }
-        const float whole = share (loud[bands] - gainToDb (level[bands].next (most[bands])));
+        if (! hard.settledAt (hard.target)) { hard.next(); setSpeed(); }
+        const float range = 24.0f - 5.0f * hard.value;
+        const float whole = share (loud[bands] - gainToDb (level[bands].next (most[bands])), range);
         const float db = amount.next();
         float extra[bands];
         for (int b = 0; b < bands; ++b)
         {
             const float now = gainToDb (level[b].next (most[b]));
-            const float held = 1.0f - ahead[b].smooth (ahead[b].hold (1.0f - 0.5f * (share (loud[b] - now) + whole) * awake (now)));
+            const float held = 1.0f - ahead[b].smooth (ahead[b].hold (1.0f - 0.5f * (share (loud[b] - now, range) + whole) * awake (now)));
             extra[b] = db > 0 ? dbToGain (db * held) - 1.0f : 0.0f;
         }
         const size_t read = (size_t) ((write - latency() + size) & (size - 1));
@@ -90,13 +94,22 @@ struct Lift
     }
 
     Glide amount;           // the most that anything is lifted, in dB
+    Glide hard;             // 0 is Soft, 1 is Hard
 
 private:
+    static constexpr double fall[bands + 1] = { 0.26, 0.18, 0.13, 0.10, 0.18 };       // how slowly each level falls, in seconds
+    // From 1.8 times as slow at Soft to 0.3 times at Hard.
+    void setSpeed()
+    {
+        const double slow = 1.8 * std::exp (-1.8 * hard.value);
+        for (int b = 0; b <= bands; ++b) level[b].k = (float) std::exp (-1.0 / (sampleRate * fall[b] * slow));
+    }
     static float ease (float t) { t = std::min (1.0f, std::max (0.0f, t)); return t * t * (3 - 2 * t); }
 
     LowEnd splits[2][bands - 1], closer[2][bands - 1];
     Peak level[bands + 1];
     Ahead ahead[bands];
     std::vector<float> sound[2][bands + 1];
+    double sampleRate = 48000;
     int size = 1, write = 0;
 };

@@ -33,7 +33,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout LowkeyProcessor::createLayou
     number (lift,    "Lift Amount", 0, 12, 0.01f, s.lift, decibels);
     button (liftOn,  "Lift On", s.liftOn);
     number (ceiling, "Limit Ceiling", -12, 0, 0.01f, s.ceiling, decibels);
-    number (hard,    "Limit Soft to Hard", 0, 1, 0, s.hard, percent);
+    number (hard,    "Soft to Hard", 0, 1, 0, s.hard, percent);
     button (limitOn, "Limit On", s.limitOn);
     number (output,  "Output Gain", -18, 0, 0.01f, s.output, decibels);      // down only, so nothing goes back over the ceiling
     return layout;

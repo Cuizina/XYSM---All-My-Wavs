@@ -31,10 +31,11 @@ def bend(a, b, c): t = np.linspace(0, 1, 700)[:, None]; return np.array(a) * (1 
 S = [arc(0, -.215, .215, .215, -38, -270), arc(0, .215, .225, .215, -90, 142)]
 U = [line(-.205, -.42, -.205, .20), arc(0, .20, .205, .22, 180, 0), line(.205, .20, .205, -.42)]
 C = [arc(.02, 0, .235, .42, -68, -318)]
-K = [line(-.215, -.42, -.215, .42), line(-.13, .05, .235, -.42), line(-.02, -.09, .255, .42)]
-Y = [bend((-.255, -.42), (0, -.02), (0, .42)), bend((.255, -.42), (0, -.02), (0, .42))]
-#          strokes, centre x, y, turn, size; from back to front. The thick side of the C sits in the middle, where the skin is pinched.
-LETTERS = [(S, 266, 506, -6, 1.06), (Y, 1714, 506, 6, 1.03), (K, 1400, 496, -2, 1.04), (U, 660, 512, 4, 1.04), (C, 1066, 494, -4, 1.12)]
+K = [line(-.235, -.42, -.235, .42), bend((.235, -.42), (.09, -.10), (-.12, 0)), bend((-.12, 0), (.10, .08), (.25, .42))]
+Y = [line(-.225, -.42, -.225, -.22), arc(0, -.22, .225, .25, 180, 0), line(.225, -.22, .225, -.42), line(0, .03, 0, .42)]
+#          strokes, centre x, y, turn, size, fatness, rounding in the corners; from back to front. The K has three strokes in
+#          the middle, so they are slimmer. The thick side of the C sits in the middle, where the skin is pinched.
+LETTERS = [(S, 266, 506, -6, 1.06, 1, 1), (Y, 1722, 506, 5, 1.04, .96, 2.5), (K, 1392, 500, -2, 1.05, .86, 1), (U, 660, 512, 4, 1.04, 1, 1), (C, 1066, 494, -4, 1.12, 1, 1)]
 WEAVE = 2, 1, 520                           # after letter 2 (K), letter 1 (Y) is drawn again below this height, so its foot lies over the K
 
 yy, xx = np.mgrid[0:(H + 2 * PAD) * AA, 0:(W + 2 * PAD) * AA].astype(np.float32) / AA - PAD
@@ -59,16 +60,16 @@ def balloon(mask):
     return u
 
 
-def shape(strokes, cx, cy, turn, size):
+def shape(strokes, cx, cy, turn, size, thick, corners):
     a = np.radians(turn); m = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
-    mid = np.concatenate(strokes); fat = FAT * (1 + HEAVY * mid[:, 1] / .42)
+    mid = np.concatenate(strokes); fat = FAT * thick * (1 + HEAVY * mid[:, 1] / .42)
     mid = mid @ m * UNIT * size + [cx, cy]; fat = fat * UNIT * size
     (x0, y0), (x1, y1) = ((mid.min(0) - 160 + PAD) * AA).astype(int), ((mid.max(0) + 160 + PAD) * AA).astype(int)
     assert x0 >= 0 and y0 >= 0 and x1 <= xx.shape[1] and y1 <= xx.shape[0], 'a letter comes too close to the edge'
     box = np.s_[y0:y1, x0:x1]
     d = np.full(xx[box].shape, 1e9, np.float32)
     for (px, py), r in zip(mid[::7], fat[::7]): np.minimum(d, np.hypot(xx[box] - px, yy[box] - py) - r, out=d)
-    web = WEB * UNIT * size                 # fill the sharp inner corners: grow, then shrink again
+    web = WEB * corners * UNIT * size                 # fill the sharp inner corners: grow, then shrink again
     d = outside(outside(d < web) < -web)
     z = zoom(balloon(d[::4, ::4] < 0) * (4 / AA) ** 2, 4, order=3)[:d.shape[0], :d.shape[1]]
     z = np.sqrt(gaussian_filter(np.maximum(np.pad(z, [(0, a - b) for a, b in zip(d.shape, z.shape)]), 0), 3 * AA))

@@ -22,6 +22,11 @@
 // 7. Half of the loudness all this adds is taken back at the end (see Half.h).
 //
 // Left and right get the same pull, so the stereo picture stays put.
+//
+// It can also work on a part of the stereo picture alone: the middle (what both sides share), the
+// left of what they don't share, the right of it, or any mix. That part is taken out, goes through all
+// of the above by itself, and is added back to the rest, which only passes through the same
+// splits so that the two still fit together exactly.
 class Suck
 {
 public:
@@ -35,19 +40,31 @@ public:
         for (auto& s : clear) s.prepare (rate, 100);
         ease.prepare (rate); half.prepare (rate);
         for (int b = 0; b < bands; ++b) { level[b].prepare (rate, hold[b], fall[b]); ahead[b].prepare (rate, 0.003); }
-        amount.prepare (rate, 0.03);
+        amount.prepare (rate, 0.03); for (auto& p : part) p.prepare (rate, 0.02);
+        for (auto& s : restLower) s.prepare (rate, 88.3);
+        for (auto& s : restUpper) s.prepare (rate, 2500);
         size = 1; while (size < latency() + 2) size *= 2;
         for (auto& side : sound) for (auto& line : side) line.assign ((size_t) size, 0.0f);
         for (auto& line : midLift) line.assign ((size_t) size, 0.0f);
+        for (auto& line : rest) line.assign ((size_t) size, 0.0f);
         reset();
     }
 
     void reset()
     {
-        for (int c = 0; c < 2; ++c) { lower[c].reset(); upper[c].reset(); clear[c].reset(); for (auto& line : sound[c]) std::fill (line.begin(), line.end(), 0.0f); std::fill (midLift[c].begin(), midLift[c].end(), 0.0f); }
+        for (int c = 0; c < 2; ++c) { lower[c].reset(); upper[c].reset(); clear[c].reset(); for (auto& line : sound[c]) std::fill (line.begin(), line.end(), 0.0f); std::fill (midLift[c].begin(), midLift[c].end(), 0.0f); std::fill (rest[c].begin(), rest[c].end(), 0.0f); restLower[c].reset(); restUpper[c].reset(); }
+        for (auto& p : part) p.snap(); ringing = 0;
         amount.snap(); ease.reset(); half.reset();
         for (int b = 0; b < bands; ++b) { level[b].reset(); ahead[b].reset (0); }
         write = 0;
+    }
+
+    // Which parts of the stereo picture get the pull. All three is the whole sound.
+    void choose (bool left, bool mid, bool right)
+    {
+        const float to[3] = { left ? 1.0f : 0.0f, mid ? 1.0f : 0.0f, right ? 1.0f : 0.0f };
+        bool same = true; for (int i = 0; i < 3; ++i) { same = same && part[i].target == to[i]; part[i].target = to[i]; }
+        if (! same) half.forget();
     }
 
     int latency() const { return ahead[0].window; }
@@ -57,14 +74,15 @@ public:
         for (int i = 0; i < n; ++i)
         {
             float most[bands] = {};
+            takeRest (data, i);
             for (int c = 0; c < channels; ++c)
             {
                 double low, rest, mid, high;
                 lower[c].split (data[c][i], low, rest);
                 upper[c].split (rest, mid, high);
-                const double part[bands] = { upper[c].turn (low), mid, high };
+                const double split[bands] = { upper[c].turn (low), mid, high };
                 double unused, still, lifted; clear[c].next (mid, unused, still, lifted); midLift[c][(size_t) write] = (float) lifted;
-                for (int b = 0; b < bands; ++b) { sound[c][b][(size_t) write] = (float) part[b]; most[b] = std::max (most[b], std::abs ((float) part[b])); }
+                for (int b = 0; b < bands; ++b) { sound[c][b][(size_t) write] = (float) split[b]; most[b] = std::max (most[b], std::abs ((float) split[b])); }
             }
 
             const float suck = amount.next();
@@ -86,7 +104,7 @@ public:
             for (int c = 0; c < channels; ++c)
             {
                 data[c][i] = gain[0] * sound[c][0][read] + sound[c][1][read] + (gain[1] - 1) * midLift[c][read] + sound[c][2][read] + (gain[2] - 1) * high[c];
-                data[c][i] *= back;
+                data[c][i] = data[c][i] * back + rest[c][read];
             }
             write = (write + 1) & (size - 1);
         }
@@ -105,6 +123,24 @@ public:
     Glide amount;                   // the dial, 0 to 1. Halfway is half of the pull, in dB
 
 private:
+    // Leaves only the chosen part in data and keeps the rest for later. With everything chosen data isn't touched at all.
+    void takeRest (float* const* data, int i)
+    {
+        const float l = part[0].next(), m = part[1].next(), r = part[2].next();
+        const bool all = channels < 2 || (l == 1 && m == 1 && r == 1);
+        if (! all) ringing = (int) (rate * 0.5); else if (ringing > 0) --ringing;
+        if (ringing == 0) { rest[0][(size_t) write] = rest[1][(size_t) write] = 0; return; }
+
+        const float in[2] = { data[0][i], data[1][i] }, mid = 0.5f * (in[0] + in[1]), side = 0.5f * (in[0] - in[1]);
+        if (! all) { data[0][i] = m * mid + l * side; data[1][i] = m * mid - r * side; }
+        for (int c = 0; c < 2; ++c)
+        {
+            double low, above, middle, high;
+            restLower[c].split (in[c] - data[c][i], low, above); restUpper[c].split (above, middle, high);
+            rest[c][(size_t) write] = (float) (restUpper[c].turn (low) + middle + high);
+        }
+    }
+
     // The pull on each range with the dial at some point, less for highs that end up well over the mids.
     void pullAt (float dial, const float* whole, const float* now, float* out) const
     {
@@ -136,13 +172,17 @@ private:
     static constexpr double fall[bands]   = {    0.084,  0.059,  0.030 };      // seconds per 8.7 dB
     static constexpr double hold[bands]   = {    0.016, 0.0125,  0.006 };
 
+    static Glide on() { Glide g; g.value = g.target = 1; return g; }
+
     double rate = 48000;
     int channels = 2, size = 1, write = 0;
-    Split lower[2], upper[2];
+    Split lower[2], upper[2], restLower[2], restUpper[2];
+    Glide part[3] = { on(), on(), on() };   // left, mid, right
+    int ringing = 0;
     Ease ease;
     Half half;
     Filter clear[2];
     Peak level[bands];
     Ahead ahead[bands];
-    std::vector<float> sound[2][bands], midLift[2];
+    std::vector<float> sound[2][bands], midLift[2], rest[2];
 };

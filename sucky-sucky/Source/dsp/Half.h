@@ -17,6 +17,9 @@ struct Half
     void prepare (double rate) { step = every / (rate * 10); quick = every / (rate * 0.002); smooth.prepare (rate, 0.004); reset(); }
     void reset() { before = after[0] = after[1] = heard = now = 0; smooth.target = 0; smooth.snap(); count = 0; }
 
+    // Another part of the sound is chosen: what was heard so far hardly counts any more.
+    void forget() { for (auto* v : { &before, &after[0], &after[1], &heard }) *v *= 0.03; }
+
     bool due() { if (++count < every) return false; count = 0; return true; }
 
     // The power of this moment as it came in, and with the dial at 50% and at 100%.

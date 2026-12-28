@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "Pinch.h"
+#include "Secret.h"
 
 struct PinkLook : juce::LookAndFeel_V4
 {
@@ -14,10 +15,39 @@ struct Dial : juce::Slider
 {
     Dial();
     void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent& e) override { Slider::mouseDrag (e); if (movedByHand) movedByHand(); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { Slider::mouseDoubleClick (e); if (movedByHand) movedByHand(); }
+    std::function<void()> movedByHand;
+};
+
+// One of the hidden boxes, a small balloon with a letter on it. Darker when it is off.
+struct Box : juce::Button
+{
+    explicit Box (const juce::String& letter) : Button (letter) { setClickingTogglesState (true); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+};
+
+// The small i. The page shows what it has to say while the mouse is on it.
+struct Info : juce::Component
+{
+    Info() { setTitle ("What Sucky does"); }
+    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override { hover (true); }
+    void mouseExit (const juce::MouseEvent&) override { hover (false); }
+    void hover (bool on) { note.setVisible (on); if (on) note.toFront (false); repaint(); }
+
+    struct Note : juce::Component
+    {
+        Note() { setInterceptsMouseClicks (false, false); }
+        void paint (juce::Graphics&) override;
+        juce::AttributedString text() const;
+    } note;
 };
 
 // A pink square: the logo on top, the dial below it. The further the dial, the further the
 // middle of the logo is pulled in. The skin follows on a spring, so it wobbles a little.
+// The secret code plays a short scene: the whole word is sucked away and bounces back, and spits out
+// the three boxes, which drop to their place and bounce until they lie still.
 struct Page : juce::Component, private juce::Timer
 {
     static constexpr int side = 500;
@@ -27,14 +57,23 @@ struct Page : juce::Component, private juce::Timer
     void step (float seconds);
     void settle();              // straight to where the dial is
     float pinched() const { return at; }
+    void showBoxes();
+    void playScene();
+    bool isPlaying() const { return scene >= 0; }
 
     Dial dial;
+    Box left { "L" }, mid { "M" }, right { "R" };
+    Info info;
 
 private:
     void timerCallback() override;
 
     SuckyProcessor& proc;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
+    juce::AudioProcessorValueTreeState::ButtonAttachment leftOn, midOn, rightOn;
+    CodeWatcher code;
+    void stepScene (float seconds);
+    float scene = -1, logoSize = 1;     // seconds into the scene, or -1
     Pinch pinch;
     juce::Image logo, shadow;
     float at = 0, speed = 0, drawnAt = -1;

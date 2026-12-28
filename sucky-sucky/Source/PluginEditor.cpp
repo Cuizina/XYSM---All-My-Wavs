@@ -53,12 +53,64 @@ void Dial::paint (juce::Graphics& g)
     g.setColour (deep); g.fillPath (mark, juce::AffineTransform::rotation (turn).translated (centre));
 }
 
+void Box::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const bool on = getToggleState();
+    const auto area = getLocalBounds().toFloat(); const auto centre = area.getCentre();
+    if (down) g.addTransform (juce::AffineTransform::scale (0.94f, 0.94f, centre.x, centre.y));
+
+    // The same balloon skin as the dial and the letters.
+    const auto shape = area, inside = shape.reduced (1.3f); const float corner = shape.getWidth() * 0.4f;
+    const auto lit = [&] (juce::Colour c) { return over ? c.brighter (0.06f) : c; };
+    g.setColour (deep); g.fillRoundedRectangle (shape, corner);
+    juce::ColourGradient skin (lit (on ? juce::Colour (0xffffd2e4) : dark), inside.getRelativePoint (0.3f, 0.2f), lit (on ? dark : deep), inside.getRelativePoint (0.85f, 1.25f), true);
+    skin.addColour (0.45, lit (on ? body : dark.interpolatedWith (deep, 0.45f))); g.setGradientFill (skin); g.fillRoundedRectangle (inside, corner - 1.3f);
+    juce::Path gloss; gloss.addEllipse (-2.3f, -1.0f, 4.6f, 2.0f);
+    g.setColour (juce::Colours::white.withAlpha (on ? 0.85f : 0.3f)); g.fillPath (gloss, juce::AffineTransform::rotation (-0.6f).translated (inside.getRelativePoint (0.24f, 0.2f)));
+    g.setColour (on ? deep : soft); g.setFont (font (11.5f)); g.drawText (getButtonText(), area, juce::Justification::centred, false);
+}
+
+void Info::paint (juce::Graphics& g)
+{
+    const auto ring = getLocalBounds().toFloat().reduced (3.5f); const auto c = ring.getCentre();
+    g.setColour (note.isVisible() ? deep : dark); g.drawEllipse (ring, 1.3f);
+    g.fillEllipse (juce::Rectangle<float> (1.9f, 1.9f).withCentre (c.translated (0, -2.7f))); g.fillRoundedRectangle (juce::Rectangle<float> (1.6f, 4.6f).withCentre (c.translated (0, 1.3f)), 0.8f);
+}
+
+juce::AttributedString Info::Note::text() const
+{
+    juce::AttributedString s; s.setLineSpacing (3); const auto f = font (12.5f);
+    s.append ("Sucky pulls up the quiet parts of your sound, then ducks out of the way when a hit lands. Turn it up for more suck.", f, deep);
+    if (Secret::isFound()) s.append ("\n\nL, M and R choose where the suck happens: left, middle or right. Click one off and that part plays without it.", f, deep);
+    return s;
+}
+
+void Info::Note::paint (juce::Graphics& g)
+{
+    juce::TextLayout words; words.createLayout (text(), (float) getWidth() - 36);
+    const auto box = juce::Rectangle<float> (4, 4, (float) getWidth() - 8, words.getHeight() + 24);
+    g.setColour (dark.withAlpha (0.25f)); g.fillRoundedRectangle (box.translated (-2, 3), 15);
+    g.setColour (juce::Colour (0xfffff3f8)); g.fillRoundedRectangle (box, 15);
+    g.setColour (deep); g.drawRoundedRectangle (box, 15, 1.6f);
+    words.draw (g, { box.getX() + 14, box.getY() + 12, box.getWidth() - 28, words.getHeight() + 4 });
+}
+
 //==============================================================================
-Page::Page (SuckyProcessor& p) : proc (p), attachment (p.apvts, ParamIDs::suck, dial)
+Page::Page (SuckyProcessor& p) : proc (p), attachment (p.apvts, ParamIDs::suck, dial),
+    leftOn (p.apvts, ParamIDs::parts[0], left), midOn (p.apvts, ParamIDs::parts[1], mid), rightOn (p.apvts, ParamIDs::parts[2], right)
 {
     pinch.load (juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize));
     dial.onValueChange = [this] { repaint (200, 464, 100, 26); };
     addAndMakeVisible (dial); dial.setBounds (170, 316, 160, 150);
+    dial.movedByHand = [this]
+    {
+        if (! code.moved ((float) dial.getValue(), juce::Time::getMillisecondCounterHiRes() * 0.001) || isPlaying()) return;
+        Secret::setFound(); proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withParameterInfoChanged (true)); playScene();
+    };
+    int x = 408; for (auto* b : { &left, &mid, &right }) { addChildComponent (b); b->setBounds (x, 423, 20, 20); x += 19; }
+    left.setTitle ("Left"); mid.setTitle ("Mid"); right.setTitle ("Right");
+    addAndMakeVisible (info); info.setBounds (475, 7, 18, 18); addChildComponent (info.note); info.note.setBounds (226, 26, 266, 200);
+    if (Secret::isFound()) showBoxes();
     setOpaque (true); setSize (side, side); settle();
     startTimerHz (60);
 }
@@ -69,8 +121,59 @@ void Page::timerCallback()
     step ((float) juce::jlimit (0.0, 0.05, (now - last) * 0.001)); last = now;
 }
 
+void Page::showBoxes()
+{
+    for (auto* b : { &left, &mid, &right }) { b->setTransform ({}); b->setVisible (proc.getTotalNumOutputChannels() > 1); }
+}
+
+void Page::playScene()
+{
+    for (auto* b : { &left, &mid, &right }) b->setVisible (false);
+    scene = 0;
+}
+
+void Page::stepScene (float seconds)
+{
+    constexpr float gone = 0.75f, back = 1.1f, spit = 1.2f, flight = 0.78f, fall = 1700, over = 3.9f;
+    scene += seconds;
+    if (scene < gone) { const float t = scene / gone; at = 1 + 0.5f * t * t; logoSize = 1 - t * t * t; }
+    else if (scene < back) logoSize = 0;
+    else { const float t = scene - back; at = std::max (-0.25f, std::exp (-t * 3.4f) * std::cos (t * 14)); logoSize = 1 - std::exp (-t * 10) * std::cos (t * 9); }
+
+    const auto mouth = logoArea.getCentre();
+    float t = scene - spit;
+    for (auto* b : { &right, &mid, &left })             // the one with the longest way goes first
+    {
+        const auto home = b->getBounds().toFloat().getCentre(); auto place = home; float size = 1, squash = 0;
+        if (t < flight)
+        {   // Thrown up and over, landing exactly at home.
+            const float u = juce::jlimit (0.0f, 1.0f, t / flight), lift = 0.5f * fall * flight * flight;
+            place = { mouth.x + (home.x - mouth.x) * u, mouth.y + (home.y - mouth.y - lift) * u + lift * u * u };
+            size = std::min (1.0f, 0.25f + 1.5f * u);
+        }
+        else
+        {   // Each bounce is lower than the one before.
+            float left = t - flight;
+            for (float high : { 62.0f, 34.0f, 17.0f, 7.0f, 2.5f })
+            {
+                const float up = std::sqrt (2 * high * fall), long_ = 2 * up / fall;
+                if (left < long_) { place.y -= up * left - 0.5f * fall * left * left; squash = std::min (0.28f, high / 160) * std::max (0.0f, 1 - std::min (left, long_ - left) / 0.045f); break; }
+                left -= long_;
+            }
+        }
+        b->setVisible (t > 0 && proc.getTotalNumOutputChannels() > 1);
+        // Flatter and wider while it hits the ground, with its bottom staying on it.
+        b->setTransform (juce::AffineTransform::scale (size * (1 + squash * 0.7f), size * (1 - squash), home.x, home.y).translated (place.x - home.x, place.y - home.y + squash * 10));
+        t -= 0.11f;
+    }
+    if (scene > over) { scene = -1; logoSize = 1; at = 0; speed = 0; showBoxes(); }      // and the logo goes back to where the dial is
+    repaint();
+}
+
 void Page::step (float seconds)
 {
+    if (scene >= 0) { stepScene (seconds); return; }
+    if (Secret::isFound() && ! left.isVisible() && proc.getTotalNumOutputChannels() > 1) showBoxes();      // found in another window
     const float to = (float) dial.getValue();
     if (at == to && speed == 0) return;
     for (int i = 0; i < 8; ++i) { const float t = seconds / 8; speed += ((to - at) * 700 - speed * 26) * t; at += speed * t; }
@@ -86,11 +189,16 @@ void Page::paint (juce::Graphics& g)
 
     // Drawn at the size of the screen's own pixels, coarser while it moves, and only when it has moved.
     const float pixels = g.getInternalContext().getPhysicalPixelScaleFactor();
-    const int full = juce::jlimit (200, 1400, juce::roundToInt (logoArea.getWidth() * pixels)), width = speed == 0 ? full : std::min (full, 520);
+    const int full = juce::jlimit (200, 1400, juce::roundToInt (logoArea.getWidth() * pixels)), width = speed == 0 && scene < 0 ? full : std::min (full, 520);
     if (at != drawnAt || width != drawnWidth) { pinch.draw (at, width, logo, shadow); drawnAt = at; drawnWidth = width; }
     const float small = logoArea.getWidth() / (float) width * 8;
-    g.drawImage (shadow, juce::Rectangle<float> ((float) shadow.getWidth() * small, (float) shadow.getHeight() * small).withPosition (logoArea.getX() - 4 * small, logoArea.getY() - 4 * small + 12));
-    g.drawImage (logo, logoArea);
+    if (logoSize > 0.01f)
+    {
+        juce::Graphics::ScopedSaveState saved (g);
+        if (logoSize != 1) g.addTransform (juce::AffineTransform::scale (logoSize, logoSize, logoArea.getCentreX(), logoArea.getCentreY()));
+        g.drawImage (shadow, juce::Rectangle<float> ((float) shadow.getWidth() * small, (float) shadow.getHeight() * small).withPosition (logoArea.getX() - 4 * small, logoArea.getY() - 4 * small + 12));
+        g.drawImage (logo, logoArea);
+    }
 
     g.setColour (deep); g.setFont (font (16)); g.drawText (proc.apvts.getParameter (ParamIDs::suck)->getCurrentValueAsText(), 200, 464, 100, 26, juce::Justification::centred, false);
     auto name = juce::Drawable::parseSVGPath (Logo::outline); name.setUsingNonZeroWinding (false);

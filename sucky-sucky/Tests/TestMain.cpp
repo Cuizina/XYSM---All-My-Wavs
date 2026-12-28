@@ -159,6 +159,42 @@ void sound()
         check (std::abs (change (there, turned, 4 * sec + sec / 4, sec / 4)) < 0.3, "turning the dial changes the volume right away");
     }
 
+    std::cout << "Left, mid, right\n";
+    {
+        auto pick = [] (SuckyProcessor& p, int which) { for (int i = 0; i < 3; ++i) p.apvts.getParameter (ParamIDs::parts[i])->setValueNotifyingHost ((which >> i) & 1 ? 1.0f : 0.0f); };
+        auto with = [&] (int which, float amount, const Buffer& b, std::function<void (SuckyProcessor&, int)> more = {}) { return run (amount, b, sec, 480, [&] (SuckyProcessor& p, int at) { if (at == 0) { pick (p, which); p.reset(); } if (more) more (p, at); }); };
+        auto apart = [] (const Buffer& a, const Buffer& b, float side) { double e = 0; for (int i = sec; i < a.getNumSamples() - 1000; ++i) { const double x = a.getSample (0, i) + side * a.getSample (1, i) - b.getSample (0, i) - side * b.getSample (1, i); e = std::max (e, std::abs (x)); } return gainToDb ((float) e); };
+        // Something in the middle, something else at the sides, something only on the left.
+        auto in = tracks[1].second; const auto& v = tracks[2].second; for (int i = 0; i < in.getNumSamples(); ++i) { const float mid = 0.2f * in.getSample (0, i), side = 0.1f * v.getSample (0, i); in.setSample (0, i, mid + side + 0.05f * (float) std::sin (twoPi * 900 * i / sec)); in.setSample (1, i, mid - side); }
+        const auto flat = with (7, 0, in);
+        for (int w = 0; w < 8; ++w) check (apart (with (w, 0, in), flat, 0) < -110 && apart (with (w, 0, in), flat, -1) < -110, "at 0% setting " + juce::String (w) + " changes nothing");
+        check (apart (with (0, 1, in), flat, 0) < -110, "all three off: nothing is pulled");
+        const auto mid = with (2, 1, in), sides = with (5, 1, in), left = with (1, 1, in), right = with (4, 1, in);
+        check (apart (mid, flat, -1) < -110 && apart (mid, flat, 1) > -30, "only M: the sides stay exactly as they were (" + f (apart (mid, flat, -1)) + " dB)");
+        check (apart (sides, flat, 1) < -110 && apart (sides, flat, -1) > -30, "only L and R: the middle stays exactly as it was (" + f (apart (sides, flat, 1)) + " dB)");
+        auto one = [] (const Buffer& a, const Buffer& b, int c) { float e = 0; for (int i = sec; i < a.getNumSamples() - 1000; ++i) e = std::max (e, std::abs (a.getSample (c, i) - b.getSample (c, i))); return gainToDb (e); };
+        check (one (left, flat, 1) < -110 && one (left, flat, 0) > -40, "only L: the right speaker stays as it was"); check (one (right, flat, 0) < -110 && one (right, flat, 1) > -40, "only R: the left speaker stays as it was");
+        { const auto whole = with (7, 1, in), same = with (7, 1, in, [&] (SuckyProcessor& p, int at) { if (at == 2 * sec) pick (p, 2); if (at == 2 * sec + 4800) pick (p, 7); });
+          double e = 0; for (int i = 6 * sec; i < in.getNumSamples() - 1000; ++i) e = std::max (e, (double) std::abs (whole.getSample (0, i) - same.getSample (0, i))); note ("back to all three after a visit to M: " + f (gainToDb ((float) e)) + " dB apart 4 s later"); }
+        // Clicks, on a tone in the middle and one at the sides.
+        const auto tones = [] { auto b = sine (200, -30, 3 * sec); for (int i = 0; i < b.getNumSamples(); ++i) { const float s = 0.02f * (float) std::sin (twoPi * 330 * i / sec); b.addSample (0, i, s); b.addSample (1, i, -s); } return b; }();
+        double worst = -200; for (int from = 0; from < 8; ++from) for (int to = 0; to < 8; ++to) { const auto o = with (from, 1, tones, [&] (SuckyProcessor& p, int at) { if (at == 72000) pick (p, to); }); double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); worst = std::max (worst, gainToDb ((float) m) + 0.0); }
+        check (worst < -75, "switching between any two settings makes no click (" + f (worst) + ")");
+        for (int w : { 2, 5 }) { halve = false; const auto a = with (w, 1, in); halve = true; const auto b = with (w, 1, in); auto level = [&] (const Buffer& x) { double e = 0; for (int i = 2 * sec; i < 8 * sec - 1000; ++i) { const double y = x.getSample (0, i) + (w == 2 ? 1 : -1) * x.getSample (1, i); e += y * y; } return 10 * std::log10 (e); }; const double all = level (a) - level (flat), half = level (b) - level (flat); check (std::abs (half - all / 2) < 0.9, juce::String (w == 2 ? "mid" : "sides") + " alone: " + f (all) + " dB louder becomes " + f (half)); }
+        const auto t = juce::Time::getMillisecondCounterHiRes(); with (2, 1, in); note (f ((juce::Time::getMillisecondCounterHiRes() - t) / 80, 2) + "% of one core with a part off");
+    }
+    {
+        auto play = [] (std::vector<std::pair<float, double>> moves) { CodeWatcher w; bool found = false; for (auto [v, at] : moves) found = w.moved (v, at) || found; return found; };
+        auto strokes = [] (int times, double each, double wait) { std::vector<std::pair<float, double>> m { { 0.0f, 0.0 }, { 0.0f, wait } }; double t = wait; for (int k = 0; k < times * 2 - 1; ++k) for (int i = 1; i <= 10; ++i) m.push_back ({ k % 2 ? 1 - i * 0.1f : i * 0.1f, t += each / 10 }); return m; };
+        check (play (strokes (3, 1.9, 0)) && play (strokes (3, 1.9, 60)), "the code: up to 100% three times in 9.5 seconds");
+        check (! play (strokes (3, 2.1, 0)) && ! play (strokes (2, 0.5, 0)), "not in 10.5 seconds, and not only twice"); { auto m = strokes (3, 1, 0); for (auto& x : m) x.first *= 0.95f; check (! play (m), "not when the dial stops short of 100%"); }
+        const auto folder = Secret::folder(); Secret::folder() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sucky-test"); Secret::forgetForTests();
+        SuckyProcessor p; auto* hidden = p.apvts.getParameter (ParamIDs::parts[1]); check (hidden->getName (32) == "???", "hosts don't give the boxes away");
+        { SuckyEditor e (p); check (! e.page.mid.isVisible(), "hidden at first"); for (float v : { 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f }) e.page.dial.setValue (v, juce::sendNotificationSync); check (! e.page.mid.isVisible(), "a song moving the dial doesn't open them");
+          for (float v : { 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f }) { e.page.dial.setValue (v, juce::sendNotificationSync); e.page.dial.movedByHand(); } check (e.page.isPlaying() && hidden->getName (32) == "Mid", "the code starts the scene"); for (int i = 0; i < 360; ++i) e.page.step (1 / 60.0f); check (! e.page.isPlaying() && e.page.mid.isVisible() && e.page.right.getTransform().isIdentity() && e.page.pinched() == 1, "the boxes end up in their place and the logo where the dial is"); }
+        SuckyEditor again (p); check (again.page.mid.isVisible(), "and they stay for good"); Secret::forgetForTests(); Secret::folder() = folder;
+    }
+
     std::cout << "Clicks, rates, blocks\n";
     {
         const auto tone = sine (200, -30, 3 * sec); auto tick = [&] (bool move) { const auto o = run (0.2f, tone, sec, 480, [move] (SuckyProcessor& p, int at) { if (move && at == 72000) set (p, 1); }); double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); return gainToDb ((float) m); };
@@ -174,16 +210,31 @@ void sound()
     { const auto t = juce::Time::getMillisecondCounterHiRes(); run (1, tracks[0].second); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 5, f (pc, 2) + "% of one core at 48 kHz"); }
 }
 
+void film (const juce::File& folder)      // the code and what it opens, 60 frames a second
+{
+    folder.createDirectory(); Secret::folder() = folder.getChildFile ("none"); Secret::forgetForTests();
+    SuckyProcessor p; std::unique_ptr<juce::AudioProcessorEditor> made (p.createEditor()); auto& e = *dynamic_cast<SuckyEditor*> (made.get());
+    juce::JPEGImageFormat jpeg; jpeg.setQuality (0.95f); int n = 0;
+    auto frame = [&] { e.page.step (1 / 60.0f); juce::FileOutputStream out (folder.getChildFile (juce::String (n++).paddedLeft ('0', 4) + ".jpg")); jpeg.writeImageToStream (e.createComponentSnapshot (e.getLocalBounds(), true, 2), out); };
+    auto wait = [&] (int frames) { while (--frames >= 0) frame(); };
+    wait (25); for (int k = 0; k < 5; ++k) for (int i = 1; i <= 33; ++i) { const float u = i / 33.0f, v = u * u * (3 - 2 * u); e.page.dial.setValue (k % 2 ? 1 - v : v, juce::sendNotificationSync); frame(); }
+    e.page.playScene(); wait (330); Secret::forgetForTests();
+}
+
 void pictures (const juce::File& folder)
 {
     folder.createDirectory();
     SuckyProcessor p; std::unique_ptr<juce::AudioProcessorEditor> made (p.createEditor()); auto& e = *dynamic_cast<SuckyEditor*> (made.get());
-    auto save = [&] (const juce::String& name) { juce::FileOutputStream out (folder.getChildFile (name + ".png")); out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (e.createComponentSnapshot (e.getLocalBounds(), true, 2), out); };
+    auto save = [&] (const juce::String& name, juce::Rectangle<int> area = { 500, 500 }, float scale = 2) { juce::FileOutputStream out (folder.getChildFile (name + ".png")); out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (e.createComponentSnapshot (area, true, scale), out); };
     for (float v : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
     {
         e.page.dial.setValue (v, juce::sendNotificationSync); e.page.settle();
         const auto t = juce::Time::getMillisecondCounterHiRes(); save (juce::String (juce::roundToInt (v * 100)).paddedLeft ('0', 3)); note ("picture at " + f (v * 100, 0) + "%: " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms with saving");
     }
+    e.page.dial.setValue (0, juce::sendNotificationSync); e.page.settle(); e.page.showBoxes(); save ("boxes"); save ("boxes-on", { 380, 410, 120, 90 }, 6); e.page.mid.setToggleState (false, juce::sendNotificationSync); save ("boxes-sides", { 380, 410, 120, 90 }, 6); e.page.mid.setToggleState (true, juce::sendNotificationSync);
+    e.page.left.setToggleState (false, juce::sendNotificationSync); e.page.right.setToggleState (false, juce::sendNotificationSync); save ("boxes-mid", { 380, 410, 120, 90 }, 6); e.page.dial.setValue (1, juce::sendNotificationSync); e.page.settle();
+    { const auto folder2 = Secret::folder(); Secret::folder() = folder.getChildFile ("none"); Secret::forgetForTests(); e.page.dial.setValue (0, juce::sendNotificationSync); e.page.settle(); for (auto* b : { &e.page.left, &e.page.mid, &e.page.right }) { b->setToggleState (true, juce::sendNotificationSync); b->setVisible (false); }
+      save ("info"); e.page.info.hover (true); save ("info-before"); Secret::setFound(); e.page.showBoxes(); save ("info-after"); e.page.info.hover (false); Secret::forgetForTests(); Secret::folder() = folder2; e.page.dial.setValue (1, juce::sendNotificationSync); e.page.settle(); }
     { Pinch q; q.load (juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize)); juce::Image a, b; const auto t = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 10; ++i) q.draw (0.7f, 520, a, b); note ("moving the logo: " + f ((juce::Time::getMillisecondCounterHiRes() - t) / 10) + " ms a frame"); }
     e.page.dial.setValue (0, juce::sendNotificationSync); float lowest = 1; for (int i = 0; i < 90; ++i) { e.page.step (1 / 60.0f); lowest = std::min (lowest, e.page.pinched()); }
     check (e.page.pinched() == 0 && lowest < 0 && lowest > -0.2f, "let go, it springs back flat with a small wobble");
@@ -194,7 +245,8 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc < 3) sound();
-    if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
+    if (argc > 2 && juce::String (argv[2]) == "film") film (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
+    else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
     std::cout << (failures ? juce::String (failures) + " FAILED" : juce::String ("All good")) << std::endl;
     return failures ? 1 : 0;
 }

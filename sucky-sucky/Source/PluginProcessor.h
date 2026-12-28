@@ -3,7 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "dsp/Suck.h"
 
-namespace ParamIDs { inline constexpr const char* suck = "suck"; }
+namespace ParamIDs { inline constexpr const char* suck = "suck"; inline constexpr const char* parts[] = { "left", "mid", "right" }; }
 
 class SuckyProcessor : public juce::AudioProcessor
 {
@@ -38,7 +38,10 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
+    void readControls();
+
     std::atomic<float>* dial = nullptr;
+    std::atomic<float>* parts[3] = {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SuckyProcessor)
 };

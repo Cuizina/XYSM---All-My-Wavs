@@ -27,12 +27,13 @@ def curve(points):
 # Middle lines of the letters, y down, fatness per letter part.
 S = [[(.25, -.30), (.13, -.41), (-.05, -.43), (-.22, -.35), (-.24, -.18), (-.10, -.05), (.10, .03), (.25, .16), (.23, .34), (.05, .43), (-.13, .42), (-.27, .30)]]
 U = [[(-.25, -.42), (-.26, -.15), (-.25, .12), (-.17, .34), (0, .42), (.17, .34), (.25, .12), (.26, -.15), (.25, -.42)]]
-C = [[(.24, -.27), (.12, -.40), (-.05, -.42), (-.20, -.30), (-.27, -.05), (-.24, .20), (-.12, .38), (.06, .43), (.20, .35), (.27, .23)]]
+C = [[(.125, -.37), (.05, -.415), (-.05, -.42), (-.20, -.30), (-.27, -.05), (-.24, .20), (-.12, .38), (.06, .43), (.20, .35), (.27, .23)]]
 K = [[(-.27, -.42), (-.28, 0), (-.27, .42)], [(-.16, .06), (.06, -.11), (.30, -.41)], [(-.04, -.02), (.13, .15), (.33, .42)]]
 Y = [[(-.27, -.42), (-.13, -.16), (.055, .02)], [(.28, -.42), (.12, -.10), (0, .12), (-.07, .43)]]
 #          strokes, centre x, y, turn, size, drawn from back to front
 # The skin is pinched in the middle of the picture, so the C's thick side sits there and not its opening.
 LETTERS = [(S, 282, 506, -8, 1.10), (Y, 1684, 506, 6, 1.06), (K, 1362, 494, -2, 1.06), (U, 668, 516, 5, 1.08), (C, 1048, 492, -4, 1.16)]
+WEAVE = 2, (Y, 1684, 506, 6, 1.06), 500     # after the K the lower part of the Y is drawn again, so it lies over the K's leg
 
 
 def soft(a, b, t): return np.clip((t - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((t - a) / (b - a), 0, 1))
@@ -51,7 +52,9 @@ def over(c, a):
 
 
 colour *= 0
-for strokes, cx, cy, turn, size in LETTERS:
+drawn = [(letter, 0) for letter in LETTERS]; drawn.insert(WEAVE[0] + 1, WEAVE[1:])
+for (strokes, cx, cy, turn, size), below in drawn:
+    part = (yy >= below * AA) if below else 1.0
     a = np.radians(turn); m = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
     d = np.full((h, w), UNIT * .3, np.float32)
     for stroke in strokes:
@@ -67,9 +70,9 @@ for strokes, cx, cy, turn, size in LETTERS:
     line = 13 * AA
 
     # Its shadow on the letters behind it, then its outline.
-    cast = gaussian_filter(np.roll(np.clip(r + line - d + .5, 0, 1), (10 * AA, 4 * AA), (0, 1)), 12 * AA) * .45 * (alpha > .5)
+    cast = gaussian_filter(np.roll(np.clip(r + line - d + .5, 0, 1), (10 * AA, 4 * AA), (0, 1)), 12 * AA) * .45 * (alpha > .5) * part
     colour = colour * (1 - cast[..., None]) + LINE * cast[..., None] * alpha[..., None]
-    over(LINE, np.clip(r + line - d + .5, 0, 1))
+    over(LINE, np.clip(r + line - d + .5, 0, 1) * part)
 
     # An air-filled skin over the middle line.
     z = np.sqrt(np.maximum(r * r - d * d, 0)); z = gaussian_filter(z, 8 * AA)
@@ -83,7 +86,7 @@ for strokes, cx, cy, turn, size in LETTERS:
     c = c + (PALE - c) * bounce[..., None]
     glint = soft(.955, .985, n @ (np.array([-.36, -.62, .70]) / np.linalg.norm([-.36, -.62, .70])))
     c = c + (WHITE - c) * (glint * .95)[..., None]
-    over(c, inside)
+    over(c, inside * part)
 
 flat = np.where(alpha[..., None] > 1e-4, colour / np.maximum(alpha[..., None], 1e-4), LINE)
 out = np.dstack([flat, alpha]).clip(0, 1)

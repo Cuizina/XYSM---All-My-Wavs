@@ -1,96 +1,108 @@
 """Draws Resources/logo.png: SUCKY in inflated bubble letters, on nothing. Needs numpy, scipy, Pillow.
-Usage: python3 tools/logo.py Resources/logo.png"""
+Usage: python3 tools/logo.py Resources/logo.png
+
+Every letter is made of straight lines and parts of ellipses, all by the same rules: the same
+fatness (a little more at the bottom), the same rounding where strokes meet, the same outline.
+The shine comes from real balloon shapes: the skin is blown up inside each outline."""
 import sys
 import numpy as np
 from PIL import Image
-from scipy.interpolate import splev, splprep
-from scipy.ndimage import gaussian_filter
-from scipy.spatial import cKDTree
+from scipy.ndimage import distance_transform_edt, gaussian_filter, zoom
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import splu
 
-W, H, AA = 1960, 1000, 2                    # finished size, and how much finer it is drawn
-w, h = W * AA, H * AA
-UNIT = 540 * AA                             # pixels per letter height
-FAT = 0.148                                 # half the thickness of a letter
-NARROW = .72                                # letters are this much slimmer than their middle lines below
-yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+W, H, AA = 2000, 1000, 2                    # finished size, and how much finer it is drawn
+PAD = 50                                    # room around it for the letters' shadows, cut off at the end
+UNIT = 540                                  # pixels per letter size, in the finished picture
+FAT, HEAVY, WEB = .148, .10, .025           # half a stroke, how much fatter at the bottom, rounding in the corners
+THIN, THICK = 9, 15                         # outlines: between letters, and around the whole word
 
 rgb = lambda s: np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
-DEEP, DARK, BODY, PALE, WHITE, LINE = map(rgb, ("c2447c", "e0709f", "f79cc0", "ffd0e2", "fff6fa", "9c2a60"))
+DEEP, DARK, BODY, GLOW, PALE, WHITE, LINE = map(rgb, ("b93a74", "e06a9d", "f897bf", "ffa6cd", "ffcfe2", "ffffff", "94255a"))
 
 
-def curve(points):
-    p = np.array(points, float).T
-    t, _ = splprep(p, s=0, k=min(3, p.shape[1] - 1))
-    return np.array(splev(np.linspace(0, 1, 900), t)).T
+def line(x0, y0, x1, y1): t = np.linspace(0, 1, 400)[:, None]; return np.array([x0, y0]) * (1 - t) + np.array([x1, y1]) * t
+def arc(cx, cy, rx, ry, a, b): t = np.radians(np.linspace(a, b, 700)); return np.stack([cx + rx * np.cos(t), cy + ry * np.sin(t)], 1)
 
 
-# Middle lines of the letters, y down, fatness per letter part.
-S = [[(.25, -.30), (.13, -.41), (-.05, -.43), (-.22, -.35), (-.24, -.18), (-.10, -.05), (.10, .03), (.25, .16), (.23, .34), (.05, .43), (-.13, .42), (-.27, .30)]]
-U = [[(-.25, -.42), (-.26, -.15), (-.25, .12), (-.17, .34), (0, .42), (.17, .34), (.25, .12), (.26, -.15), (.25, -.42)]]
-C = [[(.125, -.37), (.05, -.415), (-.05, -.42), (-.20, -.30), (-.27, -.05), (-.24, .20), (-.12, .38), (.06, .43), (.20, .35), (.27, .23)]]
-K = [[(-.27, -.42), (-.28, 0), (-.27, .42)], [(-.16, .06), (.06, -.11), (.30, -.41)], [(-.04, -.02), (.13, .15), (.33, .42)]]
-Y = [[(-.27, -.42), (-.13, -.16), (.055, .02)], [(.28, -.42), (.12, -.10), (0, .12), (-.07, .43)]]
-#          strokes, centre x, y, turn, size, drawn from back to front
-# The skin is pinched in the middle of the picture, so the C's thick side sits there and not its opening.
-LETTERS = [(S, 282, 506, -8, 1.10), (Y, 1684, 506, 6, 1.06), (K, 1362, 494, -2, 1.06), (U, 668, 516, 5, 1.08), (C, 1048, 492, -4, 1.16)]
-WEAVE = 2, (Y, 1684, 506, 6, 1.06), 500     # after the K the lower part of the Y is drawn again, so it lies over the K's leg
+def bend(a, b, c): t = np.linspace(0, 1, 700)[:, None]; return np.array(a) * (1 - t) ** 2 + np.array(b) * 2 * t * (1 - t) + np.array(c) * t ** 2
 
 
-def soft(a, b, t): return np.clip((t - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((t - a) / (b - a), 0, 1))
+S = [arc(0, -.215, .215, .215, -38, -270), arc(0, .215, .225, .215, -90, 142)]
+U = [line(-.205, -.42, -.205, .20), arc(0, .20, .205, .22, 180, 0), line(.205, .20, .205, -.42)]
+C = [arc(.02, 0, .235, .42, -68, -318)]
+K = [line(-.215, -.42, -.215, .42), line(-.13, .05, .235, -.42), line(-.02, -.09, .255, .42)]
+Y = [bend((-.255, -.42), (0, -.02), (0, .42)), bend((.255, -.42), (0, -.02), (0, .42))]
+#          strokes, centre x, y, turn, size; from back to front. The thick side of the C sits in the middle, where the skin is pinched.
+LETTERS = [(S, 266, 506, -6, 1.06), (Y, 1714, 506, 6, 1.03), (K, 1400, 496, -2, 1.04), (U, 660, 512, 4, 1.04), (C, 1066, 494, -4, 1.12)]
+WEAVE = 2, 1, 520                           # after letter 2 (K), letter 1 (Y) is drawn again below this height, so its foot lies over the K
+
+yy, xx = np.mgrid[0:(H + 2 * PAD) * AA, 0:(W + 2 * PAD) * AA].astype(np.float32) / AA - PAD
+soft = lambda a, b, t: np.clip((t - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((t - a) / (b - a), 0, 1))
+unit = lambda v: np.array(v, np.float32) / np.linalg.norm(v)
 
 
-colour = np.zeros((h, w, 3), np.float32) + LINE
-alpha = np.zeros((h, w), np.float32)
+def outside(mask):
+    """Distance to the shape in finished pixels, negative inside, without steps."""
+    d = distance_transform_edt(~mask) - distance_transform_edt(mask)
+    return gaussian_filter(d.astype(np.float32), 1.2 * AA) / AA
 
 
-def over(c, a):
-    """Puts colour c with cover a on top of what is there (premultiplied)."""
-    global colour, alpha
-    a = a[..., None]
-    colour = colour * (1 - a) + c * a
-    alpha = alpha * (1 - a[..., 0]) + a[..., 0]
+def balloon(mask):
+    """The height of a skin blown up inside the outline: solves for even pressure, then rounds it."""
+    index = -np.ones(mask.shape, int); index[mask] = np.arange(mask.sum()); n = mask.sum()
+    rows, cols = [np.arange(n)], [np.arange(n)]; vals = [np.full(n, 4.0)]
+    for axis, step in ((0, 1), (0, -1), (1, 1), (1, -1)):
+        other = np.roll(index, step, axis)[mask]; ok = other >= 0
+        rows.append(np.arange(n)[ok]); cols.append(other[ok]); vals.append(np.full(ok.sum(), -1.0))
+    u = np.zeros(mask.shape); u[mask] = splu(coo_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols)))).tocsc()).solve(np.full(n, 2.0))
+    return u
 
 
-colour *= 0
-drawn = [(letter, 0) for letter in LETTERS]; drawn.insert(WEAVE[0] + 1, WEAVE[1:])
-for (strokes, cx, cy, turn, size), below in drawn:
-    part = (yy >= below * AA) if below else 1.0
+def shape(strokes, cx, cy, turn, size):
     a = np.radians(turn); m = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
-    d = np.full((h, w), UNIT * .3, np.float32)
-    for stroke in strokes:
-        pts = curve(stroke) * [NARROW, 1] @ m * UNIT * size + np.array([cx, cy]) * AA
-        x0, y0 = np.maximum(pts.min(0) - UNIT * .3, 0).astype(int); x1, y1 = (pts.max(0) + UNIT * .3).astype(int); box = np.s_[y0:y1, x0:x1]
-        near = cKDTree(pts[::3]).query(np.stack([xx[box], yy[box]], -1).reshape(-1, 2), workers=-1, distance_upper_bound=UNIT * .3)[0]
-        near = np.minimum(near, UNIT * .3).reshape(xx[box].shape)
-        blend = UNIT * .04; k = np.clip(1 - np.abs(d[box] - near) / blend, 0, 1)      # strokes melt into each other
-        d[box] = np.minimum(d[box], near) - k * k * blend * .25 * (near < UNIT * .29)
-    d = np.maximum(d, 0)
-    r = FAT * UNIT * size
-    inside = np.clip(r - d + .5, 0, 1)
-    line = 13 * AA
+    mid = np.concatenate(strokes); fat = FAT * (1 + HEAVY * mid[:, 1] / .42)
+    mid = mid @ m * UNIT * size + [cx, cy]; fat = fat * UNIT * size
+    (x0, y0), (x1, y1) = ((mid.min(0) - 160 + PAD) * AA).astype(int), ((mid.max(0) + 160 + PAD) * AA).astype(int)
+    assert x0 >= 0 and y0 >= 0 and x1 <= xx.shape[1] and y1 <= xx.shape[0], 'a letter comes too close to the edge'
+    box = np.s_[y0:y1, x0:x1]
+    d = np.full(xx[box].shape, 1e9, np.float32)
+    for (px, py), r in zip(mid[::7], fat[::7]): np.minimum(d, np.hypot(xx[box] - px, yy[box] - py) - r, out=d)
+    web = WEB * UNIT * size                 # fill the sharp inner corners: grow, then shrink again
+    d = outside(outside(d < web) < -web)
+    z = zoom(balloon(d[::4, ::4] < 0) * (4 / AA) ** 2, 4, order=3)[:d.shape[0], :d.shape[1]]
+    z = np.sqrt(gaussian_filter(np.maximum(np.pad(z, [(0, a - b) for a, b in zip(d.shape, z.shape)]), 0), 3 * AA))
+    return box, d, z
 
-    # Its shadow on the letters behind it, then its outline.
-    cast = gaussian_filter(np.roll(np.clip(r + line - d + .5, 0, 1), (10 * AA, 4 * AA), (0, 1)), 12 * AA) * .45 * (alpha > .5) * part
-    colour = colour * (1 - cast[..., None]) + LINE * cast[..., None] * alpha[..., None]
-    over(LINE, np.clip(r + line - d + .5, 0, 1) * part)
 
-    # An air-filled skin over the middle line.
-    z = np.sqrt(np.maximum(r * r - d * d, 0)); z = gaussian_filter(z, 8 * AA)
-    gy, gx = np.gradient(z); n = np.stack([-gx, -gy, np.full_like(z, .85)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
-    sun = np.array([-.42, -.68, .6]); sun /= np.linalg.norm(sun)
-    lit = n @ sun
-    c = DEEP + (DARK - DEEP) * soft(-.55, .0, lit)[..., None]
-    c = c + (BODY - c) * soft(-.1, .55, lit)[..., None]
-    c = c + (PALE - c) * (soft(.5, 1.0, lit) * .9)[..., None]
-    bounce = soft(.55, .95, n @ np.array([.35, .85, .39])) * .35       # light coming back from below
-    c = c + (PALE - c) * bounce[..., None]
-    glint = soft(.955, .985, n @ (np.array([-.36, -.62, .70]) / np.linalg.norm([-.36, -.62, .70])))
-    c = c + (WHITE - c) * (glint * .95)[..., None]
-    over(c, inside * part)
+def paint(box, d, z, below):
+    """One letter: its shadow on what lies under it, its outline, its skin."""
+    global colour, alpha
+    part = yy[box] >= below
+    c, a = colour[box], alpha[box]
+    cover = np.clip(.5 - (d - THIN) * AA, 0, 1)
+    cast = (gaussian_filter(np.roll(cover, (9 * AA, 5 * AA), (0, 1)), 11 * AA) * .5 * part * a)[..., None]
+    c = c * (1 - cast) + LINE * cast
+    edge = (cover * part)[..., None]; c = c * (1 - edge) + LINE * edge; a = a * (1 - edge[..., 0]) + edge[..., 0]
 
-flat = np.where(alpha[..., None] > 1e-4, colour / np.maximum(alpha[..., None], 1e-4), LINE)
-out = np.dstack([flat, alpha]).clip(0, 1)
-pre = out.copy(); pre[..., :3] *= pre[..., 3:]
-small = pre.reshape(H, AA, W, AA, 4).mean((1, 3))
-small[..., :3] /= np.maximum(small[..., 3:], 1e-4)
+    gy, gx = np.gradient(z, 1 / AA); n = np.stack([-gx, -gy, np.full_like(z, .8)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    lit = n @ unit([-.38, -.70, .60])
+    skin = DEEP + (DARK - DEEP) * soft(-.65, -.05, lit)[..., None]
+    skin += (BODY - skin) * soft(-.15, .60, lit)[..., None]
+    skin += (PALE - skin) * (soft(.55, 1.0, lit) * .85)[..., None]
+    skin += (GLOW - skin) * (soft(.62, .98, n @ unit([.40, .84, .36])) * .55)[..., None]        # light coming back from below
+    skin += (WHITE - skin) * (soft(.968, .986, n @ unit([-.34, -.66, .67])) * .95)[..., None]     # the shine
+    fill = (np.clip(.5 - d * AA, 0, 1) * part)[..., None]
+    colour[box] = c * (1 - fill) + skin * fill; alpha[box] = a
+
+
+letters = [shape(*l) for l in LETTERS]
+word = np.full(xx.shape, 1e9, np.float32)
+for box, d, _ in letters: word[box] = np.minimum(word[box], d)
+alpha = np.clip(.5 - (word - THICK) * AA, 0, 1); colour = LINE * alpha[..., None]
+order = [(i, -1) for i in range(len(letters))]; order.insert(WEAVE[0] + 1, WEAVE[1:])
+for i, below in order: paint(*letters[i], below)
+
+small = np.dstack([colour, alpha])[PAD * AA:-PAD * AA, PAD * AA:-PAD * AA].reshape(H, AA, W, AA, 4).mean((1, 3))
+small[..., :3] = np.where(small[..., 3:] > 1e-3, small[..., :3] / np.maximum(small[..., 3:], 1e-3), LINE)
 Image.fromarray((small.clip(0, 1) * 255 + .5).astype(np.uint8), "RGBA").save(sys.argv[1], optimize=True)

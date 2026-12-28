@@ -1,0 +1,54 @@
+# A second try at the Mac build on another kind of machine, for when the usual ones have a long queue.
+name: Sucky Sucky plugin (Intel Mac)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/sucky-sucky-intel.yml"
+
+concurrency:
+  group: sucky-sucky-intel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S sucky-sucky -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target SuckySucky_AU SuckySucky_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component/Contents/MacOS/Sucky Sucky"
+          lipo -info "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component/Contents/MacOS/Sucky Sucky" | grep -q arm64
+          lipo -info "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component/Contents/MacOS/Sucky Sucky" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component"
+          codesign --force --deep --sign - "build/SuckySucky_artefacts/Release/VST3/Sucky Sucky.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Suky Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component" plugins/
+          cp -R "build/SuckySucky_artefacts/Release/VST3/Sucky Sucky.vst3" plugins/
+          sucky-sucky/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.2.0
+          cp sucky-sucky/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/Sucky Sucky Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sucky-Sucky-Mac-${{ matrix.os }}
+          path: upload

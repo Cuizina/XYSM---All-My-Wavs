@@ -19,6 +19,7 @@ SuckyProcessor::SuckyProcessor()
       apvts (*this, nullptr, "SuckySucky", createLayout())
 {
     dial = apvts.getRawParameterValue (ParamIDs::suck);
+    match = apvts.getRawParameterValue (ParamIDs::match);
     for (int i = 0; i < 3; ++i) parts[i] = apvts.getRawParameterValue (ParamIDs::parts[i]);
 }
 
@@ -32,6 +33,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SuckyProcessor::createLayout
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { ParamIDs::suck, 1 }, "Suck", juce::NormalisableRange<float> (0, 1), 0.0f, percent));
     const char* names[] = { "Left", "Mid", "Right" };
     for (int i = 0; i < 3; ++i) layout.add (std::make_unique<HiddenSwitch> (juce::ParameterID { ParamIDs::parts[i], 2 }, names[i], i + 1));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { ParamIDs::match, 3 }, "Gain Match", false));
     return layout;
 }
 
@@ -44,6 +46,7 @@ bool SuckyProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void SuckyProcessor::readControls()
 {
     engine.amount.target = dial->load();
+    engine.match (match->load() > 0.5f);
     engine.choose (parts[0]->load() > 0.5f, parts[1]->load() > 0.5f, parts[2]->load() > 0.5f);
 }
 

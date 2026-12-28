@@ -67,6 +67,9 @@ public:
         if (! same) half.forget();
     }
 
+    // Gain Match: take back all of the added loudness instead of half.
+    void match (bool on) { half.match (on); }
+
     int latency() const { return ahead[0].window; }
 
     void process (float* const* data, int n)
@@ -99,13 +102,14 @@ public:
             const size_t read = (size_t) ((write - latency() + size) & (size - 1));
             float high[2] = {}; for (int c = 0; c < channels; ++c) high[c] = sound[c][2][read];
             if (easeHighs) ease.process (high, channels, pulled[2]);
-            if (half.due()) weigh (read, whole, now, suck);
-            const float back = halve ? half.gain() : 1.0f;
             for (int c = 0; c < channels; ++c)
             {
                 data[c][i] = gain[0] * sound[c][0][read] + sound[c][1][read] + (gain[1] - 1) * midLift[c][read] + sound[c][2][read] + (gain[2] - 1) * high[c];
-                data[c][i] = data[c][i] * back + rest[c][read];
+                half.listen (c, sound[c][0][read] + sound[c][1][read] + sound[c][2][read], data[c][i]);
             }
+            if (half.due()) weigh (read, whole, now, suck);
+            const float back = halve ? half.gain() : 1.0f;
+            for (int c = 0; c < channels; ++c) data[c][i] = data[c][i] * back + rest[c][read];
             write = (write + 1) & (size - 1);
         }
     }

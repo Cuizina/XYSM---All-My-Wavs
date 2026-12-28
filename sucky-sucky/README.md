@@ -25,8 +25,9 @@ It starts from what makes OTT sound like OTT, without the half that turns loud p
 
 - **Half of the added loudness is taken back** (`Source/dsp/Half.h`): what would be 10 dB louder comes out about 5 dB louder.
   It measures the sound before and after the pull and turns the output down slowly, so the suck itself doesn't change.
+- **GM (Gain Match)** takes back all of it, so the volume stays the same as the dial goes up. It starts off.
 
-It still makes things somewhat louder and has no limiter, so peaks can come out higher than they went in. Latency is 144 samples at 48 kHz, reported to the host.
+Without GM it still makes things somewhat louder. It has no limiter, so peaks can come out higher than they went in. Latency is 144 samples at 48 kHz, reported to the host.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

@@ -91,7 +91,7 @@ void Note::paint (juce::Graphics& g)
 
 //==============================================================================
 Page::Page (SuckyProcessor& p) : proc (p), attachment (p.apvts, ParamIDs::suck, dial),
-    leftOn (p.apvts, ParamIDs::parts[0], left), midOn (p.apvts, ParamIDs::parts[1], mid), rightOn (p.apvts, ParamIDs::parts[2], right)
+    leftOn (p.apvts, ParamIDs::parts[0], left), midOn (p.apvts, ParamIDs::parts[1], mid), rightOn (p.apvts, ParamIDs::parts[2], right), matchOn (p.apvts, ParamIDs::match, match)
 {
     pinch.load (juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize));
     dial.onValueChange = [this] { repaint (200, 464, 100, 26); };

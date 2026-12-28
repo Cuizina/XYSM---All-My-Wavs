@@ -81,7 +81,7 @@ private:
 
     SuckyProcessor& proc;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
-    juce::AudioProcessorValueTreeState::ButtonAttachment leftOn, midOn, rightOn;
+    juce::AudioProcessorValueTreeState::ButtonAttachment leftOn, midOn, rightOn, matchOn;
     CodeWatcher code;
     void stepScene (float seconds);
     void turnBack (float along);

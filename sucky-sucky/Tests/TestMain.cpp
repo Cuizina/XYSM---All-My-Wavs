@@ -159,6 +159,31 @@ void sound()
         check (std::abs (change (there, turned, 4 * sec + sec / 4, sec / 4)) < 0.3, "turning the dial changes the volume right away");
     }
 
+    std::cout << "Gain Match\n";
+    {
+        auto on = [] (SuckyProcessor& p, bool to) { p.apvts.getParameter (ParamIDs::match)->setValueNotifyingHost (to ? 1.0f : 0.0f); };
+        auto with = [&] (float amount, const Buffer& b) { return run (amount, b, sec, 480, [&] (SuckyProcessor& p, int at) { if (at == 0) { on (p, true); p.reset(); } }); };
+        { SuckyProcessor p; check (p.apvts.getRawParameterValue (ParamIDs::match)->load() == 0, "starts off"); }
+        for (auto& [name, loud] : tracks) for (float down : { 0.0f, -14.0f }) for (float amount : { 0.5f, 1.0f })
+        {
+            auto in = loud; in.applyGain (dbToGain (down)); const double was = change (in, run (amount, in), 2 * sec, 6 * sec), left = change (in, with (amount, in), 2 * sec, 6 * sec);
+            check (std::abs (left) < 1.0, name + " at " + f (top (in)) + " dB, " + f (amount * 100, 0) + "%: " + f (was) + " dB louder becomes " + f (left));
+        }
+        // A drop after eight quiet seconds, against the same drop with the matching long settled.
+        for (float quiet : { 0.02f, 0.1f })
+        {
+            auto in = make (16 * sec, [&] (int i) { return quiet * std::sin (twoPi * 500 * i / sec); }); for (int c = 0; c < 2; ++c) in.addFrom (c, 8 * sec, tracks[0].second, c, 0, 8 * sec);
+            halve = false; const auto whole = run (1, in); halve = true; const auto a = run (1, in), b = with (1, in); juce::String half, all;
+            for (int ms : { 0, 5, 10, 20, 30, 50, 100, 200, 500, 1000, 2000, 4000 }) { half << " " << f (change (whole, a, 8 * sec + ms * 48, 240)); all << " " << f (change (whole, b, 8 * sec + ms * 48, 240)); }
+            note ("drop over a " + juce::String (juce::roundToInt (gainToDb (quiet))) + " dB pad, turned down 0 5 10 20 30 50 100 200 500 1000 2000 4000 ms in"); note ("  GM off:" + half); note ("  GM on: " + all);
+            const double x = change (in, a, 8 * sec, 4800), y = change (in, b, 8 * sec, 4800); check (y > -2.5, "  first 100 ms next to the dry sound: GM off " + f (x) + ", on " + f (y) + " dB");
+        }
+        const auto tone = sine (200, -30, 3 * sec); double m = 0; for (bool to : { false, true }) { const auto o = run (1, tone, sec, 480, [&] (SuckyProcessor& p, int at) { if (at == 0) on (p, ! to); if (at == 72000) on (p, to); }); for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); }
+        check (gainToDb ((float) m) < -75, "switching it makes no click (" + f (gainToDb ((float) m)) + ")");
+        const auto& s = tracks[1].second; const auto turned = run (0, s, sec, 480, [&] (SuckyProcessor& p, int at) { if (at == 0) on (p, true); if (at >= 3 * sec && at <= 5 * sec) set (p, (float) (at - 3 * sec) / (2 * sec)); }); juce::String way; bool steady = true;
+        for (int half = 5; half < 15; ++half) { const double d = change (s, turned, half * sec / 2, sec / 2); way << " " << f (d); steady = steady && std::abs (d) < 1.5; } check (steady, "turning the dial from 0 to 100% keeps the volume, every half second:" + way);
+    }
+
     std::cout << "Left, mid, right\n";
     {
         auto pick = [] (SuckyProcessor& p, int which) { for (int i = 0; i < 3; ++i) p.apvts.getParameter (ParamIDs::parts[i])->setValueNotifyingHost ((which >> i) & 1 ? 1.0f : 0.0f); };
@@ -209,7 +234,7 @@ void sound()
         set (q, 0.4f); q.apvts.getParameter (ParamIDs::parts[1])->setValueNotifyingHost (0); q.getStateInformation (kept); SuckyProcessor again; again.setStateInformation (kept.getData(), (int) kept.getSize()); check (again.apvts.getRawParameterValue (ParamIDs::parts[1])->load() == 0 && again.apvts.getRawParameterValue (ParamIDs::parts[0])->load() == 1, "and so are the boxes");
         // A song saved with 1.0.0, which knew only the dial.
         juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*juce::parseXML ("<SuckySucky><PARAM id=\"suck\" value=\"0.7\"/></SuckySucky>"), old); again.setStateInformation (old.getData(), (int) old.getSize());
-        check (std::abs (again.apvts.getRawParameterValue (ParamIDs::suck)->load() - 0.7f) < 1e-6f && again.apvts.getRawParameterValue (ParamIDs::parts[1])->load() == 1, "a song made with 1.0.0 opens with everything on");
+        check (std::abs (again.apvts.getRawParameterValue (ParamIDs::suck)->load() - 0.7f) < 1e-6f && again.apvts.getRawParameterValue (ParamIDs::match)->load() == 0 && again.apvts.getRawParameterValue (ParamIDs::parts[1])->load() == 1, "a song made with 1.0.0 opens with everything on and GM off");
     }
     { const auto t = juce::Time::getMillisecondCounterHiRes(); run (1, tracks[0].second); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 5, f (pc, 2) + "% of one core at 48 kHz"); }
 }

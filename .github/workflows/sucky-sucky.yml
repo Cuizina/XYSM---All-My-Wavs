@@ -75,7 +75,7 @@ jobs:
           mkdir -p plugins
           cp -R "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component" plugins/
           cp -R "build/SuckySucky_artefacts/Release/VST3/Sucky Sucky.vst3" plugins/
-          sucky-sucky/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.0.0
+          sucky-sucky/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.1.0
           cp sucky-sucky/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/Sucky Sucky Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4

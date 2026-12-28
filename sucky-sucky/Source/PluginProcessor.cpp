@@ -7,8 +7,9 @@ namespace
 // Hosts list every control by name, so these keep theirs to themselves until they are found.
 struct HiddenSwitch : juce::AudioParameterBool
 {
-    using AudioParameterBool::AudioParameterBool;
-    juce::String getName (int length) const override { return Secret::isFound() ? AudioParameterBool::getName (length) : juce::String ("???"); }
+    HiddenSwitch (const juce::ParameterID& id, const juce::String& name, int number) : AudioParameterBool (id, name, true), hidden (juce::String::repeatedString ("?", number)) {}
+    juce::String getName (int length) const override { return Secret::isFound() ? AudioParameterBool::getName (length) : hidden; }
+    const juce::String hidden;
 };
 }
 
@@ -30,7 +31,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SuckyProcessor::createLayout
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { ParamIDs::suck, 1 }, "Suck", juce::NormalisableRange<float> (0, 1), 0.0f, percent));
     const char* names[] = { "Left", "Mid", "Right" };
-    for (int i = 0; i < 3; ++i) layout.add (std::make_unique<HiddenSwitch> (juce::ParameterID { ParamIDs::parts[i], 2 }, names[i], true));
+    for (int i = 0; i < 3; ++i) layout.add (std::make_unique<HiddenSwitch> (juce::ParameterID { ParamIDs::parts[i], 2 }, names[i], i + 1));
     return layout;
 }
 

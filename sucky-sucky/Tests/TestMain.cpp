@@ -189,7 +189,7 @@ void sound()
         check (play (strokes (3, 1.9, 0)) && play (strokes (3, 1.9, 60)), "the code: up to 100% three times in 9.5 seconds");
         check (! play (strokes (3, 2.1, 0)) && ! play (strokes (2, 0.5, 0)), "not in 10.5 seconds, and not only twice"); { auto m = strokes (3, 1, 0); for (auto& x : m) x.first *= 0.95f; check (! play (m), "not when the dial stops short of 100%"); }
         const auto folder = Secret::folder(); Secret::folder() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sucky-test"); Secret::forgetForTests();
-        SuckyProcessor p; auto* hidden = p.apvts.getParameter (ParamIDs::parts[1]); check (hidden->getName (32) == "???", "hosts don't give the boxes away");
+        SuckyProcessor p; auto* hidden = p.apvts.getParameter (ParamIDs::parts[1]); check (hidden->getName (32) == "??", "hosts don't give the boxes away");
         { SuckyEditor e (p); check (! e.page.mid.isVisible(), "hidden at first"); for (float v : { 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f }) e.page.dial.setValue (v, juce::sendNotificationSync); check (! e.page.mid.isVisible(), "a song moving the dial doesn't open them");
           for (float v : { 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f }) { e.page.dial.setValue (v, juce::sendNotificationSync); e.page.dial.movedByHand(); } check (e.page.isPlaying() && hidden->getName (32) == "Mid", "the code starts the scene"); for (int i = 0; i < 420; ++i) e.page.step (1 / 60.0f); check (! e.page.isPlaying() && e.page.mid.isVisible() && e.page.right.getTransform().isIdentity() && e.page.pinched() == 0 && e.page.dial.getValue() == 0 && p.apvts.getRawParameterValue (ParamIDs::suck)->load() == 0 && ! e.page.dial.locked, "the boxes end up in their place and the dial on 0"); }
         SuckyEditor again (p); check (again.page.mid.isVisible(), "and they stay for good"); Secret::forgetForTests(); Secret::folder() = folder;
@@ -206,6 +206,10 @@ void sound()
         SuckyProcessor p; set (p, 1); p.setPlayConfigDetails (1, 1, sec, 512); p.prepareToPlay (sec, 512); Buffer b (1, 512); juce::MidiBuffer midi; int n = 0;
         for (int k = 0; k < 100; ++k) { for (int i = 0; i < 512; ++i) b.setSample (0, i, 0.03f * (float) std::sin (twoPi * 440 * n++ / sec)); p.processBlock (b, midi); } check (gainToDb (b.getMagnitude (0, 512) / 0.03f) > 5, "a mono track works too");
         juce::MemoryBlock kept; p.getStateInformation (kept); SuckyProcessor q; q.setStateInformation (kept.getData(), (int) kept.getSize()); check (q.apvts.getRawParameterValue (ParamIDs::suck)->load() == 1.0f, "the dial is saved with the song");
+        set (q, 0.4f); q.apvts.getParameter (ParamIDs::parts[1])->setValueNotifyingHost (0); q.getStateInformation (kept); SuckyProcessor again; again.setStateInformation (kept.getData(), (int) kept.getSize()); check (again.apvts.getRawParameterValue (ParamIDs::parts[1])->load() == 0 && again.apvts.getRawParameterValue (ParamIDs::parts[0])->load() == 1, "and so are the boxes");
+        // A song saved with 1.0.0, which knew only the dial.
+        juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*juce::parseXML ("<SuckySucky><PARAM id=\"suck\" value=\"0.7\"/></SuckySucky>"), old); again.setStateInformation (old.getData(), (int) old.getSize());
+        check (std::abs (again.apvts.getRawParameterValue (ParamIDs::suck)->load() - 0.7f) < 1e-6f && again.apvts.getRawParameterValue (ParamIDs::parts[1])->load() == 1, "a song made with 1.0.0 opens with everything on");
     }
     { const auto t = juce::Time::getMillisecondCounterHiRes(); run (1, tracks[0].second); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 5, f (pc, 2) + "% of one core at 48 kHz"); }
 }

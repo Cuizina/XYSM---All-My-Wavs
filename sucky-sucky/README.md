@@ -5,7 +5,7 @@ Windows. Works in Logic Pro and Ableton Live.
 
 One dial, **Suck**. At 0% the tone and level are untouched. The further it goes, the more the quiet parts are pulled up,
 and the harder that pull ducks out of the way of every hit and rushes back in. The middle of the logo is pulled in with it.
-Double-click the dial to go back to 0. Drag the bottom-right corner to resize the window.
+Put the mouse on the small i for what it does. Double-click the dial to go back to 0. Drag the bottom-right corner to resize the window.
 
 ## How it sounds the way it does
 It starts from what makes OTT sound like OTT, without the half that turns loud parts down.

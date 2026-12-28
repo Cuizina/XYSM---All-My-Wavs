@@ -5,7 +5,7 @@
 namespace
 {
 const juce::Colour light { 0xffffe4ee }, paper { 0xffffc6dc }, soft { 0xfff99fc4 }, body { 0xfff27dae }, dark { 0xffd84d84 }, deep { 0xff9c1f5a };
-const juce::Rectangle<float> logoArea { 4, 48, 492, 492 * 1000.0f / 2000.0f };
+const juce::Rectangle<float> logoArea { 4, 38, 492, 492 * 1000.0f / 2000.0f };
 constexpr float start = juce::MathConstants<float>::pi * 1.25f, finish = juce::MathConstants<float>::pi * 2.75f;
 
 juce::Font font (float height)
@@ -94,7 +94,9 @@ void Page::paint (juce::Graphics& g)
 
     g.setColour (deep); g.setFont (font (16)); g.drawText (proc.apvts.getParameter (ParamIDs::suck)->getCurrentValueAsText(), 200, 464, 100, 26, juce::Justification::centred, false);
     auto name = juce::Drawable::parseSVGPath (Logo::outline); name.setUsingNonZeroWinding (false);
-    g.setColour (dark); g.fillPath (name, name.getTransformToScaleToFit (juce::Rectangle<float> (394, 472, 86, 11), true));
+    const auto place = name.getTransformToScaleToFit (juce::Rectangle<float> (394, 472, 86, 11), true);
+    g.setColour (dark.interpolatedWith (deep, 0.6f)); g.fillPath (name, place.translated (-0.8f, 0.8f));   // its shadow, down to the left
+    g.setColour (dark); g.fillPath (name, place);
 }
 
 SuckyEditor::SuckyEditor (SuckyProcessor& p) : AudioProcessorEditor (p), page (p)

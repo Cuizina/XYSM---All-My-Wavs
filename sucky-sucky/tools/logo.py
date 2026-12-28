@@ -1,4 +1,4 @@
-"""Draws Resources/logo.png: SUCK in inflated bubble letters, on nothing. Needs numpy, scipy, Pillow.
+"""Draws Resources/logo.png: SUCKY in inflated bubble letters, on nothing. Needs numpy, scipy, Pillow.
 Usage: python3 tools/logo.py Resources/logo.png"""
 import sys
 import numpy as np
@@ -7,11 +7,11 @@ from scipy.interpolate import splev, splprep
 from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
-W, H, AA = 1800, 1000, 2                    # finished size, and how much finer it is drawn
+W, H, AA = 1960, 1000, 2                    # finished size, and how much finer it is drawn
 w, h = W * AA, H * AA
-UNIT = 640 * AA                             # pixels per letter height
-FAT = 0.152                                 # half the thickness of a letter
-NARROW = .82                                # letters are this much slimmer than their middle lines below
+UNIT = 540 * AA                             # pixels per letter height
+FAT = 0.148                                 # half the thickness of a letter
+NARROW = .72                                # letters are this much slimmer than their middle lines below
 yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
 
 rgb = lambda s: np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
@@ -28,9 +28,11 @@ def curve(points):
 S = [[(.25, -.30), (.13, -.41), (-.05, -.43), (-.22, -.35), (-.24, -.18), (-.10, -.05), (.10, .03), (.25, .16), (.23, .34), (.05, .43), (-.13, .42), (-.27, .30)]]
 U = [[(-.25, -.42), (-.26, -.15), (-.25, .12), (-.17, .34), (0, .42), (.17, .34), (.25, .12), (.26, -.15), (.25, -.42)]]
 C = [[(.24, -.27), (.12, -.40), (-.05, -.42), (-.20, -.30), (-.27, -.05), (-.24, .20), (-.12, .38), (.06, .43), (.20, .35), (.27, .23)]]
-K = [[(-.23, -.42), (-.24, 0), (-.23, .42)], [(-.12, .04), (.06, -.12), (.25, -.41)], [(-.04, -.02), (.12, .16), (.28, .42)]]
+K = [[(-.27, -.42), (-.28, 0), (-.27, .42)], [(-.16, .06), (.06, -.11), (.30, -.41)], [(-.04, -.02), (.13, .15), (.33, .42)]]
+Y = [[(-.27, -.42), (-.13, -.16), (.055, .02)], [(.28, -.42), (.12, -.10), (0, .12), (-.07, .43)]]
 #          strokes, centre x, y, turn, size, drawn from back to front
-LETTERS = [(S, 285, 500, -8, 1.06), (K, 1500, 500, 7, 1.04), (U, 690, 522, 4, 1.02), (C, 1090, 486, -5, 1.06)]
+# The skin is pinched in the middle of the picture, so the C's thick side sits there and not its opening.
+LETTERS = [(S, 282, 506, -8, 1.10), (Y, 1684, 506, 6, 1.06), (K, 1362, 494, -2, 1.06), (U, 668, 516, 5, 1.08), (C, 1048, 492, -4, 1.16)]
 
 
 def soft(a, b, t): return np.clip((t - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((t - a) / (b - a), 0, 1))
@@ -51,11 +53,15 @@ def over(c, a):
 colour *= 0
 for strokes, cx, cy, turn, size in LETTERS:
     a = np.radians(turn); m = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
-    pts = np.concatenate([curve(s) for s in strokes]) * [NARROW, 1] @ m * UNIT * size + np.array([cx, cy]) * AA
     d = np.full((h, w), UNIT * .3, np.float32)
-    x0, y0 = np.maximum(pts.min(0) - UNIT * .3, 0).astype(int); x1, y1 = (pts.max(0) + UNIT * .3).astype(int); box = np.s_[y0:y1, x0:x1]
-    near = cKDTree(pts[::3]).query(np.stack([xx[box], yy[box]], -1).reshape(-1, 2), workers=-1, distance_upper_bound=UNIT * .3)[0]
-    d[box] = np.minimum(near, UNIT * .3).reshape(xx[box].shape)
+    for stroke in strokes:
+        pts = curve(stroke) * [NARROW, 1] @ m * UNIT * size + np.array([cx, cy]) * AA
+        x0, y0 = np.maximum(pts.min(0) - UNIT * .3, 0).astype(int); x1, y1 = (pts.max(0) + UNIT * .3).astype(int); box = np.s_[y0:y1, x0:x1]
+        near = cKDTree(pts[::3]).query(np.stack([xx[box], yy[box]], -1).reshape(-1, 2), workers=-1, distance_upper_bound=UNIT * .3)[0]
+        near = np.minimum(near, UNIT * .3).reshape(xx[box].shape)
+        blend = UNIT * .04; k = np.clip(1 - np.abs(d[box] - near) / blend, 0, 1)      # strokes melt into each other
+        d[box] = np.minimum(d[box], near) - k * k * blend * .25 * (near < UNIT * .29)
+    d = np.maximum(d, 0)
     r = FAT * UNIT * size
     inside = np.clip(r - d + .5, 0, 1)
     line = 13 * AA
@@ -66,7 +72,7 @@ for strokes, cx, cy, turn, size in LETTERS:
     over(LINE, np.clip(r + line - d + .5, 0, 1))
 
     # An air-filled skin over the middle line.
-    z = np.sqrt(np.maximum(r * r - d * d, 0)); z = gaussian_filter(z, 5 * AA)
+    z = np.sqrt(np.maximum(r * r - d * d, 0)); z = gaussian_filter(z, 8 * AA)
     gy, gx = np.gradient(z); n = np.stack([-gx, -gy, np.full_like(z, .85)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
     sun = np.array([-.42, -.68, .6]); sun /= np.linalg.norm(sun)
     lit = n @ sun

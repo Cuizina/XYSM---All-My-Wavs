@@ -5,7 +5,7 @@
 namespace
 {
 const juce::Colour light { 0xffffeaf2 }, paper { 0xffffd3e4 }, soft { 0xfff9b4d0 }, body { 0xfff291ba }, dark { 0xffd8608f }, deep { 0xff9c2a60 };
-const juce::Rectangle<float> logoArea { 20, 46, 460, 460 * 1000.0f / 1800.0f };
+const juce::Rectangle<float> logoArea { 7, 48, 486, 486 * 1000.0f / 1960.0f };
 constexpr float start = juce::MathConstants<float>::pi * 1.25f, finish = juce::MathConstants<float>::pi * 2.75f;
 
 juce::Font font (float height)

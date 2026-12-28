@@ -1,0 +1,117 @@
+#pragma once
+#include "Ease.h"
+
+// Upward compression in three ranges, after what makes OTT sound like OTT, without its downward half.
+//
+// 1. The ranges are OTT's: split at 88.3 Hz and 2.5 kHz, 24 dB per octave.
+// 2. Below its "loud" point each range is pulled up at 1:4.17, OTT's ratio, so a sound 20 dB
+//    under it comes up 15 dB. OTT first squashes everything down to about -30 dB and then turns it
+//    up again. Here "loud" simply starts near the top, which gives the same density while
+//    the hits stay where they are.
+// 3. Highs count as loud at almost the same level as mids, though music has far less of them.
+//    That is where OTT's sheen comes from. Lows get about a third of the pull.
+//    A little of the bass always ends up in the mids. That part is taken out of what the mids add,
+//    or their big pull would bring the bass up with it.
+// 4. The suck: when a hit lands the pull is gone before it arrives (3 ms ahead), then rushes back at
+//    a steady number of dB per second, quicker in the highs than in the lows.
+// 5. Highs that stick out get less of the pull, so it does not turn harsh (see Ease.h). And when
+//    the highs would end up well over the mids, as in an S, they get a little less altogether.
+// 6. Close to silence nothing is pulled up, so a track that stops is really silent.
+//
+// Left and right get the same pull, so the stereo picture stays put.
+class Suck
+{
+public:
+    static constexpr int bands = 3;
+
+    void prepare (double newRate, int channelCount)
+    {
+        rate = newRate; channels = channelCount;
+        for (auto& s : lower) s.prepare (rate, 88.3);
+        for (auto& s : upper) s.prepare (rate, 2500);
+        for (auto& s : clear) s.prepare (rate, 100);
+        ease.prepare (rate);
+        for (int b = 0; b < bands; ++b) { level[b].prepare (rate, hold[b], fall[b]); ahead[b].prepare (rate, 0.003); }
+        amount.prepare (rate, 0.03);
+        size = 1; while (size < latency() + 2) size *= 2;
+        for (auto& side : sound) for (auto& line : side) line.assign ((size_t) size, 0.0f);
+        for (auto& line : midLift) line.assign ((size_t) size, 0.0f);
+        reset();
+    }
+
+    void reset()
+    {
+        for (int c = 0; c < 2; ++c) { lower[c].reset(); upper[c].reset(); clear[c].reset(); for (auto& line : sound[c]) std::fill (line.begin(), line.end(), 0.0f); std::fill (midLift[c].begin(), midLift[c].end(), 0.0f); }
+        amount.snap(); ease.reset();
+        for (int b = 0; b < bands; ++b) { level[b].reset(); ahead[b].reset (0); }
+        write = 0;
+    }
+
+    int latency() const { return ahead[0].window; }
+
+    void process (float* const* data, int n)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            float most[bands] = {};
+            for (int c = 0; c < channels; ++c)
+            {
+                double low, rest, mid, high;
+                lower[c].split (data[c][i], low, rest);
+                upper[c].split (rest, mid, high);
+                const double part[bands] = { upper[c].turn (low), mid, high };
+                double unused, still, lifted; clear[c].next (mid, unused, still, lifted); midLift[c][(size_t) write] = (float) lifted;
+                for (int b = 0; b < bands; ++b) { sound[c][b][(size_t) write] = (float) part[b]; most[b] = std::max (most[b], std::abs ((float) part[b])); }
+            }
+
+            const float suck = amount.next();
+            float pulled[bands], now[bands];
+            for (int b = 0; b < bands; ++b)
+            {
+                // Held as how much is missing from the full pull, so that looking ahead finds the hits.
+                const float missing = ahead[b].next (-pull (b, gainToDb (level[b].next (most[b]))));
+                pulled[b] = -missing * suck; now[b] = gainToDb (level[b].value) + pulled[b];
+            }
+            if (easeHighs) pulled[2] -= suck * std::min (std::min (5.0f, pulled[2]), 0.5f * std::max (0.0f, now[2] - now[1]));
+            const float gain[bands] = { dbToGain (pulled[0]), dbToGain (pulled[1]), dbToGain (pulled[2]) };
+
+            const size_t read = (size_t) ((write - latency() + size) & (size - 1));
+            float high[2] = {}; for (int c = 0; c < channels; ++c) high[c] = sound[c][2][read];
+            if (easeHighs) ease.process (high, channels, pulled[2]);
+            for (int c = 0; c < channels; ++c)
+            {
+                data[c][i] = gain[0] * sound[c][0][read] + sound[c][1][read] + (gain[1] - 1) * midLift[c][read] + sound[c][2][read] + (gain[2] - 1) * high[c];
+            }
+            write = (write + 1) & (size - 1);
+        }
+    }
+
+    // How far a range at this level is pulled up at full Suck, in dB.
+    static float pull (int b, float db)
+    {
+        const float under = loud[b] - db, knee = 6;
+        const float past = under <= -knee ? 0.0f : under >= knee ? under : (under + knee) * (under + knee) / (4 * knee);
+        const float awake = std::min (1.0f, std::max (0.0f, (db + 90) / 24));
+        return std::min (highest[b], past * slope[b]) * awake * awake * (3 - 2 * awake);
+    }
+
+    bool easeHighs = true;          // off only to compare
+    Glide amount;                   // the dial, 0 to 1. Halfway is half of the pull, in dB
+
+private:
+    //                                              low     mid     high
+    static constexpr float loud[bands]    = {      -12,    -12,    -15 };
+    static constexpr float slope[bands]   = {    0.28f,  0.76f,  0.76f };      // 0.76 = 1 - 1 / 4.17
+    static constexpr float highest[bands] = {       12,     32,     32 };
+    static constexpr double fall[bands]   = {    0.084,  0.059,  0.030 };      // seconds per 8.7 dB
+    static constexpr double hold[bands]   = {    0.016, 0.0125,  0.006 };
+
+    double rate = 48000;
+    int channels = 2, size = 1, write = 0;
+    Split lower[2], upper[2];
+    Ease ease;
+    Filter clear[2];
+    Peak level[bands];
+    Ahead ahead[bands];
+    std::vector<float> sound[2][bands], midLift[2];
+};

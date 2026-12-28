@@ -1,0 +1,104 @@
+name: Sucky Sucky plugin
+
+on:
+  push:
+    paths:
+      - "sucky-sucky/**"
+      - ".github/workflows/sucky-sucky.yml"
+  pull_request:
+    paths:
+      - "sucky-sucky/**"
+      - ".github/workflows/sucky-sucky.yml"
+  workflow_dispatch:
+
+# A newer push takes over from the one before it.
+concurrency:
+  group: sucky-sucky-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S sucky-sucky -B build -DCMAKE_BUILD_TYPE=Release -DSUCKY_TESTS=ON
+          cmake --build build --target SuckySuckyTests -j4
+      - name: Run checks
+        run: xvfb-run -a build/SuckySuckyTests_artefacts/Release/SuckySuckyTests "$PWD/test-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sucky-Sucky-test-output
+          path: test-output
+
+  mac:
+    # One Mac is enough: the result runs on both kinds (checked below).
+    if: github.event_name != 'pull_request'
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S sucky-sucky -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target SuckySucky_AU SuckySucky_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component/Contents/MacOS/Sucky Sucky"
+          lipo -info "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component/Contents/MacOS/Sucky Sucky" | grep -q arm64
+          lipo -info "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component/Contents/MacOS/Sucky Sucky" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component"
+          codesign --force --deep --sign - "build/SuckySucky_artefacts/Release/VST3/Sucky Sucky.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Suky Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/SuckySucky_artefacts/Release/AU/Sucky Sucky.component" plugins/
+          cp -R "build/SuckySucky_artefacts/Release/VST3/Sucky Sucky.vst3" plugins/
+          sucky-sucky/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.0.0
+          cp sucky-sucky/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/Sucky Sucky Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sucky-Sucky-Mac-${{ matrix.os }}
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S sucky-sucky -B build -A x64
+          cmake --build build --config Release --target SuckySucky_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/Sucky Sucky Windows"
+          cp -R "build/SuckySucky_artefacts/Release/VST3/Sucky Sucky.vst3" "dist/Sucky Sucky Windows/"
+          cp sucky-sucky/INSTALL-WINDOWS.txt "dist/Sucky Sucky Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sucky-Sucky-Windows
+          path: dist

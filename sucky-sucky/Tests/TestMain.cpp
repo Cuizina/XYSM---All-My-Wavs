@@ -1,0 +1,181 @@
+// Offline checks for Sucky Sucky: runs audio through the plug-in, measures it, times it, and renders
+// pictures of the window. Build with -DSUCKY_TESTS=ON. Give it a folder name for pictures too.
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_dsp/juce_dsp.h>
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <BinaryData.h>
+
+namespace
+{
+using Buffer = juce::AudioBuffer<float>;
+constexpr double twoPi = juce::MathConstants<double>::twoPi;
+constexpr int sec = 48000;
+int failures = 0;
+
+void check (bool ok, const juce::String& what) { std::cout << (ok ? "  ok    " : "  FAIL  ") << what << std::endl; if (! ok) ++failures; }
+void note (const juce::String& what) { std::cout << "        " << what << std::endl; }
+juce::String f (double v, int d = 1) { return juce::String (v, d); }
+void set (SuckyProcessor& p, float v) { p.apvts.getParameter (ParamIDs::suck)->setValueNotifyingHost (v); }
+
+Buffer run (float suck, const Buffer& in, double fs = sec, int block = 512, std::function<void (SuckyProcessor&, int)> during = {})
+{
+    SuckyProcessor p; set (p, suck);
+    p.setPlayConfigDetails (2, 2, fs, block); p.prepareToPlay (fs, block);
+    const int late = p.getLatencySamples(), n = in.getNumSamples();
+    Buffer b (2, n + late); b.clear(); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, in, c, 0, n);
+    juce::MidiBuffer midi;
+    for (int at = 0; at < b.getNumSamples(); at += block)
+    {
+        if (during) during (p, at);
+        Buffer view (b.getArrayOfWritePointers(), 2, at, juce::jmin (block, b.getNumSamples() - at)); p.processBlock (view, midi);
+    }
+    Buffer out (2, n); for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, b, c, late, n);
+    return out;
+}
+
+Buffer make (int n, std::function<double (int)> g) { Buffer b (2, n); for (int i = 0; i < n; ++i) { const auto v = (float) g (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; }
+Buffer sine (double hz, float db, int n = 2 * sec, double fs = sec) { return make (n, [=] (int i) { return dbToGain (db) * std::sin (twoPi * hz * i / fs); }); }
+double rms (const Buffer& b, int from, int n) { return gainToDb (b.getRMSLevel (0, from, n)); }
+double change (const Buffer& a, const Buffer& b, int from, int n) { return rms (b, from, n) - rms (a, from, n); }
+double top (const Buffer& b) { return gainToDb (b.getMagnitude (0, b.getNumSamples())); }
+
+std::vector<double> spectrum (const Buffer& b, int from)
+{
+    const int n = 1 << 15; juce::dsp::FFT fft (15); std::vector<float> d ((size_t) n * 2, 0.0f);
+    for (int i = 0; i < n; ++i) { const double u = twoPi * i / n; d[(size_t) i] = b.getSample (0, from + i) * (float) (0.35875 - 0.48829 * std::cos (u) + 0.14128 * std::cos (2 * u) - 0.01168 * std::cos (3 * u)); }
+    fft.performFrequencyOnlyForwardTransform (d.data());
+    std::vector<double> e ((size_t) n / 2); for (size_t i = 0; i < e.size(); ++i) e[i] = (double) d[i] * d[i]; return e;
+}
+double range (const Buffer& b, int from, double lo, double hi) { double s = 1e-20; for (int k = 0; k < 24; ++k) { const auto e = spectrum (b, from + k * 6000); for (size_t i = 0; i < e.size(); ++i) { const double hz = (double) i * sec / 32768.0; if (hz >= lo && hz < hi) s += e[i]; } } return 10 * std::log10 (s); }
+double dirt (const Buffer& b, double hz) { const auto e = spectrum (b, sec / 2); double tone = 0, rest = 0; for (size_t i = 4; i < e.size(); ++i) (std::abs ((double) i * sec / 32768.0 - hz) < 9 ? tone : rest) += e[i]; return 10 * std::log10 (rest / tone + 1e-30); }
+
+Buffer drums (int n)        // kick, snare with a room behind it, hats. Peaks at -1 dB.
+{
+    juce::Random r (4); float hp = 0, last = 0;
+    auto b = make (n, [&] (int i)
+    {
+        const double t = i / (double) sec, step = std::fmod (t, 0.5); const int q = (int) (std::fmod (t, 2.0) / 0.5);
+        const float noise = r.nextFloat() * 2 - 1; hp = 0.7f * (hp + noise - last); last = noise;
+        double d = 0.22 * hp * std::exp (-std::fmod (t, 0.125) * 55);
+        if (q % 2 == 0) d += 0.9 * std::sin (twoPi * (48 * step + 3 * (1 - std::exp (-step * 30)))) * std::exp (-step * 9) + 0.5 * noise * std::exp (-step * 900);
+        else d += (0.65 * noise + 0.5 * std::sin (twoPi * 190 * step)) * std::exp (-step * 20) + 0.03 * noise * std::exp (-step * 5);
+        return d;
+    });
+    b.applyGain (dbToGain (-1) / b.getMagnitude (0, n)); return b;
+}
+Buffer synth (int n) { return make (n, [] (int i) { const double t = i / (double) sec, step = std::fmod (t, 0.5); double m = 0; for (int k = 0; k < 3; ++k) for (int h = 1; h < 40; ++h) m += std::sin (twoPi * (220 + 55 * k) * (1 + 0.002 * k) * h * t) / h; return 0.13 * m * std::exp (-step * 7) * std::min (1.0, step * 400); }); }
+Buffer voice (int n)        // buzzing vowels with breaths between them
+{
+    juce::Random r (9); double p = 0, a = 0, b = 0;
+    return make (n, [=] (int i) mutable
+    {
+        const double t = i / (double) sec, step = std::fmod (t, 1.0); p += (150 + 12 * std::sin (twoPi * 5 * t)) / sec; p -= std::floor (p);
+        const double x = step < 0.6 ? (1 - 2 * p) * std::sin (juce::MathConstants<double>::pi * step / 0.6) : 0.035 * (r.nextDouble() * 2 - 1) * (step > 0.75);
+        const double w = twoPi * 900 / sec; a += w * b; b += w * (x - a - 0.35 * b); return 0.55 * a + 0.1 * x + 0.002 * (r.nextDouble() - 0.5);
+    });
+}
+double spread (const Buffer& b)     // how far apart loud and quiet moments are, in dB
+{
+    std::vector<double> l; for (int at = sec; at + 960 < b.getNumSamples(); at += 960) l.push_back (rms (b, at, 960)); std::sort (l.begin(), l.end());
+    return l[l.size() * 9 / 10] - l[l.size() / 10];
+}
+
+void sound()
+{
+    const std::pair<juce::String, Buffer> tracks[] = { { "drums", drums (8 * sec) }, { "synth", synth (8 * sec) }, { "vocal", voice (8 * sec) } };
+    std::cout << "Clean path\n";
+    for (double hz : { 30.0, 88.3, 300.0, 2500.0, 10000.0 }) { const auto in = sine (hz, -30); check (std::abs (change (in, run (0, in), sec, sec / 2)) < 0.02, "at 0% " + f (hz, 0) + " Hz goes through at the same level"); }
+
+    std::cout << "Upward only\n";
+    for (double hz : { 45.0, 700.0, 8000.0 })
+    {
+        juce::String all; double before = 100; bool right = true;
+        for (float db : { -50.0f, -40.0f, -30.0f, -20.0f, -10.0f, -3.0f }) { const auto in = sine (hz, db); const double up = change (in, run (1, in), sec, sec / 2); all << " " << f (up); right = right && up > -0.5 && up <= before + 1.5; before = up; }
+        check (right && before < 1.5, "100% on " + f (hz, 0) + " Hz at -50 -40 -30 -20 -10 -3 dB:" + all);
+    }
+    { const auto low = sine (45, -20), mid = sine (700, -20); const double l = change (low, run (1, low), sec, sec / 2), m = change (mid, run (1, mid), sec, sec / 2); check (l < m * 0.6, "lows get less: 45 Hz +" + f (l) + ", 700 Hz +" + f (m)); }
+    { const auto in = sine (1000, -95); check (std::abs (change (in, run (1, in), sec, sec / 2)) < 0.2, "near silence is left alone"); }
+    for (double hz : { 40.0, 60.0, 200.0, 1000.0, 6000.0 }) { const double d = std::max (dirt (run (1, sine (hz, -8)), hz), dirt (run (1, sine (hz, -25)), hz)); check (d < -70, "a held " + f (hz, 0) + " Hz note stays clean: " + f (d) + " dB"); }
+    {
+        const auto left = make (3 * sec, [] (int i) { return 0.1 * std::sin (twoPi * 500 * i / sec) * (1 + std::sin (twoPi * 3 * i / sec)); }); auto in = left; in.applyGain (1, 0, in.getNumSamples(), 0.25f);
+        const auto o = run (1, in); double off = 0; for (int i = 0; i < o.getNumSamples(); ++i) off = std::max (off, (double) std::abs (o.getSample (1, i) - 0.25f * o.getSample (0, i))); check (off < 1e-5, "left and right move together");
+    }
+
+    std::cout << "The suck\n";
+    {   // A quiet pad, and a hit on it.
+        auto in = make (4 * sec, [] (int i) { const double t = i / (double) sec; return 0.01 * std::sin (twoPi * 1000 * t) + (t > 2 && t < 2.05 ? 0.7 * std::sin (twoPi * 400 * (t - 2)) : 0); });
+        for (float amount : { 0.5f, 1.0f })
+        {
+            const auto o = run (amount, in); juce::String way; for (int ms : { -100, 60, 100, 150, 200, 300, 500, 800 }) way << " " << f (change (in, o, 2 * sec + ms * 48, 480));
+            const double before = change (in, o, sec, sec / 2), just = change (in, o, 2 * sec + 60 * 48, 480), later = change (in, o, 2 * sec + 800 * 48, 480);
+            check (before - just > 9 * amount && std::abs (later - before) < 0.5, f (amount * 100, 0) + "%: pull on a pad before a hit, and 60 100 150 200 300 500 800 ms after it starts:" + way);
+            check (std::abs (gainToDb (o.getMagnitude (0, 2 * sec, 480) / in.getMagnitude (0, 2 * sec, 480))) < 1.5, "the hit itself lands at " + f (gainToDb (o.getMagnitude (0, 2 * sec, 480) / in.getMagnitude (0, 2 * sec, 480)), 2) + " dB of its own level");
+        }
+    }
+    for (auto& [name, in] : tracks) for (float amount : { 0.25f, 0.5f, 1.0f })
+    {
+        const auto o = run (amount, in); juce::String tone; for (auto r : { std::pair (20.0, 88.0), std::pair (88.0, 2500.0), std::pair (2500.0, 20000.0) }) tone << " " << f (range (o, 2 * sec, r.first, r.second) - range (in, 2 * sec, r.first, r.second));
+        check (spread (o) < spread (in) && top (o) < top (in) + 4, name + " " + f (amount * 100, 0) + "%: loud to quiet " + f (spread (in)) + " > " + f (spread (o)) + " dB, average " + f (change (in, o, sec, 6 * sec)) + ", peak " + f (top (in)) + " > " + f (top (o)) + ", low mid high" + tone);
+    }
+
+    std::cout << "Highs\n";
+    {
+        auto engine = [] (Buffer b, bool ease) { Suck s; s.amount.target = 1; s.easeHighs = ease; s.prepare (sec, 2); s.process (b.getArrayOfWritePointers(), b.getNumSamples()); Buffer o (2, b.getNumSamples() - s.latency()); for (int c = 0; c < 2; ++c) o.copyFrom (c, 0, b, c, s.latency(), o.getNumSamples()); return o; };
+        auto up = [] (const Buffer& in, const Buffer& o, double lo, double hi) { return range (o, sec, lo, hi) - range (in, sec, lo, hi); };
+        // Even highs (hiss that falls off like music) over a quiet chord, alone and with a whistle in them.
+        juce::Random r (3); double low = 0;
+        const auto even = make (6 * sec, [&] (int i) { low += 0.35 * ((r.nextFloat() * 2 - 1) - low); return 0.03 * low + 0.05 * std::sin (twoPi * 440 * i / sec); });
+        for (double hz : { 3200.0, 4500.0, 7000.0, 10000.0 })
+        {
+            auto in = even; const auto whistle = sine (hz, -36, 6 * sec); for (int c = 0; c < 2; ++c) in.addFrom (c, 0, whistle, c, 0, in.getNumSamples());
+            const auto with = engine (in, true), without = engine (in, false);
+            const double a = up (in, without, hz * 0.99, hz * 1.01), b = up (in, with, hz * 0.99, hz * 1.01), far = hz < 6000 ? 8000 : 3500, c = up (in, without, far, far * 1.4), d = up (in, with, far, far * 1.4);
+            check (b < a - 5 && b > -0.5 && std::abs (c - d) < 2.5, "a whistle at " + f (hz, 0) + " Hz goes up " + f (b) + " dB, not " + f (a) + "; the highs around it " + f (d) + ", were " + f (c));
+        }
+        { const auto with = engine (even, true), without = engine (even, false); const double a = up (even, without, 3000, 12000), b = up (even, with, 3000, 12000); check (a - b < 1.0, "even highs keep their pull: " + f (b) + " of " + f (a) + " dB"); }
+        { const auto hats = drums (6 * sec); const double a = up (hats, engine (hats, false), 3000, 12000), b = up (hats, engine (hats, true), 3000, 12000), s0 = spread (engine (hats, false)), s1 = spread (engine (hats, true)); check (std::abs (a - b) < 1.5 && std::abs (s0 - s1) < 3, "drums keep their bite: highs " + f (b) + " of " + f (a) + " dB, loud to quiet " + f (s1) + " and " + f (s0)); }
+        {   // An S: a hump of noise around 6.5 kHz, with a voice before it.
+            juce::Random q (5); double a = 0, b = 0; const auto s = make (6 * sec, [&] (int i) { const double t = std::fmod (i / (double) sec, 0.5), w = twoPi * 6500 / sec, x = t > 0.3 && t < 0.42 ? q.nextDouble() * 2 - 1 : 0; a += w * b; b += w * (0.08 * x - a - 0.5 * b); return 0.5 * b + (t < 0.28 ? 0.06 * std::sin (twoPi * 300 * i / sec) : 0) + 0.0005 * (q.nextDouble() - 0.5); });
+            const double p = up (s, engine (s, false), 4000, 10000), m = up (s, engine (s, true), 4000, 10000); check (m < p - 2 && m > 0, "an S goes up " + f (m) + " dB, not " + f (p));
+        }
+    }
+
+    std::cout << "Clicks, rates, blocks\n";
+    {
+        const auto tone = sine (200, -30, 3 * sec); auto tick = [&] (bool move) { const auto o = run (0.2f, tone, sec, 480, [move] (SuckyProcessor& p, int at) { if (move && at == 72000) set (p, 1); }); double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); return gainToDb ((float) m); };
+        const double t = tick (true); check (t < -75, "jumping from 20% to 100% makes no click (" + f (t) + ", steady " + f (tick (false)) + ")");
+    }
+    for (double fs : { 44100.0, 96000.0, 192000.0 }) for (int block : { 1, 33, 1024 }) { const auto in = sine (440, -30, 60000, fs); const double up = change (in, run (1, in, fs, block), 40000, 10000); check (std::abs (up - 13.7) < 0.4, f (fs, 0) + " Hz, blocks of " + juce::String (block) + ": +" + f (up)); }
+    {
+        SuckyProcessor p; set (p, 1); p.setPlayConfigDetails (1, 1, sec, 512); p.prepareToPlay (sec, 512); Buffer b (1, 512); juce::MidiBuffer midi; int n = 0;
+        for (int k = 0; k < 100; ++k) { for (int i = 0; i < 512; ++i) b.setSample (0, i, 0.03f * (float) std::sin (twoPi * 440 * n++ / sec)); p.processBlock (b, midi); } check (gainToDb (b.getMagnitude (0, 512) / 0.03f) > 10, "a mono track works too");
+        juce::MemoryBlock kept; p.getStateInformation (kept); SuckyProcessor q; q.setStateInformation (kept.getData(), (int) kept.getSize()); check (q.apvts.getRawParameterValue (ParamIDs::suck)->load() == 1.0f, "the dial is saved with the song");
+    }
+    { const auto t = juce::Time::getMillisecondCounterHiRes(); run (1, tracks[0].second); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 5, f (pc, 2) + "% of one core at 48 kHz"); }
+}
+
+void pictures (const juce::File& folder)
+{
+    folder.createDirectory();
+    SuckyProcessor p; std::unique_ptr<juce::AudioProcessorEditor> made (p.createEditor()); auto& e = *dynamic_cast<SuckyEditor*> (made.get());
+    auto save = [&] (const juce::String& name) { juce::FileOutputStream out (folder.getChildFile (name + ".png")); out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (e.createComponentSnapshot (e.getLocalBounds(), true, 2), out); };
+    for (float v : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
+    {
+        e.page.dial.setValue (v, juce::sendNotificationSync); e.page.settle();
+        const auto t = juce::Time::getMillisecondCounterHiRes(); save (juce::String (juce::roundToInt (v * 100)).paddedLeft ('0', 3)); note ("picture at " + f (v * 100, 0) + "%: " + f (juce::Time::getMillisecondCounterHiRes() - t) + " ms with saving");
+    }
+    { Pinch q; q.load (juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize)); juce::Image a, b; const auto t = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 10; ++i) q.draw (0.7f, 520, a, b); note ("moving the logo: " + f ((juce::Time::getMillisecondCounterHiRes() - t) / 10) + " ms a frame"); }
+    e.page.dial.setValue (0, juce::sendNotificationSync); float lowest = 1; for (int i = 0; i < 90; ++i) { e.page.step (1 / 60.0f); lowest = std::min (lowest, e.page.pinched()); }
+    check (e.page.pinched() == 0 && lowest < 0 && lowest > -0.2f, "let go, it springs back flat with a small wobble");
+}
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    if (argc < 3) sound();
+    if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
+    std::cout << (failures ? juce::String (failures) + " FAILED" : juce::String ("All good")) << std::endl;
+    return failures ? 1 : 0;
+}

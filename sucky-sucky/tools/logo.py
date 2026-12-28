@@ -18,7 +18,7 @@ FAT, HEAVY, WEB = .148, .10, .025           # half a stroke, how much fatter at 
 THIN, THICK = 9, 15                         # outlines: between letters, and around the whole word
 
 rgb = lambda s: np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
-DEEP, DARK, BODY, GLOW, PALE, WHITE, LINE = map(rgb, ("b93a74", "e06a9d", "f897bf", "ffa6cd", "ffcfe2", "ffffff", "94255a"))
+DEEP, DARK, BODY, GLOW, PALE, WHITE, LINE = map(rgb, ("b92c6c", "e05692", "f882b3", "ff92c2", "ffc1d9", "ffffff", "941b55"))
 
 
 def line(x0, y0, x1, y1): t = np.linspace(0, 1, 400)[:, None]; return np.array([x0, y0]) * (1 - t) + np.array([x1, y1]) * t

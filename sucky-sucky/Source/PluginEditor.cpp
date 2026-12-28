@@ -4,7 +4,7 @@
 
 namespace
 {
-const juce::Colour light { 0xffffeaf2 }, paper { 0xffffd3e4 }, soft { 0xfff9b4d0 }, body { 0xfff291ba }, dark { 0xffd8608f }, deep { 0xff9c2a60 };
+const juce::Colour light { 0xffffe4ee }, paper { 0xffffc6dc }, soft { 0xfff99fc4 }, body { 0xfff27dae }, dark { 0xffd84d84 }, deep { 0xff9c1f5a };
 const juce::Rectangle<float> logoArea { 4, 48, 492, 492 * 1000.0f / 2000.0f };
 constexpr float start = juce::MathConstants<float>::pi * 1.25f, finish = juce::MathConstants<float>::pi * 2.75f;
 
@@ -43,7 +43,7 @@ void Dial::paint (juce::Graphics& g)
     const auto under = round.translated (0, 7).expanded (9);
     g.setGradientFill ({ dark.withAlpha (0.55f), under.getCentre(), dark.withAlpha (0.0f), { under.getRight(), under.getCentreY() }, true }); g.fillEllipse (under);
     g.setColour (deep); g.fillEllipse (round);
-    juce::ColourGradient skin (juce::Colour (0xffffdcea), centre.translated (-cap * 0.35f, -cap * 0.5f), dark, centre.translated (cap * 0.55f, cap * 1.05f), true);
+    juce::ColourGradient skin (juce::Colour (0xffffd2e4), centre.translated (-cap * 0.35f, -cap * 0.5f), dark, centre.translated (cap * 0.55f, cap * 1.05f), true);
     skin.addColour (0.45, body); g.setGradientFill (skin); g.fillEllipse (round.reduced (3));
     {   // The same gloss as on the letters.
         juce::Path gloss; gloss.addEllipse (-15, -6, 30, 12);

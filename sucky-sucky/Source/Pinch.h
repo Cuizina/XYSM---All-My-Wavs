@@ -88,7 +88,7 @@ public:
                     shade = (1 - 0.62f * std::max (0.0f, -tilt)) / (1 + 0.16f * back);
                     light = 0.34f * std::max (0.0f, tilt) / (1 + 0.35f * back);
                 }
-                static constexpr float pale[3] = { 255, 226, 238 };
+                static constexpr float pale[3] = { 255, 217, 233 };
                 const float* tint = &tints[(size_t) juce::jlimit (0, 256, (int) (shade * 256 + 0.5f)) * 3];
                 juce::uint8 q[3]; const float a = c[3] / 255;
                 for (int k = 0; k < 3; ++k)
@@ -120,7 +120,7 @@ public:
         const juce::Image::BitmapData under (shadow, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < sh; ++y) for (int x = 0; x < sw; ++x)
         {
-            juce::PixelARGB p ((juce::uint8) (a[(size_t) (y * sw + x)] * 0.42f), 178, 56, 112); p.premultiply();
+            juce::PixelARGB p ((juce::uint8) (a[(size_t) (y * sw + x)] * 0.42f), 178, 42, 105); p.premultiply();
             *reinterpret_cast<juce::PixelARGB*> (under.getPixelPointer (x, y)) = p;
         }
     }

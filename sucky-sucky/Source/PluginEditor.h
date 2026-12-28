@@ -15,9 +15,11 @@ struct Dial : juce::Slider
 {
     Dial();
     void paint (juce::Graphics&) override;
-    void mouseDrag (const juce::MouseEvent& e) override { Slider::mouseDrag (e); if (movedByHand) movedByHand(); }
-    void mouseDoubleClick (const juce::MouseEvent& e) override { Slider::mouseDoubleClick (e); if (movedByHand) movedByHand(); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (locked) return; Slider::mouseDrag (e); if (movedByHand) movedByHand(); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { if (! locked) Slider::mouseWheelMove (e, w); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (locked) return; Slider::mouseDoubleClick (e); if (movedByHand) movedByHand(); }
     std::function<void()> movedByHand;
+    bool locked = false;            // while it turns back by itself, and until the mouse is let go after that
 };
 
 // One of the hidden boxes, a small balloon with a letter on it. Darker when it is off.
@@ -47,12 +49,13 @@ struct Info : juce::Component
 // A pink square: the logo on top, the dial below it. The further the dial, the further the
 // middle of the logo is pulled in. The skin follows on a spring, so it wobbles a little.
 // The secret code plays a short scene: the whole word is sucked away and bounces back, and spits out
-// the three boxes, which drop to their place and bounce until they lie still.
+// the three boxes, which drop to their place and bounce until they lie still. The dial goes back to 0.
 struct Page : juce::Component, private juce::Timer
 {
     static constexpr int side = 500;
 
     explicit Page (SuckyProcessor&);
+    ~Page() override { turnBack (1); }
     void paint (juce::Graphics&) override;
     void step (float seconds);
     void settle();              // straight to where the dial is
@@ -73,6 +76,8 @@ private:
     juce::AudioProcessorValueTreeState::ButtonAttachment leftOn, midOn, rightOn;
     CodeWatcher code;
     void stepScene (float seconds);
+    void turnBack (float along);
+    bool turning = false; float turnedFrom = 0;
     float scene = -1, logoSize = 1;     // seconds into the scene, or -1
     Pinch pinch;
     juce::Image logo, shadow;

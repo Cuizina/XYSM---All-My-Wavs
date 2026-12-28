@@ -129,16 +129,28 @@ void Page::showBoxes()
 void Page::playScene()
 {
     for (auto* b : { &left, &mid, &right }) b->setVisible (false);
-    scene = 0;
+    scene = 0; dial.locked = true;
+}
+
+// Turns the dial from where it is to 0, and tells the host as if it were done by hand.
+void Page::turnBack (float along)
+{
+    auto* param = proc.apvts.getParameter (ParamIDs::suck);
+    if (! turning) { if (along <= 0 || along >= 1) return; turning = true; turnedFrom = (float) dial.getValue(); param->beginChangeGesture(); }
+    const float u = std::min (1.0f, along), left = (1 - u) * (1 - u) * (1 + 2 * u);
+    dial.setValue (turnedFrom * left, juce::sendNotificationSync);
+    if (u >= 1) { param->endChangeGesture(); turning = false; }
 }
 
 void Page::stepScene (float seconds)
 {
-    constexpr float gone = 0.75f, back = 1.1f, spit = 1.2f, flight = 0.78f, fall = 1700, over = 3.9f;
+    constexpr float gone = 0.75f, back = gone + 1, spit = back + 0.1f, flight = 0.78f, fall = 1700, over = back + 2.8f;
     scene += seconds;
     if (scene < gone) { const float t = scene / gone; at = 1 + 0.5f * t * t; logoSize = 1 - t * t * t; }
     else if (scene < back) logoSize = 0;
     else { const float t = scene - back; at = std::max (-0.25f, std::exp (-t * 3.4f) * std::cos (t * 14)); logoSize = 1 - std::exp (-t * 10) * std::cos (t * 9); }
+
+    if (turning || (scene > back && scene < back + 0.3f)) turnBack ((scene - back) / 0.5f);
 
     const auto mouth = logoArea.getCentre();
     float t = scene - spit;
@@ -166,13 +178,14 @@ void Page::stepScene (float seconds)
         b->setTransform (juce::AffineTransform::scale (size * (1 + squash * 0.7f), size * (1 - squash), home.x, home.y).translated (place.x - home.x, place.y - home.y + squash * 10));
         t -= 0.11f;
     }
-    if (scene > over) { scene = -1; logoSize = 1; at = 0; speed = 0; showBoxes(); }      // and the logo goes back to where the dial is
+    if (scene > over) { scene = -1; logoSize = 1; at = 0; speed = 0; showBoxes(); }
     repaint();
 }
 
 void Page::step (float seconds)
 {
     if (scene >= 0) { stepScene (seconds); return; }
+    if (dial.locked && ! dial.isMouseButtonDown()) dial.locked = false;
     if (Secret::isFound() && ! left.isVisible() && proc.getTotalNumOutputChannels() > 1) showBoxes();      // found in another window
     const float to = (float) dial.getValue();
     if (at == to && speed == 0) return;

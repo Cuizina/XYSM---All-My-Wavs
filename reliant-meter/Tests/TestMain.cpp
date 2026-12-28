@@ -100,10 +100,10 @@ void window (const juce::File* folder, const juce::File* wav)
     int at = 0, frame = 0; float kick = 0;
     auto run = [&] (double until) { while (frame / 60.0 < until) { const int to = std::min (b.getNumSamples(), (int) (++frame / 60.0 * fs)); while (at + 512 <= to) { play (p, b, 512, at, at + 512); at += 512; } e.step (1 / 60.0f); kick = std::max (kick, e.scene.hit); } };
     auto save = [&] (const juce::String& name, juce::Component& c, float scale = 2) { if (folder == nullptr) return; folder->createDirectory(); juce::FileOutputStream out (folder->getChildFile (name + ".png")); out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (c.createComponentSnapshot (c.getLocalBounds(), true, scale), out); };
-    auto time = [&] (const juce::String& name, juce::Component& c, juce::Image im)
+    auto time = [&] (const juce::String& name, juce::Component& c, Stage& stage, juce::Image im)
     {
-        double worst = 0, all = 0; for (int i = 0; i < 12; ++i) { run ((frame + 1) / 60.0); juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale ((float) im.getWidth() / (float) c.getWidth())); const auto t = juce::Time::getMillisecondCounterHiRes(); c.paintEntireComponent (g, true); const double ms = juce::Time::getMillisecondCounterHiRes() - t; if (i > 1) { worst = std::max (worst, ms); all += ms / 10; } }
-        std::cout << "        " << name << ": " << f (all) << " ms a picture, worst " << f (worst) << std::endl;
+        double worst = 0, all = 0, own = 0, stagePart = 0; for (int i = 0; i < 12; ++i) { run ((frame + 1) / 60.0); juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale ((float) im.getWidth() / (float) c.getWidth())); const auto t = juce::Time::getMillisecondCounterHiRes(); c.paintEntireComponent (g, true); const double ms = juce::Time::getMillisecondCounterHiRes() - t; if (i > 1) { worst = std::max (worst, ms); all += ms / 10; own += stage.lastWork / 10; stagePart += stage.lastPaint / 10; } }
+        std::cout << "        " << name << ": " << f (all) << " ms a picture, worst " << f (worst) << " (working it out " << f (own) << ", handing it over " << f (stagePart - own) << ", the rest " << f (all - stagePart) << ")" << std::endl;
     };
     save ("0-silent", e);
     run (6); for (int v = 0; v < 3; ++v) { e.choose (v); run (frame / 60.0 + 0.5); save (juce::StringArray ("1-spectrum", "2-cloud", "3-wave")[v], e); }
@@ -114,7 +114,7 @@ void window (const juce::File* folder, const juce::File* wav)
     {
         const juce::String name = juce::StringArray ("spectrum", "cloud", "wave")[v]; e.choose (v); big.stage.choose (v, true); run (frame / 60.0 + 0.5); save ("4-full-" + name, big, 1);
         // The kind of picture the real screen uses, at a MacBook's sizes.
-        time (name + ", window", e, juce::Image (juce::Image::RGB, 2400, 1440, true)); time (name + ", full screen", big, juce::Image (juce::Image::RGB, 3456, 1944, true));
+        time (name + ", window", e, e.stage, juce::Image (juce::Image::RGB, 2400, 1440, true)); time (name + ", full screen", big, big.stage, juce::Image (juce::Image::RGB, 3456, 1944, true));
     }
     {   // The real thing, on a desktop.
         e.addToDesktop (0); e.setVisible (true); e.openFullScreen(); const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay(); auto closing = false;

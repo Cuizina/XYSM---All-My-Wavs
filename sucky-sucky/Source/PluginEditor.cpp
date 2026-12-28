@@ -60,14 +60,14 @@ void Box::paintButton (juce::Graphics& g, bool over, bool down)
     if (down) g.addTransform (juce::AffineTransform::scale (0.94f, 0.94f, centre.x, centre.y));
 
     // The same balloon skin as the dial and the letters.
-    const auto shape = area, inside = shape.reduced (1.3f); const float corner = shape.getWidth() * 0.4f;
+    const auto shape = area, inside = shape.reduced (1.3f * shape.getWidth() / 20); const float corner = shape.getWidth() * 0.4f;
     const auto lit = [&] (juce::Colour c) { return over ? c.brighter (0.06f) : c; };
     g.setColour (deep); g.fillRoundedRectangle (shape, corner);
     juce::ColourGradient skin (lit (on ? juce::Colour (0xffffd2e4) : dark), inside.getRelativePoint (0.3f, 0.2f), lit (on ? dark : deep), inside.getRelativePoint (0.85f, 1.25f), true);
     skin.addColour (0.45, lit (on ? body : dark.interpolatedWith (deep, 0.45f))); g.setGradientFill (skin); g.fillRoundedRectangle (inside, corner - 1.3f);
     juce::Path gloss; gloss.addEllipse (-2.3f, -1.0f, 4.6f, 2.0f);
     g.setColour (juce::Colours::white.withAlpha (on ? 0.85f : 0.3f)); g.fillPath (gloss, juce::AffineTransform::rotation (-0.6f).translated (inside.getRelativePoint (0.24f, 0.2f)));
-    g.setColour (on ? deep : soft); g.setFont (font (11.5f)); g.drawText (getButtonText(), area, juce::Justification::centred, false);
+    g.setColour (on ? deep : soft); g.setFont (font (getButtonText().length() > 1 ? 11.0f : 11.5f)); g.drawText (getButtonText(), area, juce::Justification::centred, false);
 }
 
 void Info::paint (juce::Graphics& g)
@@ -77,22 +77,16 @@ void Info::paint (juce::Graphics& g)
     g.fillEllipse (juce::Rectangle<float> (1.9f, 1.9f).withCentre (c.translated (0, -2.7f))); g.fillRoundedRectangle (juce::Rectangle<float> (1.6f, 4.6f).withCentre (c.translated (0, 1.3f)), 0.8f);
 }
 
-juce::AttributedString Info::Note::text() const
+void Note::paint (juce::Graphics& g)
 {
-    juce::AttributedString s; s.setLineSpacing (3); const auto f = font (12.5f);
-    s.append ("Sucky pulls up the quiet parts of your sound, then ducks out of the way when a hit lands. Turn it up for more suck.", f, deep);
-    if (Secret::isFound()) s.append ("\n\nL, M and R choose where the suck happens: left, middle or right. Click one off and that part plays without it.", f, deep);
-    return s;
-}
-
-void Info::Note::paint (juce::Graphics& g)
-{
-    juce::TextLayout words; words.createLayout (text(), (float) getWidth() - 36);
-    const auto box = juce::Rectangle<float> (4, 4, (float) getWidth() - 8, words.getHeight() + 24);
+    juce::AttributedString text; text.setLineSpacing (3); text.append (words(), font (12.5f), deep);
+    juce::TextLayout layout; layout.createLayout (text, (float) getWidth() - 36);
+    const float height = layout.getHeight() + 24;
+    const auto box = juce::Rectangle<float> (4, standing ? (float) getHeight() - height - 5 : 4, (float) getWidth() - 8, height);
     g.setColour (dark.withAlpha (0.25f)); g.fillRoundedRectangle (box.translated (-2, 3), 15);
     g.setColour (juce::Colour (0xfffff3f8)); g.fillRoundedRectangle (box, 15);
     g.setColour (deep); g.drawRoundedRectangle (box, 15, 1.6f);
-    words.draw (g, { box.getX() + 14, box.getY() + 12, box.getWidth() - 28, words.getHeight() + 4 });
+    layout.draw (g, { box.getX() + 14, box.getY() + 12, box.getWidth() - 28, layout.getHeight() + 4 });
 }
 
 //==============================================================================
@@ -108,6 +102,15 @@ Page::Page (SuckyProcessor& p) : proc (p), attachment (p.apvts, ParamIDs::suck, 
         Secret::setFound(); proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withParameterInfoChanged (true)); playScene();
     };
     int x = 408; for (auto* b : { &left, &mid, &right }) { addChildComponent (b); b->setBounds (x, 423, 20, 20); x += 19; }
+    addAndMakeVisible (match); match.setBounds (40, 417, 26, 26); match.setTitle ("Gain Match");
+    addChildComponent (matchNote); matchNote.setBounds (4, 250, 170, 164); match.hover = [this] (bool on) { matchNote.show (on); };
+    matchNote.words = [] { return juce::String ("Gain Match keeps the volume the same as you turn up the suck."); };
+    info.note.words = []
+    {
+        juce::String s ("Sucky pulls up the quiet parts of your sound, then ducks out of the way when a hit lands. Turn it up for more suck.");
+        if (Secret::isFound()) s << "\n\nL, M and R choose where the suck happens: left, middle or right. Click one off and that part plays without it.";
+        return s;
+    };
     left.setTitle ("Left"); mid.setTitle ("Mid"); right.setTitle ("Right");
     addAndMakeVisible (info); info.setBounds (475, 7, 18, 18); addChildComponent (info.note); info.note.setBounds (226, 26, 266, 200);
     if (Secret::isFound()) showBoxes();

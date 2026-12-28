@@ -22,11 +22,24 @@ struct Dial : juce::Slider
     bool locked = false;            // while it turns back by itself, and until the mouse is let go after that
 };
 
-// One of the hidden boxes, a small balloon with a letter on it. Darker when it is off.
+// One of the boxes, a small balloon with a letter on it. Darker when it is off.
 struct Box : juce::Button
 {
     explicit Box (const juce::String& letter) : Button (letter) { setClickingTogglesState (true); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paintButton (juce::Graphics&, bool over, bool down) override;
+    void mouseEnter (const juce::MouseEvent& e) override { Button::mouseEnter (e); if (hover) hover (true); }
+    void mouseExit (const juce::MouseEvent& e) override { Button::mouseExit (e); if (hover) hover (false); }
+    std::function<void (bool)> hover;
+};
+
+// A little sign with an explanation on it, hanging from the top of its area or standing on the bottom.
+struct Note : juce::Component
+{
+    explicit Note (bool fromBottom) : standing (fromBottom) { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics&) override;
+    void show (bool on) { setVisible (on); if (on) toFront (false); }
+    std::function<juce::String()> words;
+    const bool standing;
 };
 
 // The small i. The page shows what it has to say while the mouse is on it.
@@ -36,14 +49,8 @@ struct Info : juce::Component
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override { hover (true); }
     void mouseExit (const juce::MouseEvent&) override { hover (false); }
-    void hover (bool on) { note.setVisible (on); if (on) note.toFront (false); repaint(); }
-
-    struct Note : juce::Component
-    {
-        Note() { setInterceptsMouseClicks (false, false); }
-        void paint (juce::Graphics&) override;
-        juce::AttributedString text() const;
-    } note;
+    void hover (bool on) { note.show (on); repaint(); }
+    Note note { false };
 };
 
 // A pink square: the logo on top, the dial below it. The further the dial, the further the
@@ -65,8 +72,9 @@ struct Page : juce::Component, private juce::Timer
     bool isPlaying() const { return scene >= 0; }
 
     Dial dial;
-    Box left { "L" }, mid { "M" }, right { "R" };
+    Box left { "L" }, mid { "M" }, right { "R" }, match { "GM" };
     Info info;
+    Note matchNote { true };
 
 private:
     void timerCallback() override;

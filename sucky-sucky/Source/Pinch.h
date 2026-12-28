@@ -41,7 +41,7 @@ public:
         out = juce::Image (juce::Image::ARGB, width, height, true);
         const float half = (float) full.w * 0.5f, perPixel = 2.0f / (float) width;      // the half width of the logo is 1
         // Pushed the other way, as when it springs back, it bulges out a little.
-        const float deep = amount < 0 ? 1.2f * amount : 4.5f * amount + 3.5f * amount * amount * amount;
+        const float deep = amount < 0 ? 1.2f * amount : 7.3f * amount + 9.6f * amount * amount * amount;
 
         // Where on the skin each distance from the middle on screen comes from.
         constexpr int steps = 2048; constexpr float reach = 1.35f;

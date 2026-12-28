@@ -12,6 +12,7 @@ using Buffer = juce::AudioBuffer<float>;
 constexpr double twoPi = juce::MathConstants<double>::twoPi;
 constexpr int sec = 48000;
 int failures = 0;
+bool halve = true;          // off to look at the pull itself
 
 void check (bool ok, const juce::String& what) { std::cout << (ok ? "  ok    " : "  FAIL  ") << what << std::endl; if (! ok) ++failures; }
 void note (const juce::String& what) { std::cout << "        " << what << std::endl; }
@@ -20,7 +21,7 @@ void set (SuckyProcessor& p, float v) { p.apvts.getParameter (ParamIDs::suck)->s
 
 Buffer run (float suck, const Buffer& in, double fs = sec, int block = 512, std::function<void (SuckyProcessor&, int)> during = {})
 {
-    SuckyProcessor p; set (p, suck);
+    SuckyProcessor p; set (p, suck); p.engine.halve = halve;
     p.setPlayConfigDetails (2, 2, fs, block); p.prepareToPlay (fs, block);
     const int late = p.getLatencySamples(), n = in.getNumSamples();
     Buffer b (2, n + late); b.clear(); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, in, c, 0, n);
@@ -87,6 +88,7 @@ void sound()
     std::cout << "Clean path\n";
     for (double hz : { 30.0, 88.3, 300.0, 2500.0, 10000.0 }) { const auto in = sine (hz, -30); check (std::abs (change (in, run (0, in), sec, sec / 2)) < 0.02, "at 0% " + f (hz, 0) + " Hz goes through at the same level"); }
 
+    halve = false;
     std::cout << "Upward only\n";
     for (double hz : { 45.0, 700.0, 8000.0 })
     {
@@ -121,7 +123,7 @@ void sound()
 
     std::cout << "Highs\n";
     {
-        auto engine = [] (Buffer b, bool ease) { Suck s; s.amount.target = 1; s.easeHighs = ease; s.prepare (sec, 2); s.process (b.getArrayOfWritePointers(), b.getNumSamples()); Buffer o (2, b.getNumSamples() - s.latency()); for (int c = 0; c < 2; ++c) o.copyFrom (c, 0, b, c, s.latency(), o.getNumSamples()); return o; };
+        auto engine = [] (Buffer b, bool ease) { Suck s; s.amount.target = 1; s.easeHighs = ease; s.halve = false; s.prepare (sec, 2); s.process (b.getArrayOfWritePointers(), b.getNumSamples()); Buffer o (2, b.getNumSamples() - s.latency()); for (int c = 0; c < 2; ++c) o.copyFrom (c, 0, b, c, s.latency(), o.getNumSamples()); return o; };
         auto up = [] (const Buffer& in, const Buffer& o, double lo, double hi) { return range (o, sec, lo, hi) - range (in, sec, lo, hi); };
         // Even highs (hiss that falls off like music) over a quiet chord, alone and with a whistle in them.
         juce::Random r (3); double low = 0;
@@ -141,15 +143,32 @@ void sound()
         }
     }
 
+    std::cout << "Half the loudness\n";
+    for (auto& [name, loud] : tracks) for (float down : { 0.0f, -14.0f }) for (float amount : { 0.5f, 1.0f })
+    {
+        auto in = loud; in.applyGain (dbToGain (down));
+        halve = false; const double all = change (in, run (amount, in), 2 * sec, 6 * sec); halve = true; const double left = change (in, run (amount, in), 2 * sec, 6 * sec);
+        check (std::abs (left - all * 0.5) < 0.8, name + " at " + f (top (in)) + " dB, " + f (amount * 100, 0) + "%: " + f (all) + " dB louder becomes " + f (left));
+    }
+    {   // Eight quiet seconds, then the drop, then quiet again.
+        auto in = make (24 * sec, [] (int i) { return 0.02 * std::sin (twoPi * 500 * i / sec); }); for (int c = 0; c < 2; ++c) in.addFrom (c, 8 * sec, tracks[0].second, c, 0, 8 * sec);
+        const auto o = run (1, in); halve = false; const auto whole = run (1, in); halve = true; juce::String way; auto back = [&] (double t) { return change (whole, o, (int) (t * sec), 480); };
+        for (double t : { 7.0, 8.0, 8.01, 8.02, 8.03, 8.05, 8.1, 8.2, 8.5, 9.0, 12.0, 20.0, 23.9 }) way << " " << f (back (t));
+        check (back (8.03) > -3.2 && back (9) > -2.5, "turned down before a drop, and 0 0.01 0.02 0.03 0.05 0.1 0.2 0.5 1 4 s into it, then 4 and 8 s after it:" + way);
+        const auto turned = run (0.2f, tracks[1].second, sec, 480, [] (SuckyProcessor& p, int at) { if (at == 4 * sec) set (p, 1); }), there = run (1, tracks[1].second);
+        check (std::abs (change (there, turned, 4 * sec + sec / 4, sec / 4)) < 0.3, "turning the dial changes the volume right away");
+    }
+
     std::cout << "Clicks, rates, blocks\n";
     {
         const auto tone = sine (200, -30, 3 * sec); auto tick = [&] (bool move) { const auto o = run (0.2f, tone, sec, 480, [move] (SuckyProcessor& p, int at) { if (move && at == 72000) set (p, 1); }); double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1))); return gainToDb ((float) m); };
         const double t = tick (true); check (t < -75, "jumping from 20% to 100% makes no click (" + f (t) + ", steady " + f (tick (false)) + ")");
     }
-    for (double fs : { 44100.0, 96000.0, 192000.0 }) for (int block : { 1, 33, 1024 }) { const auto in = sine (440, -30, 60000, fs); const double up = change (in, run (1, in, fs, block), 40000, 10000); check (std::abs (up - 13.7) < 0.4, f (fs, 0) + " Hz, blocks of " + juce::String (block) + ": +" + f (up)); }
+    halve = false; for (double fs : { 44100.0, 96000.0, 192000.0 }) for (int block : { 1, 33, 1024 }) { const auto in = sine (440, -30, 60000, fs); const double up = change (in, run (1, in, fs, block), 40000, 10000); check (std::abs (up - 13.7) < 0.4, f (fs, 0) + " Hz, blocks of " + juce::String (block) + ": +" + f (up)); }
+    halve = true;
     {
         SuckyProcessor p; set (p, 1); p.setPlayConfigDetails (1, 1, sec, 512); p.prepareToPlay (sec, 512); Buffer b (1, 512); juce::MidiBuffer midi; int n = 0;
-        for (int k = 0; k < 100; ++k) { for (int i = 0; i < 512; ++i) b.setSample (0, i, 0.03f * (float) std::sin (twoPi * 440 * n++ / sec)); p.processBlock (b, midi); } check (gainToDb (b.getMagnitude (0, 512) / 0.03f) > 10, "a mono track works too");
+        for (int k = 0; k < 100; ++k) { for (int i = 0; i < 512; ++i) b.setSample (0, i, 0.03f * (float) std::sin (twoPi * 440 * n++ / sec)); p.processBlock (b, midi); } check (gainToDb (b.getMagnitude (0, 512) / 0.03f) > 5, "a mono track works too");
         juce::MemoryBlock kept; p.getStateInformation (kept); SuckyProcessor q; q.setStateInformation (kept.getData(), (int) kept.getSize()); check (q.apvts.getRawParameterValue (ParamIDs::suck)->load() == 1.0f, "the dial is saved with the song");
     }
     { const auto t = juce::Time::getMillisecondCounterHiRes(); run (1, tracks[0].second); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 5, f (pc, 2) + "% of one core at 48 kHz"); }

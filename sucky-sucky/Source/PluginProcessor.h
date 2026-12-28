@@ -33,12 +33,12 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    Suck engine;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     std::atomic<float>* dial = nullptr;
-    Suck engine;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SuckyProcessor)
 };

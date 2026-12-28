@@ -23,7 +23,10 @@ It starts from what makes OTT sound like OTT, without the half that turns loud p
 - **Silence stays silent.** The pull fades out between -66 and -90 dB.
 - Left and right move together.
 
-It makes things louder and has no limiter: peaks can come out 2 to 4 dB higher. Latency is 144 samples at 48 kHz, reported to the host.
+- **Half of the added loudness is taken back** (`Source/dsp/Half.h`): what would be 10 dB louder comes out about 5 dB louder.
+  It measures the sound before and after the pull and turns the output down slowly, so the suck itself doesn't change.
+
+It still makes things somewhat louder and has no limiter, so peaks can come out higher than they went in. Latency is 144 samples at 48 kHz, reported to the host.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

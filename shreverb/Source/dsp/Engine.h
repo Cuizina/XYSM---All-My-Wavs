@@ -40,7 +40,8 @@ public:
     {
         for (int i = 0; i < n; ++i)
         {
-            const float l = left[i], r = right[i], in = std::max (std::fabs (l), std::fabs (r)), key = sideL != nullptr ? std::max (std::fabs (sideL[i]), std::fabs (sideR[i])) : in;
+            // Something broken from another plug-in (not a number, or absurdly loud) stays out of the reverbs: they would ring with it forever.
+            const float dryL = left[i], dryR = right[i]; const bool fine = std::fabs (dryL) < 1e4f && std::fabs (dryR) < 1e4f; const float l = fine ? dryL : 0, r = fine ? dryR : 0, in = std::max (std::fabs (l), std::fabs (r)), key = sideL == nullptr ? in : std::fabs (sideL[i]) < 1e4f && std::fabs (sideR[i]) < 1e4f ? std::max (std::fabs (sideL[i]), std::fabs (sideR[i])) : 0;
             float outL = 0, outR = 0;
             for (int k = 0; k < 3; ++k)
             {
@@ -55,7 +56,7 @@ public:
                 s.presence.process (a, b);
                 const float v = s.mix.next() * down; outL += v * a; outR += v * b;
             }
-            const float d = dry.next(); left[i] = (dry.target == 1 && d > 0.9999f ? l : d * l) + outL; right[i] = (dry.target == 1 && d > 0.9999f ? r : d * r) + outR;
+            const float d = dry.next(); left[i] = (dry.target == 1 && d > 0.9999f ? dryL : d * dryL) + outL; right[i] = (dry.target == 1 && d > 0.9999f ? dryR : d * dryR) + outR;
         }
         for (int k = 0; k < 3; ++k) ducked[k] = strip[k].duck.activity();
     }

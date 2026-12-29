@@ -71,16 +71,6 @@ float Light::distance (bool square, float r, float x, float y)
     const float a = std::abs (x) - r + 16, b = std::abs (y) - r + 16, c = std::max (a, 0.0f), d = std::max (b, 0.0f); return std::sqrt (c * c + d * d) + std::min (std::max (a, b), 0.0f) - 16;
 }
 
-void Light::inRows (int rows, const std::function<void (int, int)>& work)
-{
-    struct Shared { std::atomic<int> next { 0 }, left { 0 }; juce::WaitableEvent done; }; auto s = std::make_shared<Shared>();
-    static constexpr int band = 24; const int bands = (rows + band - 1) / band, helpers = pool.getNumThreads(); s->left = bands;
-    // A helper that starts late finds no band left and never touches the work, which may be gone by then.
-    const auto* job = &work; const auto run = [s, job, bands, rows] { for (int i; (i = s->next++) < bands;) { (*job) (i * band, juce::jmin (rows, (i + 1) * band)); if (--s->left == 0) s->done.signal(); } };
-    for (int i = 0; i < helpers; ++i) pool.addJob (run);
-    run(); s->done.wait (-1);
-}
-
 //============================================================================== what stays the same until the window changes size
 void Light::layOut (float scale)
 {
@@ -91,7 +81,7 @@ void Light::layOut (float scale)
 
     // The grain is so fine that a repeating tile of it can't be seen.
     const auto tile = (size_t) (grainSize * grainSize); grain.resize (tile); relief.resize (tile); dust.resize (tile);
-    inRows (grainSize, [this] (int a, int b) { for (int y = a; y < b; ++y) for (int x = 0; x < grainSize; ++x) { grain[(size_t) (y * grainSize + x)] = cloud ((float) x / k * 0.55f, (float) y / k * 0.55f, 5) - 0.5f; dust[(size_t) (y * grainSize + x)] = (juce::uint8) (hash (x + 9000, y) * 255.99f); } });
+    for (int y = 0; y < grainSize; ++y) for (int x = 0; x < grainSize; ++x) { grain[(size_t) (y * grainSize + x)] = cloud ((float) x / k * 0.55f, (float) y / k * 0.55f, 5) - 0.5f; dust[(size_t) (y * grainSize + x)] = (juce::uint8) (hash (x + 9000, y) * 255.99f); }
     const int e = juce::jmax (1, juce::roundToInt (0.35f * k)); const float cs = std::cos (baseAngle), sn = std::sin (baseAngle), to = 0.7f / ((float) e * 2 / k);
     for (int y = 0; y < grainSize; ++y) for (int x = 0; x < grainSize; ++x)
     {
@@ -109,9 +99,8 @@ void Light::bake (int tab)
     const int cw = Plan::wide / 8 + 2, ch = Plan::high / 8 + 2; std::vector<float> stains ((size_t) (cw * ch));       // large, faint stains
     for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) stains[(size_t) (y * cw + x)] = cloud ((float) (x * 8) * 0.012f + 3, (float) (y * 8) * 0.012f + 3, 4) - 0.5f;
 
-    inRows (h, [&] (int from, int to)
     {
-        for (int py = from; py < to; ++py)
+        for (int py = 0; py < h; ++py)
         {
             const float y = ((float) py + 0.5f) / k; const int cy = (int) (y / 8); const float ty = y / 8 - (float) cy; const auto* g = &grain[(size_t) ((py & (grainSize - 1)) * grainSize)]; const auto* s = &relief[(size_t) ((py & (grainSize - 1)) * grainSize)];
             for (int px = 0; px < w; ++px)
@@ -124,7 +113,7 @@ void Light::bake (int tab)
                 sky[(size_t) (py * w + px)] = body * 0.30f * ao * 0.8f;
             }
         }
-    });
+    }
 
     // The dark strip behind the tabs, and the bright edge of the front sheet.
     stripRows = juce::jmin (h, (int) std::ceil (100 * k)); strip.resize ((size_t) (stripRows * w * 3));
@@ -163,7 +152,7 @@ void Light::bakeKnob (Shape& shape, const Knob& n) const
     }
 }
 
-//============================================================================== what moves
+//============================================================================== light and shadow
 void Light::leaves()        // two branches between the light and Shade: one near the surface and sharper, one far away
 {
     gw = (Plan::wide + 2 * margin) / cell + 2; gh = (Plan::high + 2 * margin) / cell + 2; int64_t seed = 11; const auto next = [&seed] { seed = (seed * 16807) % 2147483647; return (float) ((double) seed / 2147483647.0); };
@@ -191,30 +180,20 @@ void Light::leaves()        // two branches between the light and Shade: one nea
         for (int y = 0; y < gh; ++y) for (int x = 0; x < gw; ++x) v[(size_t) (y * gw + x)] = 1 - d.getPixelColour (x, y).getFloatAlpha();
         blur (v, gw, gh, haze / cell); return v;
     };
-    leafNear = grow (9, 5, 150); leafFar = grow (24, 4, 230); dapple.resize (leafNear.size());
-}
-
-void Light::moveLeaves (const Scene& s)
-{
-    const auto sample = [this] (const std::vector<float>& v, float x, float y)
-    {
-        x = juce::jlimit (0.0f, (float) gw - 1.001f, x); y = juce::jlimit (0.0f, (float) gh - 1.001f, y); const int i = (int) x, j = (int) y; const auto* p = &v[(size_t) (j * gw + i)];
-        return mix (mix (p[0], p[1], x - (float) i), mix (p[gw], p[gw + 1], x - (float) i), y - (float) j);
-    };
-    const float ax = std::sin (s.time * 0.9f) * 16 * s.stir / cell, ay = std::cos (s.time * 0.7f) * 9 * s.stir / cell, bx = std::sin (s.time * 0.7f + 2) * 26 * s.stir / cell, by = std::cos (s.time * 0.8f + 1) * 14 * s.stir / cell;
-    inRows (gh, [&] (int from, int to) { for (int y = from; y < to; ++y) for (int x = 0; x < gw; ++x) dapple[(size_t) (y * gw + x)] = mix (0.58f, 1.14f, sample (leafNear, (float) x + ax, (float) y + ay) * sample (leafFar, (float) x + bx, (float) y + by)); });
+    const auto leafNear = grow (9, 5, 150), leafFar = grow (24, 4, 230); dapple.resize (leafNear.size());
+    for (size_t i = 0; i < dapple.size(); ++i) dapple[i] = mix (0.58f, 1.14f, leafNear[i] * leafFar[i]);
 }
 
 // Sheen: light bent by the glass knob, running down the inside of its shadow in thin coloured lines that cross and part.
-void Light::moveGlow (const Scene& s, float length)
+void Light::glow (float amount, float length)
 {
-    constexpr int lines = 13, stops = 512; struct Line { float y, sharp; RGB c; }; static thread_local std::vector<Line> table; table.resize (lines * stops); std::array<float, stops> fade {};
+    constexpr int lines = 13, stops = 512; struct Line { float y, sharp; RGB c; }; std::vector<Line> table (lines * stops); std::array<float, stops> fade {};
     for (int i = 0; i < stops; ++i)
     {
-        const float u = (float) i / (stops - 1), width = 0.016f + 0.10f * u; fade[(size_t) i] = step (0, 0.05f, u) * std::exp (-1.9f * u) * step (1.02f, 0.8f, u) * s.glow;
+        const float u = (float) i / (stops - 1), width = 0.016f + 0.10f * u; fade[(size_t) i] = step (0, 0.05f, u) * std::exp (-1.9f * u) * step (1.02f, 0.8f, u) * amount;
         for (int n = 0; n < lines; ++n)
         {
-            const float f = (float) n / 6 - 1, y = f * (0.88f - u * 2.3f) + 0.16f * u * std::sin (u * 9 + f * 5 + s.time * 0.8f * s.stir);
+            const float f = (float) n / 6 - 1, y = f * (0.88f - u * 2.3f) + 0.16f * u * std::sin (u * 9 + f * 5);
             table[(size_t) (i * lines + n)] = { 0.86f * std::sin (y * 1.1f), 1 / width, mix (RGB { 1, 1, 1 }, rainbow (f * 0.42f + u * 0.5f + 0.55f), 0.72f) * (0.02f / width * 1.15f) };
         }
     }
@@ -222,9 +201,8 @@ void Light::moveGlow (const Scene& s, float length)
     beamArea = juce::Rectangle<float>::leftTopRightBottom ((std::min (Plan::sizeX, ex) - r) * 0.5f, (std::min (Plan::sizeY, ey) - r) * 0.5f, (std::max (Plan::sizeX, ex) + r) * 0.5f, (std::max (Plan::sizeY, ey) + r) * 0.5f).getSmallestIntegerContainer().expanded (1);
     bw = beamArea.getWidth(); bh = beamArea.getHeight(); beams.assign ((size_t) (bw * bh * 3), 0);
     const auto* t = table.data();
-    inRows (bh, [&, t] (int from, int to)
     {
-        for (int j = from; j < to; ++j) for (int i = 0; i < bw; ++i)
+        for (int j = 0; j < bh; ++j) for (int i = 0; i < bw; ++i)
         {
             const float x = (float) (beamArea.getX() + i) * 2 - Plan::sizeX, y = (float) (beamArea.getY() + j) * 2 - Plan::sizeY, u = (x * dirX + y * dirY) / length, v = (y * dirX - x * dirY) / r;
             if (u <= 0 || u >= 1 || std::abs (v) > 1.04f) continue;
@@ -233,7 +211,7 @@ void Light::moveGlow (const Scene& s, float length)
             for (int n = 0; n < lines; ++n) { const auto& l = t[at * lines + n]; const float d = (v - l.y) * l.sharp; if (d * d < 9) c = c + l.c * std::exp (-d * d); }
             auto* o = &beams[(size_t) ((j * bw + i) * 3)]; o[0] = c.r * seen; o[1] = c.g * seen; o[2] = c.b * seen;
         }
-    });
+    }
 }
 
 Light::Reach Light::reach (const Cast& n, float y, float dx, float dy) const
@@ -263,40 +241,22 @@ const juce::Image& Light::render (const Scene& s, float scale)
 {
     if (scale == k && ready && s == drawn) return picture;
     const double start = juce::Time::getMillisecondCounterHiRes();
-    const bool fresh = scale != k || baked != s.tab; if (scale != k) layOut (scale);
+    if (scale != k) layOut (scale);
     if (baked != s.tab) bake (s.tab);
-    // When only the shadows moved, only the places where they are or were are drawn again.
-    const bool whole = ! ready || fresh || s.tab == 1 || s.tab != drawn.tab || s.color != drawn.color || s.glow != drawn.glow;
     ready = true; drawn = s;
 
-    constexpr float softness[] { 0.012f, 0.075f, 0.03f }; soft = softness[s.tab]; const float angle = baseAngle + s.sway * 0.16f; dirX = std::cos (angle); dirY = std::sin (angle);
+    constexpr float softness[] { 0.012f, 0.075f, 0.03f }; soft = softness[s.tab]; const float angle = baseAngle; dirX = std::cos (angle); dirY = std::sin (angle);
     const float length = Plan::length (s.seconds), low = std::min (0.4f, 60 / length); const int knobs = Plan::knobs (s.tab);
     Cast casts[8] { { Plan::sizeX, Plan::sizeY, Plan::sizeR, length, false } }; for (int i = 0; i < knobs; ++i) { const bool button = s.tab == 2 && i == Plan::droneAt; casts[i + 1] = { Plan::knobX (s.tab, i), Plan::rowY, button ? Plan::buttonR : Plan::knobR, length * low, button }; }
     Cast onto = casts[0]; onto.length = length * (1 - low);         // the Size knob's shadow, on top of the other knobs
-    if (s.tab == 1) moveLeaves (s);
     if (s.tab == 2)
     {
-        moveGlow (s, length); gloss.resize (1900);
+        glow (s.glow, length); gloss.resize (1900);
         for (size_t i = 0; i < gloss.size(); ++i) gloss[i] = 0.085f * (std::exp (-sq (((float) i - 430) / 170)) + 0.45f * std::exp (-sq (((float) i - 1210) / 70)));
     }
 
-    const float oldX = beforeX, oldY = beforeY; Cast old[8]; std::copy (before, before + 8, old); std::copy (casts, casts + 8, before); beforeX = dirX; beforeY = dirY;
-    std::vector<Reach> spans ((size_t) h, { 0, w }); changed = { 0, 0, Plan::wide, Plan::high };
-    if (! whole)
-    {
-        Reach all { w, 0 }; int top = h, bottom = 0;
-        for (int py = 0; py < h; ++py)
-        {
-            auto& r = spans[(size_t) py]; r = { w, 0 }; const float y = ((float) py + 0.5f) / k;
-            for (int i = 0; i <= knobs; ++i) for (const auto& q : { reach (casts[i], y, dirX, dirY), reach (old[i], y, oldX, oldY) }) { r.from = std::min (r.from, q.from); r.to = std::max (r.to, q.to); }
-            if (r.from < r.to) { all = { std::min (all.from, r.from), std::max (all.to, r.to) }; top = std::min (top, py); bottom = py + 1; }
-        }
-        changed = all.from < all.to ? juce::Rectangle<float>::leftTopRightBottom ((float) all.from / k - 1, (float) top / k - 1, (float) all.to / k + 1, (float) bottom / k + 1) : juce::Rectangle<float>();
-    }
-
     const auto t = tints (s.color); const RGB lit = t.surface * t.sun, shadowed = t.surface * t.sky, shine = mix (t.sun, RGB { 0.6f, 0.85f, 1 }, 0.5f);
-    const juce::Image::BitmapData out (picture, juce::Image::BitmapData::readWrite);      // most of it stays from last time
-    inRows (h, [&] (int from, int to)
+    const juce::Image::BitmapData out (picture, juce::Image::BitmapData::writeOnly);
     {
         std::vector<float> mask ((size_t) w), extra ((size_t) w * 3), leaf ((size_t) w, 1.0f), upper ((size_t) w), coarse ((size_t) gw), red ((size_t) w), green ((size_t) w), blue ((size_t) w);
         const auto put = [&] (int px, int py, RGB c)
@@ -305,9 +265,9 @@ const juce::Image& Light::render (const Scene& s, float scale)
             const auto tone = [&] (float v) { return (juce::uint8) ((film[(size_t) std::min (8191.0f, v * 4096)] + dither) >> 8); };
             reinterpret_cast<juce::PixelARGB*> (p)->setARGB (255, tone (c.r), tone (c.g), tone (c.b));
         };
-        for (int py = from; py < to; ++py)
+        for (int py = 0; py < h; ++py)
         {
-            const auto [x0, x1] = spans[(size_t) py]; if (x0 >= x1) continue;
+            constexpr int x0 = 0; const int x1 = w;
             const float y = ((float) py + 0.5f) / k; std::fill (mask.begin() + x0, mask.begin() + x1, 0.0f); shade (mask, py, casts, knobs + 1, x0, x1);
             if (s.tab == 1)
             {
@@ -358,7 +318,7 @@ const juce::Image& Light::render (const Scene& s, float scale)
                 }
             }
         }
-    });
+    }
     lastWork = (float) (juce::Time::getMillisecondCounterHiRes() - start);
     return picture;
 }

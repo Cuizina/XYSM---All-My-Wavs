@@ -10,8 +10,14 @@ struct Preset
 };
 
 inline constexpr int presetCount = 13;
+// How a new one opens. Only Shade is on, and everything that adds something starts at 0.
+inline constexpr Preset fresh[3] = {
+    { "Default", "", 0.5f, 0.5f, 0, 0, 0, 0 },
+    { "Default", "", 3.0f, 0.5f, 0, 0, 0, 0.4f },
+    { "Default", "", 8.0f, 0.5f, 0, 0, 0, 0 },
+};
 inline constexpr std::array<Preset, presetCount> presets[3] = {
-    {{  // Shadow. The first one is what the plug-in opens with.
+    {{  // Shadow.
         { "Vocal Plate",    "the classic, right behind a voice",    0.75f, 0.55f, 0.20f, 0.35f, 0.35f, 0.40f },
         { "Short Plate",    "a voice that has to stay up front",    0.38f, 0.60f, 0.10f, 0.30f, 0.45f, 0.42f },
         { "Dark Plate",     "soft and warm, takes the edge off",    0.95f, 0.18f, 0.20f, 0.40f, 0.30f, 0.49f },

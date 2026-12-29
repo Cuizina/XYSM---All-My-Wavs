@@ -2,6 +2,7 @@
 // Anything after the folder puts small copies of the pictures in the log as well, as text (base64), for when only the log can be read.
 #include <iomanip>
 #include <iostream>
+#include <thread>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -32,7 +33,7 @@ bool same (const Buffer& a, const Buffer& b) { for (int c = 0; c < 2; ++c) for (
 struct Rig : ShReverbProcessor
 {
     double fs; int block;
-    explicit Rig (double rate = 48000, int size = 256) : fs (rate), block (size) { put ("shadowOn", 0); setRateAndBufferSizeDetails (fs, block); prepareToPlay (fs, block); }
+    explicit Rig (double rate = 48000, int size = 256) : fs (rate), block (size) { for (int i = 0; i < 3; ++i) { choosePreset (i, 0); put (ID::of (i, ID::on), 0); } setRateAndBufferSizeDetails (fs, block); prepareToPlay (fs, block); }
     Rig& only (int room, bool withDry = false) { for (int i = 0; i < 3; ++i) put (ID::of (i, ID::on), i == room ? 1.0f : 0.0f); put (ID::dry, withDry ? 1.0f : 0.0f); return *this; }
     Rig& with (const char* id, float v) { put (id, v); return *this; }
     void run (Buffer& b, std::function<void (double)> each = {})
@@ -209,13 +210,76 @@ void hosts()
     { Rig r; r.only (0, true).with ("shadeOn", 1).with ("sheenOn", 1); auto b = noise (0.2, 48000, 0.5f); r.run (b); r.reset(); auto after = silence (1, 48000); r.run (after); check (juce::exactlyEqual (after.getMagnitude (0, after.getNumSamples()), 0.0f), "nothing is left over after the host resets it"); }
 }
 
+// The picture is still, and only Size, Color, Sheen and the on dots change it.
+void still()
+{
+    title ("The picture keeps still");
+    ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); for (int t = 0; t < 3; ++t) p.choosePreset (t, 0);
+    auto loud = noise (0.2, 48000, 0.5f); juce::MidiBuffer m;
+    const auto play = [&] { int moved = 0; for (int i = 0; i < 60; ++i) { juce::AudioBuffer<float> b (p.getTotalNumInputChannels(), 512); b.clear(); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, loud, c, (i % 10) * 512, 512); p.processBlock (b, m); const auto was = e.scene; e.step(); moved += ! (was == e.scene); } return moved; };
+    for (int t = 0; t < 3; ++t)
+    {
+        const juce::String room (ID::roomNames[t]); p.put (ID::of (t, ID::on), 1); e.show (t); e.step(); const auto was = e.scene;
+        for (auto* what : { ID::move, ID::duck, ID::presence, ID::mix }) p.put (ID::of (t, what), 1);
+        if (t == 2) p.put (ID::drone, 1);
+        e.step(); check (e.scene == was && play() == 0, room + ": nothing moves while it plays, with Move, Duck, Presence and Mix all the way up");
+        p.put (ID::of (t, ID::size), was.seconds * 0.8f); e.step(); check (e.scene.seconds < was.seconds && Plan::length (e.scene.seconds) < Plan::length (was.seconds) - 5, room + ": a smaller Size makes the shadow shorter");
+    }
+}
+
+void opening()
+{
+    title ("Opening");
+    ShReverbProcessor made; const auto isOn = [] (ShReverbProcessor& p, int t) { return p.value (ID::of (t, ID::on)) > 0.5f; };
+    check (made.tab == 1 && ! isOn (made, 0) && isOn (made, 1) && ! isOn (made, 2), "a new one opens on Shade, with only Shade on");
+    const auto is = [&] (const char* id, float v) { return std::abs (made.value (id) - v) < 0.001f; }; bool plain = is ("shadeSize", 3) && is ("shadeMix", 0.4f) && is ("shadowMix", 0) && is ("sheenMix", 0) && is (ID::sheen, 0) && is (ID::drone, 0) && is (ID::dry, 1);
+    for (int t = 0; t < 3; ++t) plain = plain && is (ID::of (t, ID::color).toRawUTF8(), 0.5f) && is (ID::of (t, ID::duck).toRawUTF8(), 0) && is (ID::of (t, ID::move).toRawUTF8(), 0) && is (ID::of (t, ID::presence).toRawUTF8(), 0) && ! made.presetIsChanged (t);
+    check (plain, "Shade at 3 seconds and 40%, the rest at 0, Color in the middle");
+    juce::MemoryBlock song; made.getStateInformation (song); const auto saved = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); int kept = 0; for (auto* one : saved->getChildIterator()) kept += one->hasAttribute ("value");
+    check (kept == made.getParameters().size(), "a song keeps every setting, also the untouched ones");
+    // What 1.0 saved for a new one: on Shadow, with only Shadow on.
+    made.tab = 0; made.put ("shadowOn", 1); made.put ("shadeOn", 0); made.getStateInformation (song); ShReverbProcessor old; old.setStateInformation (song.getData(), (int) song.getSize());
+    check (old.tab == 0 && isOn (old, 0) && ! isOn (old, 1), "a song from before keeps its own tab and reverbs");
+}
+
+// Several copies at once: windows opened and closed over and over while they play, and a song that opens with the window showing.
+void windows()
+{
+    title ("Opening and closing the window");
+    constexpr int copies = 4; juce::MemoryBlock song; std::unique_ptr<ShReverbProcessor> p[copies]; std::unique_ptr<juce::AudioProcessorEditor> w[copies]; std::vector<std::thread> players; std::atomic<bool> stop { false }, bad { false }; juce::Random r (5); int opened = 0;
+    const auto look = [] (juce::AudioProcessorEditor& e) { juce::Image im (juce::Image::ARGB, e.getWidth(), e.getHeight(), true, juce::SoftwareImageType()); juce::Graphics g (im); e.paintEntireComponent (g, true); };
+    for (auto& one : p) { one = std::make_unique<ShReverbProcessor>(); one->prepareToPlay (48000, 256); }
+    for (auto& one : p) players.emplace_back ([&stop, &bad, q = one.get()] { juce::Random n; juce::MidiBuffer m; juce::AudioBuffer<float> b (q->getTotalNumInputChannels(), 256); while (! stop) { for (int c = 0; c < b.getNumChannels(); ++c) for (int i = 0; i < 256; ++i) b.setSample (c, i, n.nextFloat() - 0.5f); q->processBlock (b, m); if (! std::isfinite (b.getSample (0, 255))) bad = true; juce::Thread::sleep (1); } });
+    for (int i = 0; i < 300; ++i)
+    {
+        const int c = r.nextInt (copies); auto& q = *p[c]; if (w[c] != nullptr) w[c].reset(); else { w[c].reset (q.createEditor()); ++opened; if (r.nextBool()) w[c]->setSize (750 + r.nextInt (400), 470); look (*w[c]); }
+        q.choosePreset (r.nextInt (3), r.nextInt (13)); q.tab = r.nextInt (3); if (i % 7 == 0) q.getStateInformation (song); if (i % 11 == 10) q.setStateInformation (song.getData(), (int) song.getSize());
+        for (auto& e : w) if (e != nullptr) { dynamic_cast<ShReverbEditor&> (*e).step(); if (r.nextInt (4) == 0) look (*e); }
+    }
+    for (auto& e : w) e.reset();
+    stop = true; for (auto& t : players) t.join(); check (! bad, juce::String (opened) + " windows opened over " + juce::String (copies) + " playing copies, and still here");
+    for (int i = 0; i < 20; ++i) { ShReverbProcessor q; std::unique_ptr<juce::AudioProcessorEditor> e; if (i % 2) e.reset (q.createEditor()); q.setStateInformation (song.getData(), (int) song.getSize()); if (e == nullptr) e.reset (q.createEditor()); look (*e); q.prepareToPlay (44100, 512); dynamic_cast<ShReverbEditor&> (*e).step(); look (*e); }
+    check (true, "20 songs opened with the window showing");
+}
+
+// How much of one core each tab takes, and that one that's off takes next to nothing.
+void load()
+{
+    title ("Load");
+    const auto sound = noise (1, 48000, 0.3f);
+    const auto cost = [&] (const char* name, std::vector<int> on, bool wasOn) { ShReverbProcessor p; p.prepareToPlay (48000, 128); for (int t = 0; t < 3; ++t) { p.choosePreset (t, 0); p.put (ID::of (t, ID::on), wasOn ? 1.0f : 0.0f); } juce::MidiBuffer m; juce::AudioBuffer<float> b (p.getTotalNumInputChannels(), 128);
+        const auto run = [&] (double seconds, bool quiet) { const auto start = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < (int) (seconds * 375); ++i) { b.clear(); if (! quiet) for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, sound, c, (i % 375) * 128, 128); p.processBlock (b, m); } return (juce::Time::getMillisecondCounterHiRes() - start) / seconds / 10; };
+        run (1, false); for (int t = 0; t < 3; ++t) p.put (ID::of (t, ID::on), 0); for (int t : on) p.put (ID::of (t, ID::on), 1); run (3, false); const double v = run (10, false); std::cout << "     " << name << ": " << n1 (v) << " % of one core" << std::endl; return v; };
+    cost ("Shadow alone", { 0 }, false); cost ("Shade alone", { 1 }, false); cost ("Sheen alone", { 2 }, false); const double all = cost ("all three", { 0, 1, 2 }, false), off = cost ("all three turned off again", {}, true); check (off < all / 15, "a tab that's off takes next to nothing");
+}
+
 void pictures (const juce::File& folder, bool inLog)
 {
     title ("The window");
     folder.createDirectory();
     // Drawn the way the system draws it. With transparency, since a Mac can't draw into 24-bit pictures, which is what a snapshot of an opaque window is.
     const auto snapshot = [] (ShReverbEditor& e, float scale) { juce::Image im (juce::Image::ARGB, juce::roundToInt ((float) e.getWidth() * scale), juce::roundToInt ((float) e.getHeight() * scale), true, juce::NativeImageType()); { juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (scale)); e.paintEntireComponent (g, true); } return im; };
-    const auto save = [&] (ShReverbEditor& e, const juce::String& name, float scale = 1.3333f) { e.step (0, true); auto f = folder.getChildFile (name + ".png"); f.deleteFile(); juce::FileOutputStream s (f); juce::PNGImageFormat().writeImageToStream (snapshot (e, scale), s); };
+    const auto save = [&] (ShReverbEditor& e, const juce::String& name, float scale = 1.3333f) { e.step(); auto f = folder.getChildFile (name + ".png"); f.deleteFile(); juce::FileOutputStream s (f); juce::PNGImageFormat().writeImageToStream (snapshot (e, scale), s); };
     for (int t = 0; t < 3; ++t)
     {
         ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); save (e, juce::String (ID::roomNames[t]));
@@ -227,13 +291,10 @@ void pictures (const juce::File& folder, bool inLog)
             int same = 0, all = 0; float least = 1, most = 0; for (int y = 160; y < shown.getHeight(); y += 40) for (int x = 20; x < shown.getWidth(); x += 40) { const auto a = shown.getPixelAt (x, y), b = drawn.getPixelAt (x, y); ++all; same += std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()) < 40; least = std::min (least, a.getBrightness()); most = std::max (most, a.getBrightness()); }
             check (same > all * 9 / 10 && most - least > 0.15f, juce::String (ID::roomNames[t]) + ": the window shows the picture (" + juce::String (same) + " of " + juce::String (all) + " places, brightness " + juce::String (least, 2) + " to " + juce::String (most, 2) + ")");
         }
-        // While the shadow moves only part of the picture is drawn again. It has to come out the same as drawing all of it.
-        double sum = 0; for (int i = 0; i < 30; ++i) { e.scene.time += 0.1f; e.scene.sway = 0.3f * std::sin ((float) i * 0.2f); e.light.render (e.scene, 1.5f); sum += e.light.lastWork; }
-        const auto partly = e.light.render (e.scene, 1.5f).createCopy(); Light other; const auto fully = other.render (e.scene, 1.5f); int off = 0; for (int y = 0; y < partly.getHeight(); y += 3) for (int x = 0; x < partly.getWidth(); x += 3) off += partly.getPixelAt (x, y) != fully.getPixelAt (x, y);
-        check (off == 0, juce::String (ID::roomNames[t]) + ": a moving frame takes " + n1 (sum / 30) + " ms and matches a full one");
+        double sum = 0; for (int i = 0; i < 20; ++i) { e.scene.seconds *= 0.99f; e.light.render (e.scene, 1.5f); sum += e.light.lastWork; } std::cout << "     " << ID::roomNames[t] << ": a new picture takes " << n1 (sum / 20) << " ms at a sharp screen's size" << std::endl;
     }
     ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p);
-    e.show (1); save (e, "Shade off"); e.show (0); p.put ("shadowSize", 0.1f); p.put ("shadowColor", 0); save (e, "Shadow shortest, warm"); p.put ("shadowSize", 1.2f); p.put ("shadowColor", 1); save (e, "Shadow longest, cold");
+    e.show (0); save (e, "Shadow off"); p.put ("shadowOn", 1); p.put ("shadowSize", 0.1f); p.put ("shadowColor", 0); save (e, "Shadow shortest, warm"); p.put ("shadowSize", 1.2f); p.put ("shadowColor", 1); save (e, "Shadow longest, cold");
     p.choosePreset (1, 0); e.show (1); p.put ("shadeSize", 6); p.put ("shadeMix", 1); save (e, "Shade longest"); p.choosePreset (2, 12); e.show (2); p.put (ID::drone, 1); save (e, "Sheen drone");
     p.put ("sheenSize", 20); p.put ("sheenColor", 0); e.setSize (ShReverbEditor::narrowest, ShReverbEditor::narrowest * 940 / 1500); save (e, "Sheen smallest", 2);
 }
@@ -242,8 +303,9 @@ void pictures (const juce::File& folder, bool inLog)
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
-    else { dry(); lengths(); presetsPlay(); ducking(); presence(); droning(); hosts(); }
+    if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
+    else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
+    else { dry(); lengths(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;
 }

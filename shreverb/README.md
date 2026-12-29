@@ -16,11 +16,11 @@ The dot on a tab turns that reverb on. All three can play at once, side by side.
 | Size | How long the reverb lasts | How long the shadow is, on the same scale on every tab |
 | Sheen (Sheen only) | How much climbs an octave higher, over and over | The colored light inside the shadow |
 | Color | Warm is darker and fuller, cold is brighter and thinner | The background goes from warm to cold |
-| Duck Dry | Turns the reverb down while the dry sound plays. Sheen can also duck under the other two reverbs. | The shadow fades |
-| Move | How much the reverb drifts and swirls | The shadow sways |
+| Duck Dry | Turns the reverb down while the dry sound plays. Sheen can also duck under the other two reverbs. | |
+| Move | How much the reverb drifts and swirls | |
 | Drone (Sheen only) | Holds what is ringing until it's clicked again | |
 | Presence | Brings the reverb closer: evens it out, adds clarity, takes out mud, and on Shadow makes the first bounces stronger | |
-| Mix | How loud this reverb is. The dry sound never changes. | The shadow goes from faint to solid |
+| Mix | How loud this reverb is. The dry sound never changes. | |
 | Dry | Turns the dry sound off, for use on a send | |
 
 Each tab has its own 13 presets, and picking one leaves the other tabs alone.

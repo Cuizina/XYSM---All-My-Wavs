@@ -72,7 +72,6 @@ void Knob::paint (juce::Graphics& g)
     g.setColour (Colours::white.withAlpha (0.93f)); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     const float name = y + radius + (large ? 38.0f : 30.0f), value = name + (large ? 36.0f : 28.0f);
     words (g, getName(), large ? 27.0f : 21.0f, x, name, see); words (g, getTextFromValue (getValue()), large ? 22.0f : 17.0f, x, value, see * 0.92f);
-    if (dot >= 0) lamp (g, x + juce::GlyphArrangement::getStringWidth (Look::font (21), getName()) / 2 + 14, name, 5, 1.5f, dot, see);
 }
 
 Switch::Switch (Kind k, const juce::String& name, const juce::String& hint) : juce::Button (name), kind (k) { setClickingTogglesState (true); setTooltip (hint); setTitle (name); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
@@ -105,7 +104,7 @@ void ShReverbEditor::PresetBar::paint (juce::Graphics& g)
 }
 
 void ShReverbEditor::PresetBar::mouseDown (const juce::MouseEvent& e) { if (e.x < 34) move (-1); else if (e.x > getWidth() - 34) move (1); else menu(); }
-void ShReverbEditor::PresetBar::move (int by) { const int t = owner.proc.tab; owner.proc.choosePreset (t, (owner.proc.presetOf (t) + by + presetCount) % presetCount); }
+void ShReverbEditor::PresetBar::move (int by) { const int t = owner.proc.tab; const int was = owner.proc.presetOf (t); owner.proc.choosePreset (t, was < 0 && by < 0 ? presetCount - 1 : (was + by + presetCount) % presetCount); }
 void ShReverbEditor::PresetBar::menu()
 {
     juce::PopupMenu m; m.setLookAndFeel (&owner.look); const int t = owner.proc.tab; m.addSectionHeader (juce::String (ID::roomNames[t]) + " presets");
@@ -132,8 +131,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         std::vector<Knob*> row;
         if (i == 2) row.push_back (&add (i, ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over. That's the glow in the shadow."));
         row.push_back (&add (i, ID::of (i, ID::color), "Color", "Warm is darker and fuller. Cold is brighter and thinner."));
-        row.push_back (ducks[i] = &add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below. To duck under another track, pick it in your music app's side chain menu." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps. To duck under another track, pick it in your music app's side chain menu."));
-        ducks[i]->dot = 0;
+        row.push_back (&add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below. To duck under another track, pick it in your music app's side chain menu." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps. To duck under another track, pick it in your music app's side chain menu."));
         row.push_back (&add (i, ID::of (i, ID::move), "Move", "How much the reverb drifts and swirls."));
         if (i == 2) row.push_back (nullptr);
         row.push_back (&add (i, ID::of (i, ID::presence), "Presence", i == 0 ? "Brings the reverb closer: evens it out, a little more clarity, a little less mud, and stronger first bounces." : "Brings the reverb closer: evens it out, a little more clarity and a little less mud."));
@@ -151,13 +149,13 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     page.addAndMakeVisible (presetBar); presetBar.setBounds (1196, 34, 264, 44); presetBar.setMouseCursor (juce::MouseCursor::PointingHandCursor); presetBar.setTitle ("Presets"); presetBar.setTooltip ("Presets for this tab only. The arrows step through them, the name opens the list.");
     hints = std::make_unique<juce::TooltipWindow> (this, 700); hints->setLookAndFeel (&look);
 
-    show (proc.tab); step (0, true);
+    show (proc.tab); step();
     setResizable (true, true); if (auto* c = getConstrainer()) { c->setFixedAspectRatio ((double) Plan::wide / Plan::high); c->setSizeLimits (narrowest, narrowest * Plan::high / Plan::wide, widest, widest * Plan::high / Plan::wide); }
     setSize (usual, usual * Plan::high / Plan::wide);
-    frames = std::make_unique<juce::VBlankAttachment> (this, [this] { const double now = juce::Time::getMillisecondCounterHiRes(); const auto passed = (float) (last > 0 ? juce::jlimit (0.0, 0.1, (now - last) / 1000) : 0.016); last = now; step (passed); });
+    startTimerHz (30);
 }
 
-ShReverbEditor::~ShReverbEditor() { frames = nullptr; hints = nullptr; turns.clear(); clicks.clear(); setLookAndFeel (nullptr); }
+ShReverbEditor::~ShReverbEditor() { stopTimer(); hints = nullptr; turns.clear(); clicks.clear(); setLookAndFeel (nullptr); }
 
 Knob& ShReverbEditor::add (int room, const juce::String& id, const juce::String& name, const juce::String& hint, float radius)
 {
@@ -176,39 +174,32 @@ void ShReverbEditor::show (int t)
     for (auto* b : { drone.get(), duckDry.get(), duckReverbs.get() }) if (b != nullptr) b->setVisible (t == 2);
 }
 
-void ShReverbEditor::step (float seconds, bool settle)
+// Nothing moves by itself, so this only looks for what was turned, by hand or by the song. After a picture it leaves
+// at least as much time free as the picture took.
+void ShReverbEditor::timerCallback() { if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > light.lastWork) step(); }
+
+void ShReverbEditor::step()
 {
     const int t = proc.tab; if (! tabs[t].front) show (t);
-    const auto glide = [&] (float& v, float to, float time) { v = settle || std::abs (to - v) < 0.002f ? to : v + (to - v) * (1 - std::exp (-seconds / time)); };
     const auto get = [&] (const char* what) { return proc.value (ID::of (t, what)); };
 
-    // It moves while there's sound, or while you're pointing at it, and comes to rest after that.
-    const bool holding = t == 2 && proc.value (ID::drone) > 0.5f, stirring = ! holding && (proc.loudness > 1e-4f || isMouseOver (true));
-    glide (awake, stirring ? 1.0f : 0.0f, stirring ? 0.3f : 0.7f); if (awake > 0.003f) phase += seconds * awake;
-    glide (lit[t], get (ID::on) > 0.5f ? 1.0f : 0.0f, 0.08f);
-    for (int i = 0; i < 3; ++i) { const float goal = proc.engine.ducked[i]; glide (held[i], goal, goal > held[i] ? 0.02f : 0.06f); }
+    // The shadow's length is Size and nothing else. Move, Duck, Mix and Presence are only heard.
+    const bool isOn = get (ID::on) > 0.5f; Scene next;
+    next.tab = t; next.seconds = get (ID::size); next.color = Plan::tint (t, get (ID::color)); next.solid = isOn ? 0.68f : 0.0f; next.glow = t == 2 ? std::pow (proc.value (ID::sheen), 0.7f) : 0;
+    if (! (next == scene)) { scene = next; page.repaint(); }
 
-    const float move = get (ID::move); auto next = scene;
-    next.tab = t; next.seconds = get (ID::size); next.color = Plan::tint (t, get (ID::color)); next.sway = 0.8f * move * std::sin (phase * 1.9f); next.time = move > 0 ? phase : 0; next.stir = move;
-    next.solid = std::pow (get (ID::mix), 0.45f) * 0.98f * (1 - 0.96f * get (ID::duck) * held[t]) * lit[t]; next.glow = t == 2 ? std::pow (proc.value (ID::sheen), 0.7f) : 0;
-
-    // Knobs answer right away; plain swaying is slow enough for 30 pictures a second, and leaves for 20.
-    since += seconds; const bool turned = next.tab != scene.tab || next.seconds != scene.seconds || next.color != scene.color || next.glow != scene.glow || next.stir != scene.stir;
-    if (settle || turned || since > (t == 1 ? 0.048f : 0.03f)) { since = 0; if (! (next == scene)) { scene = next; if (turned || settle || scale <= 0) page.repaint(); else { light.render (scene, scale); page.repaint (light.changed.getSmallestIntegerContainer()); } } }
-
-    const bool isOn = get (ID::on) > 0.5f; if (isOn != rooms[t].all[0]->isEnabled() || settle) for (auto& k : rooms[t].all) k->setAlpha (isOn ? 1.0f : 0.55f);
-    if (const bool d = drone->getToggleState(); d != droneWas) { droneWas = d; page.repaint(); }
+    for (auto& k : rooms[t].all) k->setAlpha (isOn ? 1.0f : 0.55f);
     if (isOn != wasOn) { wasOn = isOn; page.repaint(); }
-    const float seen = std::round (held[t] * 20) / 20; if (ducks[t]->dot != seen) { ducks[t]->dot = seen; ducks[t]->repaint(); }
+    if (const bool d = drone->getToggleState(); d != droneWas) { droneWas = d; page.repaint(); }
     const auto ink = Plan::ink (scene.color); for (auto* b : { duckDry.get(), duckReverbs.get() }) if (b->ink != ink) { b->ink = ink; b->repaint(); }
-    const auto name = juce::String (presets[t][(size_t) proc.presetOf (t)].name) + (proc.presetIsChanged (t) ? " *" : ""); if (name != presetBar.shown) { presetBar.shown = name; presetBar.repaint(); }
+    const auto name = juce::String (proc.presetNamed (t, proc.presetOf (t)).name) + (proc.presetIsChanged (t) ? " *" : ""); if (name != presetBar.shown) { presetBar.shown = name; presetBar.repaint(); }
 }
 
 void ShReverbEditor::Page::paint (juce::Graphics& g)
 {
     // One dot of the picture for one dot of the screen, up to about 4 million.
-    const float real = (float) g.getInternalContext().getPhysicalPixelScaleFactor(), scale = owner.scale = std::min (real, 1.7f);
-    const auto& picture = owner.light.render (owner.scene, scale);
+    const float real = (float) g.getInternalContext().getPhysicalPixelScaleFactor(), scale = std::min (real, 1.7f);
+    const auto& picture = owner.light.render (owner.scene, scale); owner.drawnAt = juce::Time::getMillisecondCounterHiRes();
     g.setImageResamplingQuality (std::abs (scale - real) < 0.001f ? juce::Graphics::lowResamplingQuality : juce::Graphics::highResamplingQuality);
     g.drawImageTransformed (picture, juce::AffineTransform::scale ((float) Plan::wide / (float) picture.getWidth(), (float) Plan::high / (float) picture.getHeight()));
 

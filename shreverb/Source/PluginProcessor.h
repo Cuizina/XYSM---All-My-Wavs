@@ -40,6 +40,7 @@ public:
     void changeProgramName (int, const juce::String&) override {}
 
     int presetOf (int room) const { return preset[room]; }
+    static const Preset& presetNamed (int room, int which) { return which < 0 ? fresh[room] : presets[room][(size_t) which]; }
     void choosePreset (int room, int which);        // also turns that reverb on
     bool presetIsChanged (int room) const;
 
@@ -53,9 +54,8 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     dsp::Engine engine;
-    std::atomic<int> tab { 0 };             // the reverb on screen
+    std::atomic<int> tab { 1 };             // the reverb on screen. Shade first
     std::atomic<bool> useSide { false };    // Duck is following another track, picked in the host's side chain menu
-    std::atomic<float> loudness { 0 };      // going out, for the picture: it only moves while there's sound
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
@@ -64,7 +64,7 @@ private:
 
     struct Room { std::atomic<float> *on, *size, *color, *duck, *move, *presence, *mix; } room[3];
     std::atomic<float> *sheen, *drone, *duckDry, *duckReverbs, *dry;
-    std::atomic<int> preset[3] { 0, 0, 0 };
+    std::atomic<int> preset[3] { -1, -1, -1 };      // -1: as it opened
     bool follow (int samples, float sideLevel, float level);
     std::vector<float> spare; juce::AudioBuffer<float> side; double rate = 48000, sideSilent = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbProcessor)

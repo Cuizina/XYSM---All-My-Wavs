@@ -28,17 +28,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
     const auto id = [] (const juce::String& s) { return juce::ParameterID { s, 1 }; };
     for (int i = 0; i < 3; ++i)
     {
-        const auto& r = presets[i][0]; const juce::String name (ID::roomNames[i]); const auto lo = (float) shortest (i), hi = (float) longest (i);
+        const auto& r = fresh[i]; const juce::String name (ID::roomNames[i]); const auto lo = (float) shortest (i), hi = (float) longest (i);
         const juce::NormalisableRange<float> seconds (lo, hi, [] (float a, float b, float t) { return a * std::pow (b / a, t); }, [] (float a, float b, float v) { return std::log (v / a) / std::log (b / a); });
-        all.add (std::make_unique<Bool>  (id (ID::of (i, ID::on)), name + " On", i == 0));
+        all.add (std::make_unique<Bool>  (id (ID::of (i, ID::on)), name + " On", i == 1));
         all.add (std::make_unique<Float> (id (ID::of (i, ID::size)), name + " Size", seconds, r.seconds, time));
         const auto add = [&] (const char* what, const juce::String& called, float start, const Text& text) { all.add (std::make_unique<Float> (id (ID::of (i, what)), name + " " + called, juce::NormalisableRange<float> (0, 1), start, text)); };
         add (ID::color, "Color", r.color, tint); add (ID::duck, "Duck", r.duck, percent); add (ID::move, "Move", r.move, percent); add (ID::presence, "Presence", r.presence, percent); add (ID::mix, "Mix", r.mix, percent);
     }
-    all.add (std::make_unique<Float> (id (ID::sheen), "Sheen Amount", juce::NormalisableRange<float> (0, 1), presets[2][0].sheen, percent));
+    all.add (std::make_unique<Float> (id (ID::sheen), "Sheen Amount", juce::NormalisableRange<float> (0, 1), fresh[2].sheen, percent));
     all.add (std::make_unique<Bool> (id (ID::drone), "Sheen Drone", false));
     all.add (std::make_unique<Bool> (id (ID::duckDry), "Sheen Ducks Under Dry", true));
-    all.add (std::make_unique<Bool> (id (ID::duckReverbs), "Sheen Ducks Under Reverbs", presets[2][0].duckReverbs));
+    all.add (std::make_unique<Bool> (id (ID::duckReverbs), "Sheen Ducks Under Reverbs", fresh[2].duckReverbs));
     all.add (std::make_unique<Bool> (id (ID::dry), "Dry On", true));
     return all;
 }
@@ -100,7 +100,6 @@ void ShReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             for (int i = 0; i < m; ++i) l[at + i] = 0.5f * (l[at + i] + spare[(size_t) i]);
         }
     for (int c = outs; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
-    loudness = buffer.getMagnitude (0, 0, n);
 }
 
 void ShReverbProcessor::put (const juce::String& id, float v)
@@ -110,7 +109,7 @@ void ShReverbProcessor::put (const juce::String& id, float v)
 
 std::vector<std::pair<juce::String, float>> ShReverbProcessor::valuesOf (int i, int which)
 {
-    const auto& p = presets[i][(size_t) which];
+    const auto& p = presetNamed (i, which);
     std::vector<std::pair<juce::String, float>> v { { ID::of (i, ID::size), p.seconds }, { ID::of (i, ID::color), p.color }, { ID::of (i, ID::duck), p.duck }, { ID::of (i, ID::move), p.move }, { ID::of (i, ID::presence), p.presence }, { ID::of (i, ID::mix), p.mix } };
     if (i == 2) v.insert (v.end(), { { ID::sheen, p.sheen }, { ID::duckDry, 1.0f }, { ID::duckReverbs, p.duckReverbs ? 1.0f : 0.0f } });
     return v;
@@ -139,7 +138,7 @@ void ShReverbProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            for (int i = 0; i < 3; ++i) { const auto name = ID::of (i, "Preset"); preset[i] = juce::jlimit (0, presetCount - 1, xml->getIntAttribute (name)); xml->removeAttribute (name); } tab = juce::jlimit (0, 2, xml->getIntAttribute ("tab"));
+            for (int i = 0; i < 3; ++i) { const auto name = ID::of (i, "Preset"); preset[i] = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute (name)); xml->removeAttribute (name); } tab = juce::jlimit (0, 2, xml->getIntAttribute ("tab"));
             useSide = xml->getBoolAttribute ("side"); xml->removeAttribute ("tab"); xml->removeAttribute ("side");
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             if (value (ID::drone) > 0.5f) put (ID::drone, 0);         // the note it held isn't saved, so it would only be holding silence

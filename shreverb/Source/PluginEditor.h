@@ -21,7 +21,7 @@ struct Knob : juce::Slider
     void paint (juce::Graphics&) override;
     bool hitTest (int x, int y) override;
     void place (float centreX, float centreY);
-    const float radius; float dot = -1;         // the little light next to Duck: how strongly it's being held down
+    const float radius;
 };
 
 // Anything that is on or off: the three dots on the tabs, Dry, Drone and what Duck listens to.
@@ -33,7 +33,7 @@ struct Switch : juce::Button
     const Kind kind; juce::Colour ink;
 };
 
-class ShReverbEditor : public juce::AudioProcessorEditor
+class ShReverbEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     static constexpr int usual = 1125, narrowest = 750, widest = 2250;
@@ -44,7 +44,7 @@ public:
     void resized() override;
 
     void show (int tab);
-    void step (float seconds, bool settle = false);     // brings the picture up to date. Public for the tests
+    void step();        // brings the picture up to date. Public for the tests
 
     ShReverbProcessor& proc;
     Look look;
@@ -61,11 +61,12 @@ private:
     void follow (juce::Component&);
     juce::ParameterID idOf (const juce::String& s) const { return { s, 1 }; }
 
-    RoomKnobs rooms[3]; Knob* ducks[3] {};
+    RoomKnobs rooms[3];
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> turns;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> clicks;
     std::unique_ptr<Switch> on[3], dry, drone, duckDry, duckReverbs;
-    std::unique_ptr<juce::TooltipWindow> hints; std::unique_ptr<juce::VBlankAttachment> frames;
-    double last = 0; float phase = 0, awake = 0, held[3] {}, lit[3] { 1, 0, 0 }, since = 0, scale = 0; bool wasOn = true, droneWas = false;
+    std::unique_ptr<juce::TooltipWindow> hints;
+    void timerCallback() override;
+    double drawnAt = 0; bool wasOn = true, droneWas = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbEditor)
 };

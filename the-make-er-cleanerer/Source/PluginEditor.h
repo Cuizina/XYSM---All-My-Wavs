@@ -21,11 +21,13 @@ namespace Look
 // Where everything on the graph is.
 namespace Graph
 {
-    inline constexpr float width = 1112, height = 668, middle = 334, perDb = 18.5f, scaleWidth = 38, wordsHeight = 28;
+    inline constexpr float width = 1112, height = 668, middle = 222, usual = 17, scaleWidth = 38, wordsHeight = 28;
     inline float x (float hz) { return 44 + (width - 52) * std::log (hz / 16) / std::log (22000.0f / 16); }
     inline float hz (float x) { return 16 * std::pow (22000.0f / 16, (x - 44) / (width - 52)); }
-    inline float y (float db) { return middle - db * perDb; }
-    inline float db (float y) { return (middle - y) / perDb; }
+    // At the usual zoom, `usual` pixels are one dB: +12 at the top, -24 at the bottom.
+    inline float y (float db, float perDb) { return middle - db * perDb; }
+    // The lines across, from top to bottom.
+    template <class Draw> void lines (float perDb, Draw draw) { const int by = perDb < 13 ? 12 : perDb < 25 ? 6 : perDb < 50 ? 3 : 1; for (int d = 24; d >= -48; d -= by) if (const float at = y ((float) d, perDb); at > 8 && at < height - wordsHeight) draw (d, at); }
 }
 
 struct FlatLook : juce::LookAndFeel_V4
@@ -51,10 +53,10 @@ struct Fader : juce::Slider, Explained
     bool lit = true;
 };
 
-// The little buttons: a band's power, AUTO, the close cross and the two under the graph.
+// The little buttons: a band's power, AUTO, the close cross, the two under the graph and the zoom on it.
 struct SmallButton : juce::Button, Explained
 {
-    enum Kind { power, automatic, cross, again, headphones };
+    enum Kind { power, automatic, cross, again, headphones, zoom };
     SmallButton (Kind, const juce::String& name, const juce::String& about);
     void paintButton (juce::Graphics&, bool over, bool down) override;
     const Kind kind;
@@ -89,7 +91,8 @@ struct GainView : juce::Component
 // What moves on the graph, smoothed a little so it is calm to look at.
 struct Moving
 {
-    void step (CleanerProcessor&, double seconds);
+    void step (CleanerProcessor&, double seconds, bool dragging);
+    float perDb = Graph::usual; int zoom = 0, fits = 0;     // each zoom is twice as close. fits: the closest one that shows every band
     BandSettings bands[bandCount];
     float level[bandCount], change[bandCount] = {}, bell[bandCount] = {};
     std::array<float, Spectral::points> cut {};
@@ -140,8 +143,8 @@ private:
     CleanerProcessor& proc;
     Moving& moving;
     Dot hot, grabbed;
-    Point offset;                               // from the mouse to the middle of the dot
-    float ranges[bandCount] = {}, grabbedDb = 0;
+    float offset = 0, lastY = 0;                // from the mouse to the middle of the dot, and where the mouse was
+    float ranges[bandCount] = {}, started = 0, by = 0;       // in dB: where they were, and how far the drag has come
     bool moved = false, boxing = false, wasSelected = false;
     Rect box;
     juce::uint32 before = 0;
@@ -219,8 +222,8 @@ public:
 
 private:
     struct Backdrop : juce::Component { void paint (juce::Graphics&) override; };       // drawn once, then kept as pictures
-    struct GraphBack : juce::Component { void paint (juce::Graphics&) override; };
-    struct GraphFront : juce::Component { void paint (juce::Graphics&) override; };
+    struct GraphBack : juce::Component { void paint (juce::Graphics&) override; float perDb = Graph::usual; };
+    struct GraphFront : juce::Component { void paint (juce::Graphics&) override; float perDb = Graph::usual; };
     struct Hint : juce::Component { void paint (juce::Graphics&) override; juce::String text; };
     void timerCallback() override;
     void openPresets();
@@ -238,13 +241,15 @@ public:
     GraphView graph;
     PanelView panel;
     GainView input, mix, output;
-    SmallButton again, difference;
+    SmallButton again, difference, zoom;
     PresetBox presetBox;
     ListView list;
 
 private:
     juce::AudioProcessorValueTreeState::ButtonAttachment differenceAttachment;
     double lastTime = 0;
+    void placePanel();
+    int seenZoom = 0; bool unplaced = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CleanerEditor)
 };

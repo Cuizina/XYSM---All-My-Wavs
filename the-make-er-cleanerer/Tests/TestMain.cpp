@@ -200,7 +200,7 @@ void listening()
         CleanerProcessor q; q.usePreset (i); start (q); auto b = song; std::vector<float> d[bandCount];
         feed (q, b, 480, [&] (CleanerProcessor& c, int at) { if (at > 8 * sec) for (int k = 0; k < bandCount; ++k) d[k].push_back (c.live[(size_t) k].change); });
         juce::String all; bool fits = true, finite = true; for (int k = 0; k < bandCount; ++k) { const auto& s = presets[i].bands[k]; if (! s.used) continue; std::sort (d[k].begin(), d[k].end()); all << "  " << f (d[k][d[k].size() / 2]) << "/" << f (d[k][0]); fits = fits && d[k][0] >= s.range - 0.01f; }
-        for (int n = 0; n < b.getNumSamples(); n += 7) finite = finite && std::isfinite (b.getSample (0, n)); check (fits && finite, juce::String (presets[i].name) + ":" + all);
+        for (int n = 0; n < b.getNumSamples(); ++n) finite = finite && std::abs (b.getSample (0, n)) < 2; check (fits && finite, juce::String (presets[i].name) + ":" + all);
     }
 }
 
@@ -228,13 +228,13 @@ void hosts()
         check (jump (out) < jump (in) * 2.5, "no clicks from switching and moving bands while it plays (" + f (jump (out) / jump (in), 2) + " times the tone's own bend)");
     }
     {
-        CleanerProcessor p; const auto s = rescue; apply (p, s); p.usePreset (0); p.put (1, ParamIDs::gain, 3); p.put (1, ParamIDs::range, -9); check (p.presetChanged(), "a changed preset is marked");
+        CleanerProcessor p; const auto s = rescue; apply (p, s); p.usePreset (0); p.put (1, ParamIDs::gain, 3); p.put (1, ParamIDs::range, -9); p.zoom = 2; check (p.presetChanged(), "a changed preset is marked");
         juce::MemoryBlock data; p.getStateInformation (data); CleanerProcessor q; q.setStateInformation (data.getData(), (int) data.getSize()); bool same = q.preset == p.preset;
-        for (auto* a : p.getParameters()) same = same && std::abs (a->getValue() - q.getParameters()[a->getParameterIndex()]->getValue()) < 1e-4f; check (same, "everything is saved with the song");
+        for (auto* a : p.getParameters()) same = same && std::abs (a->getValue() - q.getParameters()[a->getParameterIndex()]->getValue()) < 1e-4f; check (same && q.zoom == 2, "everything is saved with the song");
     }
     {
         juce::Random r (9); Buffer wild (2, 2 * sec); for (int c = 0; c < 2; ++c) for (int i = 0; i < wild.getNumSamples(); ++i) wild.setSample (c, i, (r.nextFloat() * 2 - 1) * ((i / 6000) % 3 == 0 ? 8.0f : 0.001f));
-        auto s = rescue; for (auto& b : s.bands) { b.range = -15; b.autoThreshold = false; b.threshold = -60; b.sharp = 1; } const auto out = run (s, wild).out; bool fine = true; for (int i = 0; i < out.getNumSamples(); ++i) fine = fine && std::isfinite (out.getSample (0, i)) && std::abs (out.getSample (0, i)) < 20; check (fine, "far too loud noise with everything at the end stays stable");
+        auto s = rescue; for (auto& b : s.bands) { b.range = lowest; b.autoThreshold = false; b.threshold = -60; b.sharp = 1; } const auto out = run (s, wild).out; bool fine = true; for (int i = 0; i < out.getNumSamples(); ++i) fine = fine && std::isfinite (out.getSample (0, i)) && std::abs (out.getSample (0, i)) < 20; check (fine, "far too loud noise with everything at the end stays stable");
     }
     for (int i : { startPreset, 6 }) { CleanerProcessor p; p.usePreset (i); p.setPlayConfigDetails (2, 2, sec, 256); p.prepareToPlay (sec, 256); auto b = beat (8 * sec); const auto t = juce::Time::getMillisecondCounterHiRes(); feed (p, b, 256); const double load = (juce::Time::getMillisecondCounterHiRes() - t) / 80; check (load < 25, juce::String (presets[i].name) + " takes " + f (load) + "% of one processor core"); }
 }
@@ -252,16 +252,34 @@ void hands()
 
     check (! e.panel.isVisible() && ! e.graph.count(), "opens with nothing selected");
     drag (e.graph, at (2), {}); check (e.panel.isVisible() && e.panel.band == 2, "a click on a dot opens its panel");
-    { const auto was = p.band (2); drag (e.graph, at (2), { 60, 37 }); const auto b = p.band (2); check (std::abs (b.range - was.range + 2) < 0.05f && std::abs (Graph::x (b.freq) - Graph::x (was.freq) - 60) < 0.5f, "dragging the dot moves the frequency and how far it dips (" + f (b.freq, 0) + " Hz, " + f (b.range) + " dB)"); }
+    { const auto was = p.band (2); drag (e.graph, at (2), { 60, 34 }); const auto b = p.band (2); check (std::abs (b.range - was.range + 2) < 0.05f && std::abs (Graph::x (b.freq) - Graph::x (was.freq) - 60) < 0.5f, "dragging the dot moves the frequency and how far it dips (" + f (b.freq, 0) + " Hz, " + f (b.range) + " dB)"); }
     { const auto was = at (0); drag (e.graph, was, { 0, 20 }); check (std::abs (at (0).y - was.y - 20) < 0.5f, "a shelf's dot stays under the mouse too"); }
+    {
+        const float close = at (1).y - Graph::middle; p.put (1, ParamIDs::range, lowest); e.step (0); const float low = at (1).y; p.put (1, ParamIDs::range, highest); e.step (0);
+        check (low < Graph::height - Graph::wordsHeight && at (1).y > 12 && std::abs (low - Graph::middle - 6 * close) < 0.1f, "from -24 to +12 a band fits on the graph");
+        p.put (1, ParamIDs::gain, highest); e.step (0); check (std::abs (Graph::middle - at (1).y - 3 * close) < 0.1f && at (1).y > 12, "with Gain up there too, the graph zooms out");
+        p.put (1, ParamIDs::gain, 0); p.put (1, ParamIDs::range, -4); e.step (0); check (std::abs (at (1).y - Graph::middle - close) < 0.01f, "and comes back in"); p.put (1, ParamIDs::gain, 6); e.step (0);
+        // Up past the top in one go, the graph zooming out on the way.
+        const auto from = at (1); e.graph.mouseDown (event (e.graph, from, from, M::leftButtonModifier, 1)); bool seen = true;
+        for (int i = 1; i <= 30; ++i) { e.graph.mouseDrag (event (e.graph, from - Point (0, 15.0f * (float) i), from, M::leftButtonModifier, 1)); e.step (0.03); seen = seen && at (1).y > 11.9f; }
+        const float high = p.band (1).range; e.graph.mouseUp (event (e.graph, from, from, M::leftButtonModifier, 1)); check (seen && high > 11.99f, "a dot can be dragged past the top (" + f (high) + " dB)"); p.put (1, ParamIDs::gain, 0); p.put (1, ParamIDs::range, -4); e.step (0);
+    }
     drag (e.graph, { 60, 40 }, {}); check (! e.panel.isVisible() && ! e.graph.count(), "a click on empty graph lets go");
     {
         const float a = p.band (1).range, b = p.band (2).range, c = p.band (0).range; const float x = at (1).x - 30, y = std::max (at (1).y, at (2).y) + 30;
         drag (e.graph, { x, 200 }, { at (2).x + 30 - x, y - 200 }); check (e.graph.count() == 2 && e.graph.has (1) && e.graph.has (2) && ! e.panel.isVisible(), "a box selects the bands inside it");
-        drag (e.graph, at (1), { 25, -18.5f }); check (std::abs (p.band (1).range - a - 1) < 0.05f && std::abs (p.band (2).range - b - 1) < 0.05f && p.band (0).range == c && std::abs (p.band (1).freq - 255) < 1, "and they go up together, by the same amount");
+        drag (e.graph, at (1), { 25, -17 }); check (std::abs (p.band (1).range - a - 1) < 0.05f && std::abs (p.band (2).range - b - 1) < 0.05f && p.band (0).range == c && std::abs (p.band (1).freq - 255) < 1, "and they go up together, by the same amount");
         drag (e.graph, at (1), { 0, 600 }); check (std::abs ((p.band (1).range - p.band (2).range) - (a - b)) < 0.05f, "and keep their distance at the end of the scale");
     }
-    p.usePreset (startPreset); e.step (0); check (! p.presetChanged() && p.band (1).range == -4.0f, "a preset puts everything back");
+    p.usePreset (startPreset); e.step (0);
+    {
+        auto press = [&] { e.zoom.onClick(); e.step (0); return e.zoom.getButtonText(); }; const float close = at (1).y - Graph::middle; const auto one = press(); const float half = at (1).y - Graph::middle; const auto two = press(); const float quarter = at (1).y - Graph::middle;
+        check (one.startsWith ("+6 ") && two.startsWith ("+3 ") && std::abs (half - 2 * close) < 0.1f && std::abs (quarter - 4 * close) < 0.1f, "the zoom button makes the dips two and four times as tall");
+        drag (e.graph, at (1), {}); check (e.panel.isVisible() && ! e.panel.getBounds().contains ((at (1) + e.graph.getPosition().toFloat()).toInt()) && ! e.panel.getBounds().intersects (e.zoom.getBounds()), "the panel moves up when it would cover the dot");
+        p.put (1, ParamIDs::gain, 5); e.step (0); check (e.zoom.getButtonText().startsWith ("+6 "), "a band that needs more room zooms it out"); p.put (1, ParamIDs::gain, 0); e.step (0); check (e.zoom.getButtonText() == two, "and it comes back when there is room");
+        check (press().startsWith ("+12 ") && e.panel.getY() == 550, "a third press shows everything again, with the panel at the bottom"); e.graph.select (0); e.step (0);
+    }
+    check (! p.presetChanged() && p.band (1).range == -4.0f, "a preset puts everything back");
     { const Point where (Graph::x (700), Graph::middle); e.graph.mouseDoubleClick (event (e.graph, where, where, M::leftButtonModifier, 2)); e.step (0); const auto b = p.band (4); check (b.used && std::abs (b.freq - 700) < 5 && b.range == -4.0f && b.mode == dynamic && e.panel.band == 4, "a double-click on the line adds a band there"); }
     { for (float hz : { 40.0f, 14000.0f }) { const Point w (Graph::x (hz), Graph::middle); e.graph.mouseDoubleClick (event (e.graph, w, w, M::leftButtonModifier, 2)); e.step (0); } int n = 0; for (int i = 0; i < bandCount; ++i) n += p.band (i).used; check (n == 6 && p.band (5).kind == lowShelf, "six at most"); }
     {
@@ -279,7 +297,7 @@ void hands()
         k.attack.onReset(); e.step (0); check (p.band (3).autoAttack, "a double-click turns it on again");
         k.autoRelease.onClick(); e.step (0); check (! p.band (3).autoRelease && std::abs (p.band (3).release / usualRelease (6000) - 1) < 0.03f, "off automatic with the button, it stays where it was");
         k.gain.setValue (p.param (3, ParamIDs::gain).convertTo0to1 (6), juce::sendNotificationSync); e.step (0); check (std::abs (p.band (3).gain - 6) < 0.05f && p.band (3).range == -4.0f, "Gain is separate from Range");
-        const auto ring = e.graph.place ({ 3, true }); drag (e.graph, ring, { 0, 18.5f }); check (std::abs (p.band (3).gain - 4) < 0.1f, "and can be dragged on the graph by its ring");
+        const auto ring = e.graph.place ({ 3, true }); drag (e.graph, ring, { 0, 17 }); check (std::abs (p.band (3).gain - 4) < 0.1f, "and can be dragged on the graph by its ring");
         k.power.onClick(); e.step (0); check (! p.band (3).on, "the power button turns the band off");
     }
     { const auto to = [&] (float x) { const Point w (x, 15); e.presetBox.mouseDown (event (e.presetBox, w, w, M::leftButtonModifier, 1)); e.step (0); }; p.usePreset (startPreset); to (225); check (p.preset == 6, "the arrow goes to the next preset"); to (225); check (p.preset == 0, "and around"); to (120); check (e.list.isVisible() && e.list.rows.size() == 8, "the name opens the list"); e.list.setVisible (false); }
@@ -301,6 +319,9 @@ void pictures (const juce::File& folder)
     };
     snap ("open", 2); snap ("panel", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (4); });
     snap ("gain", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (3, ParamIDs::gain, 3.5f); e.graph.select (8); });
+    snap ("zoomed", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (3, ParamIDs::gain, 12); p.put (3, ParamIDs::range, 6); e.graph.select (8); });
+    snap ("zoom6", 2, [] (CleanerProcessor& p, CleanerEditor&) { p.zoom = 1; });
+    snap ("zoom3", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.zoom = 2; e.graph.select (4); });
     snap ("spectral", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.usePreset (6); e.graph.select (4); });
     snap ("presets", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.presetBox.onOpen(); });
     snap ("menu", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (4); e.graph.onMenu (2, e.graph.place ({ 2 })); });

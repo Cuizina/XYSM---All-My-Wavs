@@ -46,8 +46,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanerProcessor::createLayo
         choice (idOf (i, channel), name + "Channel", { "Stereo", "Mid", "Side" }, b.channel);
         choice (idOf (i, kind), name + "Shape", { "Bell", "Low Shelf", "High Shelf" }, b.kind);
         number (idOf (i, freq), name + "Frequency", even (20, 20000), b.freq, pitch);
-        number (idOf (i, gain), name + "Gain", { -15, 15, 0.01f }, b.gain, plain (" dB", 1));
-        number (idOf (i, range), name + "Range", { -15, 15, 0.01f }, b.range, plain (" dB", 1));
+        number (idOf (i, gain), name + "Gain", { lowest, highest, 0.01f }, b.gain, plain (" dB", 1));
+        number (idOf (i, range), name + "Range", { lowest, highest, 0.01f }, b.range, plain (" dB", 1));
         number (idOf (i, threshold), name + "Threshold", { -60, 0, 0.01f }, b.threshold, plain (" dB", 1));
         button (idOf (i, autoThreshold), name + "Auto Threshold", b.autoThreshold);
         number (idOf (i, width), name + "Width", even (0.2f, 4), b.width, plain (" oct", 1));
@@ -173,7 +173,7 @@ void CleanerProcessor::getStateInformation (juce::MemoryBlock& data)
 {
     if (auto xml = apvts.copyState().createXml())
     {
-        xml->setAttribute ("preset", preset.load());
+        xml->setAttribute ("preset", preset.load()); xml->setAttribute ("zoom", zoom.load());
         if (hasHeard) { juce::StringArray all; for (auto& h : heard) all.add (juce::String (h.load(), 1)); xml->setAttribute ("heard", all.joinIntoString (" ")); xml->setAttribute ("heardAt", heardAt.load()); }
         copyXmlToBinary (*xml, data);
     }
@@ -184,14 +184,14 @@ void CleanerProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1));
+            preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); zoom = juce::jlimit (0, 2, xml->getIntAttribute ("zoom"));
             const auto all = juce::StringArray::fromTokens (xml->getStringAttribute ("heard"), " ", {});
             if (all.size() == (int) heard.size())
             {
                 for (int i = 0; i < all.size(); ++i) heard[(size_t) i] = juce::jlimit (-100.0f, 20.0f, all[i].getFloatValue());
                 heardAt = (float) xml->getDoubleAttribute ("heardAt", -100); hasHeard = true; restore = true; listening = false;
             }
-            for (auto* a : { "preset", "heard", "heardAt" }) xml->removeAttribute (a);
+            for (auto* a : { "preset", "zoom", "heard", "heardAt" }) xml->removeAttribute (a);
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
         }
 }

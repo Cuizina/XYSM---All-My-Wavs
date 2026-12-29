@@ -37,7 +37,7 @@ struct Spectral
     }
     void reset()
     {
-        for (auto& c : lanes) { for (auto* h : { &c.now, &c.next }) { std::fill (h->begin(), h->end(), 0.0f); (*h)[0] = 1; } std::fill (c.past.begin(), c.past.end(), 0.0f); c.flatNow = c.flatNext = true; c.total.fill (0); }
+        for (auto& c : lanes) { for (auto* h : { &c.now, &c.next }) { std::fill (h->begin(), h->end(), 0.0f); (*h)[0] = 1; } std::fill (c.past.begin(), c.past.end(), 0.0f); c.write = taps - 1; c.flatNow = c.flatNext = true; c.total.fill (0); }
         for (auto& p : parts) { p.cut.fill (0); p.busy = false; }
         idle = true;
     }

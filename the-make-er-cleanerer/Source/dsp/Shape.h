@@ -5,6 +5,8 @@ enum Mode { dynamic, spectral };
 enum Channel { stereo, mid, side };
 enum Kind { bell, lowShelf, highShelf };
 
+inline constexpr float highest = 12, lowest = -24;      // how far a band can go up and down, in dB
+
 struct BandSettings
 {
     bool used = false, on = true;

@@ -188,6 +188,13 @@ void sound()
     }
     for (double hz : { 60.0, 300.0, 1000.0, 4000.0 }) { auto b = band ((float) hz, bell, -8, -40, spectral); const auto in = sine (hz, -10); const auto out = run (one (b), in).out; const double t = thd (out, hz), d = change (in, out, hz); check (t < -70 && d < -4, "a held " + f (hz, 0) + " Hz goes down " + f (-d) + " dB with no distortion (" + f (t) + ")"); }
 
+    for (float hz : { 50.0f, 90.0f, 150.0f })
+    {
+        juce::Random r (5); const auto in = plus (sine (hz, -10), make (4 * sec, [&] (int) { return (r.nextFloat() * 2 - 1) * 0.1f; })); auto s = band (hz, bell, -8, -40, spectral); s.width = 3; auto d = s; d.mode = dynamic; const auto a = run (one (s), in).out, b = run (one (d), in).out;
+        const double hit = change (in, a, hz), below = change (in, a, hz * 0.6), all = change (in, b, hz * 0.6);
+        check (hit < -5 && below > -1.5 && all < -4, "in the lows it only takes the note that sticks out of a noise: at " + f (hz, 0) + " Hz " + f (hit) + " dB, and the noise below it " + f (below) + " (Dynamic takes " + f (all) + " there)");
+    }
+
     std::cout << "Mid and side\n";
     {
         Buffer both (2, 2 * sec); for (int i = 0; i < both.getNumSamples(); ++i) { const float m = 0.3f * (float) std::sin (twoPi * 1000 * i / sec), s = 0.3f * (float) std::sin (twoPi * 1300 * i / sec); both.setSample (0, i, m + s); both.setSample (1, i, m - s); }
@@ -231,7 +238,16 @@ void listening()
 {
     std::cout << "Listening\n";
     const auto song = beat (16 * sec);
-    auto start = [] (CleanerProcessor& p) { p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480); };
+    {
+        CleanerProcessor p; p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480); auto b = song; float least = 0, first = 0, last = 0;
+        feed (p, b, 480, [&] (CleanerProcessor& q, int at) { if (at == 480) first = q.live[1].threshold; last = q.live[1].threshold; least = std::min (least, q.live[1].change.load()); });
+        check (! p.listens && ! p.listening && first == last && least < -1, "opens with listening off: thresholds stay at their starting points (" + f (first) + " dB), and the bands already dip (" + f (least) + ")");
+        p.listen(); b = song; feed (p, b, 480); const float fits = p.live[1].threshold; p.listens = false; Buffer none (2, sec); none.clear(); feed (p, none, 480); const float off = p.live[1].threshold; p.listen(); none.clear(); feed (p, none, 480);
+        check (std::abs (fits - first) > 0.5f && std::abs (off - first) < 0.05f && p.listening, "on, it fits them to the song (" + f (fits) + "). Off goes back to the starting points, and on listens afresh");
+        juce::MemoryBlock data, old; p.getStateInformation (data); auto xml = juce::AudioProcessor::getXmlFromBinary (data.getData(), (int) data.getSize()); CleanerProcessor q; q.setStateInformation (data.getData(), (int) data.getSize());
+        xml->removeAttribute ("listens"); juce::AudioProcessor::copyXmlToBinary (*xml, old); CleanerProcessor r; r.setStateInformation (old.getData(), (int) old.getSize()); check (q.listens && r.listens, "saved with the song, and a song from version 1.0 that has listened stays the way it was");
+    }
+    auto start = [] (CleanerProcessor& p) { p.setPlayConfigDetails (2, 2, sec, 480); p.prepareToPlay (sec, 480); if (! p.listens) p.listen(); };
     CleanerProcessor p; start (p); std::vector<float> seen;
     { auto b = song; feed (p, b, 480, [&] (CleanerProcessor& q, int at) { if (at % sec == 0) seen.push_back (q.live[0].threshold); }); }
     check (! p.listening && std::abs (seen[8] - seen[15]) < 0.02f, "a new one listens for 6 seconds, then holds its thresholds (" + f (seen[1]) + " to " + f (seen[15]) + " dB)");
@@ -244,7 +260,7 @@ void listening()
         CleanerProcessor r; r.setStateInformation (data.getData(), (int) data.getSize()); start (r); Buffer silent (2, sec); silent.clear(); feed (r, silent, 480); bool same = ! r.listening;
         for (int i = 0; i < 4; ++i) same = same && std::abs (r.live[(size_t) i].threshold - q.live[(size_t) i].threshold) < 0.1f; check (same, "a saved song opens with the same thresholds, without listening again");
         {
-            CleanerProcessor a; a.put (0, ParamIDs::sidechain, 1); a.enableAllBuses(); a.setRateAndBufferSizeDetails (sec, 480); a.prepareToPlay (sec, 480); Buffer four (4, 10 * sec); four.clear(); for (int c = 0; c < 4; ++c) four.copyFrom (c, 0, song, c % 2, 0, 10 * sec); four.applyGain (2, 0, 10 * sec, 0.25f); four.applyGain (3, 0, 10 * sec, 0.25f); feed (a, four, 480);
+            CleanerProcessor a; a.put (0, ParamIDs::sidechain, 1); a.listen(); a.enableAllBuses(); a.setRateAndBufferSizeDetails (sec, 480); a.prepareToPlay (sec, 480); Buffer four (4, 10 * sec); four.clear(); for (int c = 0; c < 4; ++c) four.copyFrom (c, 0, song, c % 2, 0, 10 * sec); four.applyGain (2, 0, 10 * sec, 0.25f); four.applyGain (3, 0, 10 * sec, 0.25f); feed (a, four, 480);
             juce::MemoryBlock saved; a.getStateInformation (saved); CleanerProcessor z; z.setStateInformation (saved.getData(), (int) saved.getSize()); z.enableAllBuses(); z.setRateAndBufferSizeDetails (sec, 480); z.prepareToPlay (sec, 480); Buffer none (4, sec); none.clear(); feed (z, none, 480);
             check (a.hearsSide && ! z.hearsSide && z.band (0).sidechain && std::abs (a.live[0].threshold - z.live[0].threshold) < 0.1f && a.live[0].threshold < q.live[0].threshold - 8, "so does a band on the sidechain, with the threshold for that track");
         }
@@ -316,6 +332,7 @@ void hands()
     auto at = [&] (int band) { return e.graph.place ({ band }); };
 
     check (! e.panel.isVisible() && ! e.graph.count(), "opens with nothing selected");
+    { check (! e.listens.getToggleState() && e.again.getButtonText() == "Listen", "opens with listening off"); e.listens.onClick(); e.step (0); check (p.listens && e.listens.getToggleState() && e.again.getButtonText() == "Listen again", "its button turns it on"); e.listens.onClick(); e.step (0); check (! p.listens, "and off"); e.again.onClick(); check (p.listens, "clicking Listen turns it on too"); p.listens = false; e.step (0); }
     drag (e.graph, at (2), {}); check (e.panel.isVisible() && e.panel.band == 2, "a click on a dot opens its panel");
     { const auto was = p.band (2); drag (e.graph, at (2), { 60, 34 }); const auto b = p.band (2); check (std::abs (b.range - was.range + 2) < 0.05f && std::abs (Graph::x (b.freq) - Graph::x (was.freq) - 60) < 0.5f, "dragging the dot moves the frequency and how far it dips (" + f (b.freq, 0) + " Hz, " + f (b.range) + " dB)"); }
     { const auto was = at (0); drag (e.graph, was, { 0, 20 }); check (std::abs (at (0).y - was.y - 20) < 0.5f, "a shelf's dot stays under the mouse too"); }
@@ -386,6 +403,7 @@ void pictures (const juce::File& folder)
         auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
     };
     snap ("open", 2); snap ("panel", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (4); });
+    snap ("listening", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.listen(); e.tell (true); });
     snap ("solo", 2, [] (CleanerProcessor& p, CleanerEditor& e) { e.graph.select (4); p.solo = 2; });
     snap ("sidechain", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (0, ParamIDs::sidechain, 1); e.graph.select (1); });
     snap ("gain", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (3, ParamIDs::gain, 3.5f); e.graph.select (8); });

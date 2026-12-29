@@ -17,7 +17,7 @@ struct Heard
         return -24;
     }
 
-    Heard() { for (int c = 0; c < 3; ++c) for (int i = 0; i < points; ++i) level[c][i] = balance (hz (i)) - (c == side ? 24.0f : 14.0f); }
+    Heard() { for (int c = 0; c < 3; ++c) for (int i = 0; i < points; ++i) level[c][i] = balance (hz (i)) - (c == side ? 29.0f : 19.0f); }     // before it has listened: a usual mix, not yet mastered
 
     float threshold (const BandSettings& b) const
     {

@@ -228,6 +228,7 @@ public:
     ~CleanerEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    void tell (bool on) { told = on; }  // keeps the explanation open. Public for tests.
     void step (double seconds);         // brings everything up to date. Public for tests.
     juce::Component page;
 
@@ -258,7 +259,7 @@ public:
     GraphView graph;
     PanelView panel;
     GainView input, mix, output;
-    SmallButton again, difference, zoom;
+    SmallButton listens, again, difference, zoom;
     PresetBox presetBox;
     ListView list;
 
@@ -266,6 +267,8 @@ private:
     juce::AudioProcessorValueTreeState::ButtonAttachment differenceAttachment;
     double lastTime = 0;
     void placePanel();
+    struct Bubble : juce::Component { void paint (juce::Graphics&) override; } bubble;      // says what listening does, while the mouse is on it
+    double rested = 0; bool told = false;
     int seenZoom = Graph::usual; bool unplaced = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CleanerEditor)

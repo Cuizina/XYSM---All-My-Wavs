@@ -31,6 +31,11 @@ THE MAKE 'ER CLEANERER - INSTALL ON A MAC
    d. In the browser on the left click Plug-Ins > All My Wavs, then drag
       The Make 'Er Cleanerer onto a track.
 
-Tips: play the loudest part of your song for a few seconds, so it can set itself up.
+Tips: click the power button next to Listen and play the loudest part of your song for a few
+seconds, so it can fit itself to it.
+Sidechain in Logic: click a band, click Sidechain, then pick the other track in the Side Chain
+menu at the top right of the plug-in window.
+Sidechain in Ableton: click a band, click Sidechain, then pick the other track under Sidechain
+on the plug-in at the bottom of the screen.
 Double-click the line in the middle to add a band. Double-click a slider to reset it.
 Drag the bottom-right corner of the window to make it bigger.

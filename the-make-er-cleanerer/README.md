@@ -11,17 +11,19 @@ dips, by 4 dB at most.
 | Dots on the graph | Left and right is the frequency, up and down is how far the band can go. The mouse wheel sets the width. |
 | Drag a box | Selects several bands. Drag one of them up or down and they all move by the same amount. |
 | Double-click the line | Adds a band, six at most. |
-| Right-click a dot | Dynamic or Spectral, Stereo, Mid or Side, the shape, on or off, remove. |
+| Right-click a dot | Dynamic or Spectral, Stereo, Mid or Side, the shape, this track or the sidechain, solo, on or off, remove. |
 | Click a dot | Opens the panel with everything else. |
 | Dynamic, Spectral | Dynamic turns the whole band down while it is loud. Spectral only turns down what sticks out in it. |
+| S (solo) | Plays only the range this band works on. It goes along to the next band you click, and never ends up in a bounce. |
+| This track, Sidechain | What makes the band move: how loud this track gets, or another track picked in the host's side chain menu. |
 | Gain | Turns that part up or down, all the time. The dip starts from there. Up to 16 dB up or 20 down. |
 | Range | How far the band goes when it is loud: down to dip, up to lift. The same limits. |
 | Threshold | Where it starts, next to the band's own level. |
 | Sharpness | How narrow the cuts of a Spectral band are. |
 | Attack, Release | How quickly it goes down and comes back. |
-| AUTO | Picks the threshold from what it heard, and attack and release from where the band sits. |
+| AUTO | Picks the threshold (from what it heard, with listening on), and attack and release from where the band sits. |
 | Zoom (top right on the graph) | Shows +16 to -20 dB, or closer: +8 to -12. It zooms out by itself when a band needs more room. |
-| Listen again | Listens to 6 seconds of sound, sets the automatic thresholds and holds them. |
+| Listening on/off, Listen again | Off, AUTO thresholds start from what suits most mixes. On, it listens to 6 seconds of sound, fits them to it and holds them. |
 | Hear what it takes out | Plays only what is being cleaned away. |
 | Input, Mix, Output | Level into the bands, how much of the cleaned sound you hear, level out. |
 
@@ -29,7 +31,7 @@ The white line is what it is doing right now. The colored areas are how far each
 
 ## How it sounds the way it does
 - **Nothing happens without a reason.** Below the thresholds, and with Gain at 0, every sample passes through bit for bit.
-- **It listens, then holds.** A new one listens to 6 seconds of sound (silence doesn't count) and sets each threshold from
+- **It listens, then holds.** With listening on, it takes in 6 seconds of sound (silence doesn't count) and sets each threshold from
   the loud moments there. A range that sticks out of a balanced mix gets a lower one. After that they stay, so the sound is
   the same every time you play it. Only a part that is much louder than what it heard makes it listen again.
 - **Lows are treated differently from highs.** Automatic attack goes from about 45 ms at 30 Hz to 2 ms at 10 kHz, release
@@ -37,8 +39,10 @@ The white line is what it is doing right now. The colored areas are how far each
 - **Each band's level is read with steep sides and held for half a wave**, so bass doesn't set off the mids and held
   notes don't distort.
 - **Spectral listens with an FFT but cuts with a minimum-phase filter**, so nothing is heard before a hit. It compares
-  every frequency with an octave and a half around it. In the lows it turns into a smooth dynamic band, since narrow
-  cuts ring there.
+  every frequency with an octave and a half around it. The lows get a picture eight times
+  as long and their own row of narrow bells, so single bass notes can be told apart and turned down.
+- **A band on the sidechain** takes its level, its threshold and what sticks out from the other track. It moves about five
+  times as quickly, so it is out of the way when the hit comes.
 - **The top end is what you see.** Textbook digital EQ bands squeeze together near 20 kHz. These are fitted to the drawn
   curve instead, within 0.3 dB up to 20 kHz (a 9 kHz band at -12 dB was up to 4 dB off before), with no extra delay.
 - **Left and right always move together.**

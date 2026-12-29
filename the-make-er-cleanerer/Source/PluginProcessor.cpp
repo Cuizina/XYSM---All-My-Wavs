@@ -127,7 +127,6 @@ void CleanerProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.set (readSettings());
     engine.prepare (sampleRate);
-    if (! engine.everListened && ! heard.has) engine.listen();
     setLatencySamples (engine.getLatency());
 }
 
@@ -135,12 +134,14 @@ void CleanerProcessor::reset() { engine.set (readSettings()); engine.reset(); }
 
 void CleanerProcessor::shareHeard()
 {
-    if (restore.exchange (false))       // from the song file
+    const bool was = restore.exchange (false);
+    if (was)       // from the song file
     {
         if (heard.has) { heard.to (engine.heard); engine.heardAt = heardAt; engine.everListened = true; engine.listening = false; }
         if (heardSide.has) { heardSide.to (engine.heardSide); engine.everSide = true; engine.sideListening = false; }
         engine.news = true;
     }
+    if (const bool on = listens; on != engine.listens) { engine.turnListening (on, ! was); if (on && ! was) wantsListen = false; }
     if (wantsListen.exchange (false)) engine.listen();
 }
 
@@ -179,7 +180,7 @@ void CleanerProcessor::getStateInformation (juce::MemoryBlock& data)
 {
     if (auto xml = apvts.copyState().createXml())
     {
-        xml->setAttribute ("preset", preset.load()); xml->setAttribute ("zoom", zoom.load());
+        xml->setAttribute ("preset", preset.load()); xml->setAttribute ("zoom", zoom.load()); xml->setAttribute ("listens", listens.load());
         if (heard.has) { xml->setAttribute ("heard", heard.text()); xml->setAttribute ("heardAt", heardAt.load()); }
         if (heardSide.has) xml->setAttribute ("heardSide", heardSide.text());
         copyXmlToBinary (*xml, data);
@@ -193,8 +194,9 @@ void CleanerProcessor::setStateInformation (const void* data, int size)
         {
             preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); zoom = juce::jlimit (Graph::usual, Graph::closest, xml->getIntAttribute ("zoom", Graph::usual));
             if (heard.read (xml->getStringAttribute ("heard"))) { heardAt = (float) xml->getDoubleAttribute ("heardAt", -100); restore = true; listening = false; }
+            listens = xml->getBoolAttribute ("listens", heard.has);      // songs from 1.0 had it on
             if (heardSide.read (xml->getStringAttribute ("heardSide"))) restore = true;
-            for (auto* a : { "preset", "zoom", "heard", "heardAt", "heardSide" }) xml->removeAttribute (a);
+            for (auto* a : { "preset", "zoom", "heard", "heardAt", "heardSide", "listens" }) xml->removeAttribute (a);
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
         }
 }

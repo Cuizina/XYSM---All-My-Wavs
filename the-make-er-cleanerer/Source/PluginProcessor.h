@@ -51,10 +51,11 @@ public:
     std::atomic<int> preset { startPreset };
     std::atomic<int> zoom { 1 };            // which view of the graph, see Graph::views
 
-    void listen() { wantsListen = true; }
+    void listen() { listens = wantsListen = true; }         // turns it on if it was off
+    std::atomic<bool> listens { false };                    // on: automatic thresholds come from the song. Off: from what is usual
     std::atomic<int> solo { -1 };           // the band to hear alone, or -1. Never saved, and never in a bounce
     std::atomic<bool> hearsSide { false };  // something has come in on the sidechain in the last second
-    std::atomic<bool> listening { true };
+    std::atomic<bool> listening { false };
     std::atomic<float> progress { 0 };
 
     // What the bands are doing, for the window.

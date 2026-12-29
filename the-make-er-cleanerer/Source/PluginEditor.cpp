@@ -170,7 +170,7 @@ void SmallButton::paintButton (juce::Graphics& g, bool over, bool)
         g.setColour (kind == headphones && on ? Look::mint : rgb (0x052234).withAlpha (over ? 0.95f : 0.6f)); g.fillRoundedRectangle (r, 8);
         if (busy) { juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (r.withWidth (r.getWidth() * progress).toNearestInt()); g.setColour (Look::mint.withAlpha (0.28f)); g.fillRoundedRectangle (r, 8); }
         g.setColour (busy ? Look::mint.withAlpha (0.8f) : over ? Look::line.brighter (0.3f) : rgb (0x23495a)); g.drawRoundedRectangle (r.reduced (0.5f), 8, 1);
-        const auto ink = kind == headphones && on ? Look::ink : over || busy ? Look::name : rgb (0x93b9c5); g.setColour (ink);
+        const auto ink = kind == headphones && on ? Look::ink : kind == again && ! on ? Look::off.withAlpha (over ? 1.0f : 0.75f) : over || busy ? Look::name : rgb (0x93b9c5); g.setColour (ink);
         juce::Path p; const float x = r.getX() + 16;
         if (kind == again)
         {
@@ -722,6 +722,24 @@ void CleanerEditor::GraphFront::paint (juce::Graphics& g)
     g.setGradientFill (soft); g.drawRoundedRectangle (r.reduced (1.5f), 11.5f, 3); g.setGradientFill (edge); g.drawRoundedRectangle (r, 13, 1.4f);
 }
 
+void CleanerEditor::Bubble::paint (juce::Graphics& g)
+{
+    card (g, getLocalBounds().toFloat().reduced (8));
+    g.setColour (Look::mint); g.setFont (Look::font (13.5f)); g.drawText ("What listening does", 26, 20, 370, 20, Align::centredLeft, false);
+    const std::pair<const char*, const char*> lines[] {
+        { "", "It fits the thresholds to your song, so you don't have to." },
+        { "Off", "The bands start from settings that suit most mixes." },
+        { "On", "Play your loudest part. It hears how loud each band gets for 6 seconds, sets every AUTO threshold to match, and keeps it there." },
+        { "Again", "Click Listen again if your mix changes." } };
+    float y = 44;
+    for (auto [name, tells] : lines)
+    {
+        const bool named = *name != 0; const float left = named ? 74.0f : 26.0f, tall = juce::String (tells).length() > 80 ? 50.0f : 20.0f; g.setFont (Look::font (11.4f));
+        g.setColour (Look::name); g.drawText (name, Rect (26, y, 48, 20), Align::centredLeft, false);
+        juce::AttributedString s; s.setJustification (Align::topLeft); s.append (tells, Look::font (11.4f), Look::quiet); s.setLineSpacing (2); s.draw (g, Rect (left, y + 3, 398 - left, tall)); y += tall + 4;
+    }
+}
+
 void CleanerEditor::Hint::paint (juce::Graphics& g) { g.setColour (Look::quiet.withAlpha (0.8f)); g.setFont (Look::font (12)); g.drawFittedText (text, getLocalBounds(), Align::centred, 1, 0.8f); }
 
 CleanerEditor::CleanerEditor (CleanerProcessor& p)
@@ -729,7 +747,8 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
       input (p, ParamIDs::input, "Input", "GAIN", "How loud the song goes in. Louder pushes more into the bands."),
       mix (p, ParamIDs::mix, "Mix", "AMOUNT", "How much of the cleaned sound you hear. At 0% the song is untouched."),
       output (p, ParamIDs::output, "Output", "GAIN", "How loud it comes out."),
-      again (SmallButton::again, "Listen again", "Play the loudest part of your song and click this. It listens for 6 seconds and sets every automatic threshold."),
+      listens (SmallButton::power, "Listening", "Turns listening on or off."),
+      again (SmallButton::again, "Listen", "Play the loudest part of your song and click this. It listens for 6 seconds and sets every automatic threshold."),
       difference (SmallButton::headphones, "Hear what it takes out", "Plays only the part that is being cleaned away."),
       zoom (SmallButton::zoom, "Zoom", "Zooms the graph in, to see small dips better. It zooms out by itself when a band needs more room."),
       presetBox (p), differenceAttachment (p.apvts, ParamIDs::difference, difference)
@@ -741,19 +760,21 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
     page.addAndMakeVisible (graph); graph.setBounds (back.getBounds());
     page.addAndMakeVisible (front); front.setBounds (back.getBounds().expanded (2));
     for (auto* c : std::initializer_list<juce::Component*> { &backdrop, &back, &front }) { c->setInterceptsMouseClicks (false, false); c->setBufferedToImage (true); }
-    page.addAndMakeVisible (hint); hint.setBounds (414, 766, 722, 28); hint.setInterceptsMouseClicks (false, false);
+    page.addAndMakeVisible (hint); hint.setBounds (445, 766, 691, 28); hint.setInterceptsMouseClicks (false, false);
     page.addAndMakeVisible (input); input.setBounds (0, 512, 84, 240);
     page.addAndMakeVisible (mix); mix.setBounds (1204, 266, 84, 240);
     page.addAndMakeVisible (output); output.setBounds (1204, 512, 84, 240);
-    page.addAndMakeVisible (again); again.setBounds (88, 766, 122, 27);
-    page.addAndMakeVisible (difference); difference.setBounds (218, 766, 186, 27); difference.setClickingTogglesState (true);
+    page.addAndMakeVisible (again); again.setBounds (121, 766, 122, 27); page.addAndMakeVisible (listens); listens.setBounds (88, 766, 27, 27);
+    page.addAndMakeVisible (difference); difference.setBounds (251, 766, 186, 27); difference.setClickingTogglesState (true);
     page.addAndMakeVisible (zoom); zoom.setBounds (88 + (int) Graph::width - 116, 100, 104, 25);
     zoom.onClick = [this] { const int next = moving.zoom + 1; proc.zoom = next > moving.fits ? Graph::usual : next; };
     page.addAndMakeVisible (presetBox); presetBox.setBounds (525, 29, 238, 31);
     page.addChildComponent (panel); panel.setTopLeftPosition (88 + 66, 550);
+    page.addChildComponent (bubble); bubble.setBounds (88, 574, 424, 184); bubble.setInterceptsMouseClicks (false, false);
     page.addChildComponent (list); list.setBounds (page.getLocalBounds());
 
     again.onClick = [this] { proc.listen(); };
+    listens.onClick = [this] { if (proc.listens) proc.listens = false; else proc.listen(); };
     panel.close.onClick = [this] { graph.select (0); };
     graph.onSelect = [this] { panel.show (graph.only()); unplaced = true; };
     graph.onMenu = [this] (int band, Point at) { openBand (band, at + graph.getPosition().toFloat()); };
@@ -840,7 +861,9 @@ void CleanerEditor::step (double seconds)
     const float seen = panel.getAlpha(), to = inTheWay ? 0.12f : 1.0f; if (seen != to) panel.setAlpha (std::abs (to - seen) < 0.02f ? to : seen + (to - seen) * 0.25f);
 
     for (auto* v : { &input, &mix, &output }) { const auto text = v->param.getCurrentValueAsText(); if (text != v->shown) { v->shown = text; v->repaint(); } }
-    const float progress = proc.listening ? std::min (0.99f, proc.progress.load()) : 1.0f;
+    const bool on = proc.listens; if (listens.getToggleState() != on) { listens.setToggleState (on, juce::dontSendNotification); again.setToggleState (on, juce::dontSendNotification); again.setButtonText (on ? "Listen again" : "Listen"); }
+    const bool resting = told || listens.isOver() || again.isOver(); rested = resting ? rested + seconds : 0; if (bubble.isVisible() != (rested > 0.35)) { bubble.setVisible (rested > 0.35); bubble.toFront (false); }
+    const float progress = on && proc.listening ? std::min (0.99f, proc.progress.load()) : 1.0f;
     if (progress != again.progress) { again.progress = progress; again.repaint(); }
 
     juce::String text;

@@ -43,11 +43,16 @@ struct Engine
     float thresholdOf (const BandSettings& b) const
     {
         if (! b.autoThreshold) return b.threshold;
-        if (! b.sidechain) return heard.threshold (b);
-        auto all = b; all.channel = stereo; return heardSide.threshold (all);        // the other track is always heard whole
+        if (! b.sidechain) return (listens ? heard : usual).threshold (b);
+        auto all = b; all.channel = stereo; return (listens ? heardSide : usual).threshold (all);        // the other track is always heard whole
     }
 
     // While it listens the thresholds stay where they are, except the first time.
+    void turnListening (bool on, bool again = true)
+    {
+        if (on == listens) return;
+        listens = on; news = true; listening = sideListening = false; if (on && again) listen();
+    }
     void listen() { listener.start(); listening = true; listenToSide(); }
     void listenToSide() { sideListener.start(); sideListening = true; }
 
@@ -55,7 +60,7 @@ struct Engine
     void process (float* left, float* right, int n, const float* otherLeft = nullptr, const float* otherRight = nullptr)
     {
         usesSide = false; for (const auto& b : settings.bands) usesSide = usesSide || (active (b) && b.sidechain);
-        if (usesSide && ! everSide && ! sideListening) listenToSide();
+        if (usesSide && listens && ! everSide && ! sideListening) listenToSide();
         while (n > 0)
         {
             const int now = std::min ({ n, hop - inHop, step - inHop % step });
@@ -70,8 +75,9 @@ struct Engine
     std::array<Shown, bandCount> shown;
     Spectral spectral;
     Heard heard, heardSide;          // the sound itself, and the sidechain
+    const Heard usual;               // what it goes by with listening off
     float heardAt = -100;            // how loud the sound was that it listened to, in dB
-    bool listening = false, everListened = false, sideListening = false, everSide = false, news = false;
+    bool listening = false, everListened = false, sideListening = false, everSide = false, news = false, listens = false;
     int solo = -1;                   // the band to hear alone, or -1
     float progress() const { return listening ? listener.progress() : 1.0f; }
 
@@ -87,7 +93,6 @@ private:
         float most = 0;                     // the deepest spectral cut
         float level = -90, usual = -90, held = 0, attack = 20, release = 150;
         bool wasByHand = false;
-        float wide = 1;                     // how much of its work is done by the smooth bell or shelf: all of it when dynamic
         Ear ear; Ear::Memory heard[2]; Peak peak;
         Filter filter; Filter::Memory memory[2];
         float up = 0, down = 0;             // attack and release as steps per sample
@@ -98,8 +103,6 @@ private:
         auto& b = bands[i]; const auto& s = b.shape;
         b.filter.tune (rate, s.freq, widthToQ (s.width, s.kind), s.kind); b.ear.tune (rate, s);
         b.peak.prepare (rate, s.kind == lowShelf ? 30.0 : std::max (30.0, s.freq / (s.kind == bell ? 2.5 : 1.0)));
-        // An FFT is blunt down there and narrow cuts ring, so in the lows a spectral band turns into a smooth one.
-        b.wide = s.mode == dynamic ? 1.0f : part (0.5f * std::log2 (480.0f / s.freq));
         for (int k = 0; k < Spectral::points; ++k) spectral.parts[i].share[(size_t) k] = part (shapeShare (s, Spectral::hz (k)));
     }
 
@@ -173,8 +176,13 @@ private:
             const int at = write + i;       // chunks never cross the end of the ring, since it is a whole number of hops
             ring[0][(size_t) at] = ring[0][(size_t) (at + size)] = l * gain; ring[1][(size_t) at] = ring[1][(size_t) (at + size)] = r * gain;
         }
+        for (int k = 0; k < 2; ++k)     // only when there is a band to look for
+        {
+            bool wants = false; for (auto& b : bands) wants = wants || (b.shape.used && b.shape.mode == Mode::spectral && b.shape.sidechain == (k == 1));
+            const auto* from = k == 1 ? other : ring; if (wants) spectral.hear (k, from[0].data() + write, from[1].data() + write, n);
+        }
         // A part of the song that is clearly louder than what it listened to: listen again.
-        if (! listening && everListened && loudness > 0 && 10 * std::log10 (loudness) > heardAt + 4) listen();
+        if (listens && ! listening && everListened && loudness > 0 && 10 * std::log10 (loudness) > heardAt + 4) listen();
 
         const int from = write + size - latency;
         for (int c = 0; c < 2; ++c) { std::copy_n (ring[c].data() + from, n, wet[c].data()); std::copy_n (wet[c].data(), n, dry[c].data()); }
@@ -227,7 +235,7 @@ private:
             if (((write + i) & 3) == 0)
             {
                 b.level = gainToDb (level);
-                b.wanted = b.wide * reach (b.level - b.threshold - (s.mode == dynamic ? 0 : Heard::spectralUnder), s.range);
+                b.wanted = s.mode == dynamic ? reach (b.level - b.threshold, s.range) : 0;
                 b.usual += (b.level - b.usual) * slow * 4; b.held += (b.change + b.most - b.held) * breath * 4;
             }
             b.change += (b.wanted - b.change) * (std::abs (b.wanted) > std::abs (b.change) ? b.up : b.down);
@@ -250,15 +258,14 @@ private:
         int channels[bandCount]; float strengths[bandCount]; bool looked[2] = {};
         for (int i = 0; i < bandCount; ++i)
         {
-            auto& b = bands[i]; const auto& s = b.shape; channels[i] = s.channel; strengths[i] = b.strength * (1 - b.wide);
-            const bool wants = b.wide < 1 && b.strength > 0;
+            auto& b = bands[i]; const auto& s = b.shape; channels[i] = s.channel; strengths[i] = b.strength;
+            const bool wants = s.mode == Mode::spectral && b.strength > 0;
             if (! wants && ! spectral.parts[i].busy) continue;
             const int source = s.sidechain ? 1 : 0; const auto* from = s.sidechain ? other : ring;
             if (! looked[source]) { spectral.look (source, from[0].data() + write, from[1].data() + write); looked[source] = true; }
             const auto each = [&] (float ms) { return 1 - (float) std::exp (-1000.0 * hop / (rate * ms)); };
             spectral.step (i, s, wants ? s.range : 0, std::min (1.1f, (b.level - b.threshold + 2) * 0.1f), each (b.attack), each (b.release));
             b.most = 0; for (float c : spectral.parts[i].cut) if (std::abs (c) > std::abs (b.most)) b.most = c;
-            b.most *= 1 - b.wide;
         }
         spectral.build (channels, strengths);
     }

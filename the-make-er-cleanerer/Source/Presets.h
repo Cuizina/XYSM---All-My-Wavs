@@ -13,8 +13,8 @@ struct Preset
 namespace PresetParts
 {
     // A band on automatic: everything that isn't named here follows from where it sits.
-    constexpr BandSettings band (float freq, int kind, float gain, float width, int mode = dynamic, float sharp = 0.5f, int channel = stereo)
-    { BandSettings b; b.used = true; b.freq = freq; b.kind = kind; b.gain = gain; b.width = width; b.mode = mode; b.sharp = sharp; b.channel = channel; return b; }
+    constexpr BandSettings band (float freq, int kind, float range, float width, int mode = dynamic, float sharp = 0.5f, int channel = stereo)
+    { BandSettings b; b.used = true; b.freq = freq; b.kind = kind; b.range = range; b.width = width; b.mode = mode; b.sharp = sharp; b.channel = channel; return b; }
     constexpr BandSettings none (float freq) { BandSettings b; b.freq = freq; return b; }
 }
 

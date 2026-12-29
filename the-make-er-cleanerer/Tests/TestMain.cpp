@@ -16,9 +16,9 @@ void check (bool ok, const juce::String& what) { std::cout << (ok ? "  ok    " :
 void note (const juce::String& what) { std::cout << "        " << what << std::endl; }
 juce::String f (double v, int d = 1) { return juce::String (v, d); }
 
-BandSettings band (float freq, int kind, float gain, float threshold = -20, int mode = dynamic)
+BandSettings band (float freq, int kind, float range, float threshold = -20, int mode = dynamic)
 {
-    BandSettings b; b.used = true; b.freq = freq; b.kind = kind; b.gain = gain; b.threshold = threshold; b.autoThreshold = false; b.mode = mode; return b;
+    BandSettings b; b.used = true; b.freq = freq; b.kind = kind; b.range = range; b.threshold = threshold; b.autoThreshold = false; b.mode = mode; return b;
 }
 Settings one (const BandSettings& b) { Settings s; s.bands[0] = b; return s; }
 Settings preset (int i) { Settings s; for (int b = 0; b < bandCount; ++b) s.bands[b] = presets[i].bands[b]; return s; }
@@ -31,7 +31,7 @@ void apply (CleanerProcessor& p, const Settings& s)
     for (int i = 0; i < bandCount; ++i)
     {
         const auto& b = s.bands[i];
-        const std::pair<const char*, float> all[] { { used, b.used }, { on, b.on }, { freq, b.freq }, { boost, b.boost }, { gain, b.gain }, { width, b.width }, { threshold, b.threshold }, { autoThreshold, b.autoThreshold }, { attack, b.attack },
+        const std::pair<const char*, float> all[] { { used, b.used }, { on, b.on }, { freq, b.freq }, { gain, b.gain }, { range, b.range }, { width, b.width }, { threshold, b.threshold }, { autoThreshold, b.autoThreshold }, { attack, b.attack },
             { autoAttack, b.autoAttack }, { release, b.release }, { autoRelease, b.autoRelease }, { mode, (float) b.mode }, { channel, (float) b.channel }, { kind, (float) b.kind }, { sharp, b.sharp } };
         for (auto [id, v] : all) set (p, idOf (i, id), v);
     }
@@ -135,9 +135,9 @@ void sound()
     }
     { const auto bass = sine (45, -6); check (std::abs (run (one (band (300, bell, -8, -26)), bass).change) < 0.5f, "a loud 45 Hz bass doesn't set off a band at 300 Hz"); }
     {
-        auto b = band (3000, bell, -4, 0); b.boost = 5; const auto quiet = sine (3000, -30), loud = sine (3000, -3); auto held = b; held.threshold = -24;
+        auto b = band (3000, bell, -4, 0); b.gain = 5; const auto quiet = sine (3000, -30), loud = sine (3000, -3); auto held = b; held.threshold = -24;
         const double up = change (quiet, run (one (b), quiet).out, 3000), soft = change (quiet, run (one (held), quiet).out, 3000), hard = change (loud, run (one (held), loud).out, 3000);
-        check (std::abs (up - 5) < 0.02 && std::abs (soft - 5) < 0.02 && hard > 0.95 && hard < 1.7, "a boost of 5 is always there (" + f (up, 2) + "), and a loud sound brings it down to " + f (hard, 2));
+        check (std::abs (up - 5) < 0.02 && std::abs (soft - 5) < 0.02 && hard > 0.95 && hard < 1.7, "a gain of 5 is always there (" + f (up, 2) + "), and a loud sound brings it down to " + f (hard, 2));
         b.mode = spectral; const double both = change (quiet, run (one (b), quiet).out, 3000); check (std::abs (both - 5) < 0.02, "also on a spectral band (" + f (both, 2) + ")");
     }
 
@@ -199,7 +199,7 @@ void listening()
     {
         CleanerProcessor q; q.usePreset (i); start (q); auto b = song; std::vector<float> d[bandCount];
         feed (q, b, 480, [&] (CleanerProcessor& c, int at) { if (at > 8 * sec) for (int k = 0; k < bandCount; ++k) d[k].push_back (c.live[(size_t) k].change); });
-        juce::String all; bool fits = true, finite = true; for (int k = 0; k < bandCount; ++k) { const auto& s = presets[i].bands[k]; if (! s.used) continue; std::sort (d[k].begin(), d[k].end()); all << "  " << f (d[k][d[k].size() / 2]) << "/" << f (d[k][0]); fits = fits && d[k][0] >= s.gain - 0.01f; }
+        juce::String all; bool fits = true, finite = true; for (int k = 0; k < bandCount; ++k) { const auto& s = presets[i].bands[k]; if (! s.used) continue; std::sort (d[k].begin(), d[k].end()); all << "  " << f (d[k][d[k].size() / 2]) << "/" << f (d[k][0]); fits = fits && d[k][0] >= s.range - 0.01f; }
         for (int n = 0; n < b.getNumSamples(); n += 7) finite = finite && std::isfinite (b.getSample (0, n)); check (fits && finite, juce::String (presets[i].name) + ":" + all);
     }
 }
@@ -218,23 +218,23 @@ void hosts()
     { Buffer mono (1, 2 * sec); mono.copyFrom (0, 0, sine (1000, -6), 0, 0, 2 * sec); const auto out = run (one (band (1000, bell, -6, -30)), mono).out; check (change (mono, out, 1000) < -4, "works on a mono track"); }
     {   // Turning, switching and moving while a tone plays: nothing may jump.
         const auto in = sine (400, -12, 4 * sec); auto jump = [] (const Buffer& b) { double m = 0; for (int i = 4800; i < b.getNumSamples() - 4800; ++i) m = std::max (m, (double) std::abs (b.getSample (0, i + 1) - 2 * b.getSample (0, i) + b.getSample (0, i - 1))); return m; };
-        auto s = one (band (400, bell, -8, -30)); s.bands[1] = band (450, bell, -6, -30, spectral); s.bands[1].boost = 2;
+        auto s = one (band (400, bell, -8, -30)); s.bands[1] = band (450, bell, -6, -30, spectral); s.bands[1].gain = 2;
         const auto out = run (s, in, sec, 480, [] (CleanerProcessor& p, int at)
         {
             using namespace ParamIDs; const int k = at / 4800; if (at % 4800 != 0) return;
             switch (k % 12) { case 1: p.put (0, on, 0); break; case 2: p.put (0, on, 1); break; case 3: p.put (0, mode, spectral); break; case 4: p.put (0, mode, dynamic); break; case 5: p.put (0, channel, mid); break; case 6: p.put (0, channel, stereo); break;
-                              case 7: p.put (0, freq, 900); break; case 8: p.put (0, freq, 400); break; case 9: p.put (0, kind, lowShelf); break; case 10: p.put (0, kind, bell); break; case 11: p.put (1, used, (float) (k / 12 % 2)); break; default: p.put (0, gain, k % 24 == 0 ? -12.0f : 6.0f); }
+                              case 7: p.put (0, freq, 900); break; case 8: p.put (0, freq, 400); break; case 9: p.put (0, kind, lowShelf); break; case 10: p.put (0, kind, bell); break; case 11: p.put (1, used, (float) (k / 12 % 2)); break; default: p.put (0, range, k % 24 == 0 ? -12.0f : 6.0f); }
         }).out;
         check (jump (out) < jump (in) * 2.5, "no clicks from switching and moving bands while it plays (" + f (jump (out) / jump (in), 2) + " times the tone's own bend)");
     }
     {
-        CleanerProcessor p; const auto s = rescue; apply (p, s); p.usePreset (0); p.put (1, ParamIDs::boost, 3); p.put (1, ParamIDs::gain, -9); check (p.presetChanged(), "a changed preset is marked");
+        CleanerProcessor p; const auto s = rescue; apply (p, s); p.usePreset (0); p.put (1, ParamIDs::gain, 3); p.put (1, ParamIDs::range, -9); check (p.presetChanged(), "a changed preset is marked");
         juce::MemoryBlock data; p.getStateInformation (data); CleanerProcessor q; q.setStateInformation (data.getData(), (int) data.getSize()); bool same = q.preset == p.preset;
         for (auto* a : p.getParameters()) same = same && std::abs (a->getValue() - q.getParameters()[a->getParameterIndex()]->getValue()) < 1e-4f; check (same, "everything is saved with the song");
     }
     {
         juce::Random r (9); Buffer wild (2, 2 * sec); for (int c = 0; c < 2; ++c) for (int i = 0; i < wild.getNumSamples(); ++i) wild.setSample (c, i, (r.nextFloat() * 2 - 1) * ((i / 6000) % 3 == 0 ? 8.0f : 0.001f));
-        auto s = rescue; for (auto& b : s.bands) { b.gain = -15; b.autoThreshold = false; b.threshold = -60; b.sharp = 1; } const auto out = run (s, wild).out; bool fine = true; for (int i = 0; i < out.getNumSamples(); ++i) fine = fine && std::isfinite (out.getSample (0, i)) && std::abs (out.getSample (0, i)) < 20; check (fine, "far too loud noise with everything at the end stays stable");
+        auto s = rescue; for (auto& b : s.bands) { b.range = -15; b.autoThreshold = false; b.threshold = -60; b.sharp = 1; } const auto out = run (s, wild).out; bool fine = true; for (int i = 0; i < out.getNumSamples(); ++i) fine = fine && std::isfinite (out.getSample (0, i)) && std::abs (out.getSample (0, i)) < 20; check (fine, "far too loud noise with everything at the end stays stable");
     }
     for (int i : { startPreset, 6 }) { CleanerProcessor p; p.usePreset (i); p.setPlayConfigDetails (2, 2, sec, 256); p.prepareToPlay (sec, 256); auto b = beat (8 * sec); const auto t = juce::Time::getMillisecondCounterHiRes(); feed (p, b, 256); const double load = (juce::Time::getMillisecondCounterHiRes() - t) / 80; check (load < 25, juce::String (presets[i].name) + " takes " + f (load) + "% of one processor core"); }
 }
@@ -252,17 +252,17 @@ void hands()
 
     check (! e.panel.isVisible() && ! e.graph.count(), "opens with nothing selected");
     drag (e.graph, at (2), {}); check (e.panel.isVisible() && e.panel.band == 2, "a click on a dot opens its panel");
-    { const auto was = p.band (2); drag (e.graph, at (2), { 60, 37 }); const auto b = p.band (2); check (std::abs (b.gain - was.gain + 2) < 0.05f && std::abs (Graph::x (b.freq) - Graph::x (was.freq) - 60) < 0.5f, "dragging the dot moves the frequency and how far it dips (" + f (b.freq, 0) + " Hz, " + f (b.gain) + " dB)"); }
+    { const auto was = p.band (2); drag (e.graph, at (2), { 60, 37 }); const auto b = p.band (2); check (std::abs (b.range - was.range + 2) < 0.05f && std::abs (Graph::x (b.freq) - Graph::x (was.freq) - 60) < 0.5f, "dragging the dot moves the frequency and how far it dips (" + f (b.freq, 0) + " Hz, " + f (b.range) + " dB)"); }
     { const auto was = at (0); drag (e.graph, was, { 0, 20 }); check (std::abs (at (0).y - was.y - 20) < 0.5f, "a shelf's dot stays under the mouse too"); }
     drag (e.graph, { 60, 40 }, {}); check (! e.panel.isVisible() && ! e.graph.count(), "a click on empty graph lets go");
     {
-        const float a = p.band (1).gain, b = p.band (2).gain, c = p.band (0).gain; const float x = at (1).x - 30, y = std::max (at (1).y, at (2).y) + 30;
+        const float a = p.band (1).range, b = p.band (2).range, c = p.band (0).range; const float x = at (1).x - 30, y = std::max (at (1).y, at (2).y) + 30;
         drag (e.graph, { x, 200 }, { at (2).x + 30 - x, y - 200 }); check (e.graph.count() == 2 && e.graph.has (1) && e.graph.has (2) && ! e.panel.isVisible(), "a box selects the bands inside it");
-        drag (e.graph, at (1), { 25, -18.5f }); check (std::abs (p.band (1).gain - a - 1) < 0.05f && std::abs (p.band (2).gain - b - 1) < 0.05f && p.band (0).gain == c && std::abs (p.band (1).freq - 255) < 1, "and they go up together, by the same amount");
-        drag (e.graph, at (1), { 0, 600 }); check (std::abs ((p.band (1).gain - p.band (2).gain) - (a - b)) < 0.05f, "and keep their distance at the end of the scale");
+        drag (e.graph, at (1), { 25, -18.5f }); check (std::abs (p.band (1).range - a - 1) < 0.05f && std::abs (p.band (2).range - b - 1) < 0.05f && p.band (0).range == c && std::abs (p.band (1).freq - 255) < 1, "and they go up together, by the same amount");
+        drag (e.graph, at (1), { 0, 600 }); check (std::abs ((p.band (1).range - p.band (2).range) - (a - b)) < 0.05f, "and keep their distance at the end of the scale");
     }
-    p.usePreset (startPreset); e.step (0); check (! p.presetChanged() && p.band (1).gain == -4.0f, "a preset puts everything back");
-    { const Point where (Graph::x (700), Graph::middle); e.graph.mouseDoubleClick (event (e.graph, where, where, M::leftButtonModifier, 2)); e.step (0); const auto b = p.band (4); check (b.used && std::abs (b.freq - 700) < 5 && b.gain == -4.0f && b.mode == dynamic && e.panel.band == 4, "a double-click on the line adds a band there"); }
+    p.usePreset (startPreset); e.step (0); check (! p.presetChanged() && p.band (1).range == -4.0f, "a preset puts everything back");
+    { const Point where (Graph::x (700), Graph::middle); e.graph.mouseDoubleClick (event (e.graph, where, where, M::leftButtonModifier, 2)); e.step (0); const auto b = p.band (4); check (b.used && std::abs (b.freq - 700) < 5 && b.range == -4.0f && b.mode == dynamic && e.panel.band == 4, "a double-click on the line adds a band there"); }
     { for (float hz : { 40.0f, 14000.0f }) { const Point w (Graph::x (hz), Graph::middle); e.graph.mouseDoubleClick (event (e.graph, w, w, M::leftButtonModifier, 2)); e.step (0); } int n = 0; for (int i = 0; i < bandCount; ++i) n += p.band (i).used; check (n == 6 && p.band (5).kind == lowShelf, "six at most"); }
     {
         const auto spot = at (4); e.graph.mouseDown (event (e.graph, spot, spot, M::rightButtonModifier, 1)); e.step (0); check (e.list.isVisible() && e.list.rows.size() == 13 && e.list.rows[0].ticked, "a right-click opens the list");
@@ -278,8 +278,8 @@ void hands()
         k.attack.setValue (0.8, juce::sendNotificationSync); e.step (0); check (! p.band (3).autoAttack && std::abs (k.attack.getValue() - 0.8) < 0.01, "moving it by hand turns automatic off");
         k.attack.onReset(); e.step (0); check (p.band (3).autoAttack, "a double-click turns it on again");
         k.autoRelease.onClick(); e.step (0); check (! p.band (3).autoRelease && std::abs (p.band (3).release / usualRelease (6000) - 1) < 0.03f, "off automatic with the button, it stays where it was");
-        k.boost.setValue (p.param (3, ParamIDs::boost).convertTo0to1 (6), juce::sendNotificationSync); e.step (0); check (std::abs (p.band (3).boost - 6) < 0.05f && p.band (3).gain == -4.0f, "Boost is separate from Gain");
-        const auto ring = e.graph.place ({ 3, true }); drag (e.graph, ring, { 0, 18.5f }); check (std::abs (p.band (3).boost - 4) < 0.1f, "and can be dragged on the graph by its ring");
+        k.gain.setValue (p.param (3, ParamIDs::gain).convertTo0to1 (6), juce::sendNotificationSync); e.step (0); check (std::abs (p.band (3).gain - 6) < 0.05f && p.band (3).range == -4.0f, "Gain is separate from Range");
+        const auto ring = e.graph.place ({ 3, true }); drag (e.graph, ring, { 0, 18.5f }); check (std::abs (p.band (3).gain - 4) < 0.1f, "and can be dragged on the graph by its ring");
         k.power.onClick(); e.step (0); check (! p.band (3).on, "the power button turns the band off");
     }
     { const auto to = [&] (float x) { const Point w (x, 15); e.presetBox.mouseDown (event (e.presetBox, w, w, M::leftButtonModifier, 1)); e.step (0); }; p.usePreset (startPreset); to (225); check (p.preset == 6, "the arrow goes to the next preset"); to (225); check (p.preset == 0, "and around"); to (120); check (e.list.isVisible() && e.list.rows.size() == 8, "the name opens the list"); e.list.setVisible (false); }
@@ -300,7 +300,7 @@ void pictures (const juce::File& folder)
         auto file = folder.getChildFile (name + ".png"); file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
     };
     snap ("open", 2); snap ("panel", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (4); });
-    snap ("boost", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (3, ParamIDs::boost, 3.5f); e.graph.select (8); });
+    snap ("gain", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (3, ParamIDs::gain, 3.5f); e.graph.select (8); });
     snap ("spectral", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.usePreset (6); e.graph.select (4); });
     snap ("presets", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.presetBox.onOpen(); });
     snap ("menu", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (4); e.graph.onMenu (2, e.graph.place ({ 2 })); });

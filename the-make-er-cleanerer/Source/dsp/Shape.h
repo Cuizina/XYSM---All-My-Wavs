@@ -8,7 +8,7 @@ enum Kind { bell, lowShelf, highShelf };
 struct BandSettings
 {
     bool used = false, on = true;
-    float freq = 1000, boost = 0, gain = -4, width = 1.8f, threshold = -24, attack = 20, release = 150, sharp = 0.5f;     // boost: always there. gain: how far it goes from there when it is loud
+    float freq = 1000, gain = 0, range = -4, width = 1.8f, threshold = -24, attack = 20, release = 150, sharp = 0.5f;     // gain: always there. range: how far it goes from there when it is loud
     bool autoThreshold = true, autoAttack = true, autoRelease = true;
     int mode = dynamic, channel = stereo, kind = bell;
 };

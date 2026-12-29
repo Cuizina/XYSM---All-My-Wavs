@@ -4,7 +4,7 @@
 #include "Spectral.h"
 
 // Up to six bands. A dynamic band turns its whole range down while that range is loud; a spectral band only turns down
-// what sticks out inside it. Without a boost, everything is flat until a band goes over its threshold.
+// what sticks out inside it. With Gain at 0, everything is flat until a band goes over its threshold.
 //
 // The sound is delayed by half an FFT (512 samples at 48 kHz), so that the spectral side looks at exactly what is about
 // to be heard, and fast bands can catch the very start of a hit.
@@ -104,8 +104,8 @@ private:
         else
         {
             s.used = t.used; s.on = t.on; s.autoThreshold = t.autoThreshold; s.threshold = t.threshold; s.autoAttack = t.autoAttack; s.autoRelease = t.autoRelease; s.attack = t.attack; s.release = t.release;
-            s.boost += (t.boost - s.boost) * move; if (std::abs (t.boost - s.boost) < 0.001f) s.boost = t.boost;
             s.gain += (t.gain - s.gain) * move; if (std::abs (t.gain - s.gain) < 0.001f) s.gain = t.gain;
+            s.range += (t.range - s.range) * move; if (std::abs (t.range - s.range) < 0.001f) s.range = t.range;
             s.sharp += (t.sharp - s.sharp) * move;
             if (s.freq != t.freq) { s.freq *= std::pow (t.freq / s.freq, move); if (std::abs (s.freq / t.freq - 1) < 0.0005f) s.freq = t.freq; changed = true; }
             if (s.width != t.width) { s.width += (t.width - s.width) * move; if (std::abs (s.width - t.width) < 0.002f) s.width = t.width; changed = true; }
@@ -188,12 +188,12 @@ private:
             if (((write + i) & 3) == 0)
             {
                 b.level = gainToDb (level);
-                b.wanted = b.wide * reach (b.level - b.threshold - (s.mode == dynamic ? 0 : Heard::spectralUnder), s.gain);
+                b.wanted = b.wide * reach (b.level - b.threshold - (s.mode == dynamic ? 0 : Heard::spectralUnder), s.range);
                 b.usual += (b.level - b.usual) * slow * 4; b.held += (b.change + b.most - b.held) * breath * 4;
             }
             b.change += (b.wanted - b.change) * (std::abs (b.wanted) > std::abs (b.change) ? b.up : b.down);
             if (std::abs (b.change) < 1.0e-4f && b.wanted == 0) b.change = 0;
-            const float change = (s.boost + b.change) * (b.was + (b.strength - b.was) * (float) (inHop % step + i + 1) / (float) step);
+            const float change = (s.gain + b.change) * (b.was + (b.strength - b.was) * (float) (inHop % step + i + 1) / (float) step);
             const auto now = b.filter.at (change);
             if (two) for (int c = 0; c < 2; ++c) wet[c][(size_t) i] = b.memory[c].next (now, wet[c][(size_t) i]);
             else
@@ -203,7 +203,7 @@ private:
                 wl += more; wr += s.channel == mid ? more : -more;
             }
         }
-        shown[(size_t) which] = { b.level, (b.change + b.most) * b.strength, (s.boost + b.change) * b.strength, b.threshold, b.attack, b.release };
+        shown[(size_t) which] = { b.level, (b.change + b.most) * b.strength, (s.gain + b.change) * b.strength, b.threshold, b.attack, b.release };
     }
 
     void listenClosely()        // once every hop
@@ -216,7 +216,7 @@ private:
             if (! wants && ! spectral.parts[i].busy) continue;
             if (! looked) { spectral.look (ring[0].data() + write, ring[1].data() + write); looked = true; }
             const auto each = [&] (float ms) { return 1 - (float) std::exp (-1000.0 * hop / (rate * ms)); };
-            spectral.step (i, s, wants ? s.gain : 0, std::min (1.1f, (b.level - b.threshold + 2) * 0.1f), each (b.attack), each (b.release));
+            spectral.step (i, s, wants ? s.range : 0, std::min (1.1f, (b.level - b.threshold + 2) * 0.1f), each (b.attack), each (b.release));
             b.most = 0; for (float c : spectral.parts[i].cut) if (std::abs (c) > std::abs (b.most)) b.most = c;
             b.most *= 1 - b.wide;
         }

@@ -46,8 +46,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanerProcessor::createLayo
         choice (idOf (i, channel), name + "Channel", { "Stereo", "Mid", "Side" }, b.channel);
         choice (idOf (i, kind), name + "Shape", { "Bell", "Low Shelf", "High Shelf" }, b.kind);
         number (idOf (i, freq), name + "Frequency", even (20, 20000), b.freq, pitch);
-        number (idOf (i, boost), name + "Boost", { -15, 15, 0.01f }, b.boost, plain (" dB", 1));
         number (idOf (i, gain), name + "Gain", { -15, 15, 0.01f }, b.gain, plain (" dB", 1));
+        number (idOf (i, range), name + "Range", { -15, 15, 0.01f }, b.range, plain (" dB", 1));
         number (idOf (i, threshold), name + "Threshold", { -60, 0, 0.01f }, b.threshold, plain (" dB", 1));
         button (idOf (i, autoThreshold), name + "Auto Threshold", b.autoThreshold);
         number (idOf (i, width), name + "Width", even (0.2f, 4), b.width, plain (" oct", 1));
@@ -65,9 +65,9 @@ BandSettings CleanerProcessor::band (int which) const
 {
     float v[ParamIDs::eachCount]; for (int i = 0; i < ParamIDs::eachCount; ++i) v[i] = bandValues[which][i]->load (std::memory_order_relaxed);
     BandSettings b;
-    b.used = v[0] > 0.5f; b.on = v[1] > 0.5f; b.freq = v[2]; b.gain = v[3]; b.width = v[4]; b.threshold = v[5]; b.autoThreshold = v[6] > 0.5f;
+    b.used = v[0] > 0.5f; b.on = v[1] > 0.5f; b.freq = v[2]; b.range = v[3]; b.width = v[4]; b.threshold = v[5]; b.autoThreshold = v[6] > 0.5f;
     b.attack = v[7]; b.autoAttack = v[8] > 0.5f; b.release = v[9]; b.autoRelease = v[10] > 0.5f;
-    b.mode = juce::roundToInt (v[11]); b.channel = juce::roundToInt (v[12]); b.kind = juce::roundToInt (v[13]); b.sharp = v[14]; b.boost = v[15];
+    b.mode = juce::roundToInt (v[11]); b.channel = juce::roundToInt (v[12]); b.kind = juce::roundToInt (v[13]); b.sharp = v[14]; b.gain = v[15];
     return b;
 }
 
@@ -88,7 +88,7 @@ void CleanerProcessor::put (int which, const char* id, float value)
 static void putAll (CleanerProcessor& p, int i, const BandSettings& b)
 {
     using namespace ParamIDs;
-    const float v[] = { (float) b.used, (float) b.on, b.freq, b.gain, b.width, b.threshold, (float) b.autoThreshold, b.attack, (float) b.autoAttack, b.release, (float) b.autoRelease, (float) b.mode, (float) b.channel, (float) b.kind, b.sharp, b.boost };
+    const float v[] = { (float) b.used, (float) b.on, b.freq, b.range, b.width, b.threshold, (float) b.autoThreshold, b.attack, (float) b.autoAttack, b.release, (float) b.autoRelease, (float) b.mode, (float) b.channel, (float) b.kind, b.sharp, b.gain };
     for (int k = 0; k < eachCount; ++k) p.put (i, each[k], v[k]);
 }
 
@@ -105,7 +105,7 @@ bool CleanerProcessor::presetChanged() const
     {
         const auto a = band (i); const auto& b = presets[preset].bands[i];
         if (a.used != b.used) return true;
-        if (a.used && (a.on != b.on || std::abs (a.freq / b.freq - 1) > 0.005f || std::abs (a.gain - b.gain) > 0.03f || std::abs (a.boost - b.boost) > 0.03f || std::abs (a.width - b.width) > 0.02f || std::abs (a.sharp - b.sharp) > 0.005f
+        if (a.used && (a.on != b.on || std::abs (a.freq / b.freq - 1) > 0.005f || std::abs (a.range - b.range) > 0.03f || std::abs (a.gain - b.gain) > 0.03f || std::abs (a.width - b.width) > 0.02f || std::abs (a.sharp - b.sharp) > 0.005f
                        || a.mode != b.mode || a.channel != b.channel || a.kind != b.kind || ! a.autoThreshold || ! a.autoAttack || ! a.autoRelease)) return true;
     }
     return false;

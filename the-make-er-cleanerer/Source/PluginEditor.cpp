@@ -226,9 +226,9 @@ void Moving::step (CleanerProcessor& p, double seconds)
     for (int i = 0; i < bandCount; ++i)
     {
         bands[i] = p.band (i); const auto& l = p.live[(size_t) i]; const auto& b = bands[i];
-        const float boost = b.used && b.on ? b.boost : 0;
+        const float gain = b.used && b.on ? b.gain : 0;
         follow (change[i], quiet ? 0 : l.change.load());
-        bell[i] = boost + [&] { float d = bell[i] - boost; follow (d, quiet ? 0 : l.bell - boost); return std::abs (d) < 0.005f ? 0.0f : d; }();
+        bell[i] = gain + [&] { float d = bell[i] - gain; follow (d, quiet ? 0 : l.bell - gain); return std::abs (d) < 0.005f ? 0.0f : d; }();
         const float to = quiet ? -90.0f : l.level.load(); level[i] = to > level[i] ? to : level[i] + (to - level[i]) * glide (90);
     }
     for (int i = 0; i < Spectral::points; ++i) follow (cut[(size_t) i], quiet ? 0 : p.cut[(size_t) i].load (std::memory_order_relaxed));
@@ -257,7 +257,7 @@ GraphView::GraphView (CleanerProcessor& p, Moving& m) : proc (p), moving (m) { s
 Point GraphView::place (Dot d) const
 {
     const auto b = proc.band (d.band);
-    const float db = d.ring ? b.boost : b.boost + b.gain;
+    const float db = d.ring ? b.gain : b.gain + b.range;
     return { Graph::x (b.freq), juce::jlimit (12.0f, Graph::height - 12, Graph::y (b.kind == bell ? db : db * 0.5f)) };     // a shelf is halfway at its frequency
 }
 
@@ -269,7 +269,7 @@ GraphView::Dot GraphView::dotAt (Point p) const
         const auto b = proc.band (i); if (! b.used) continue;
         for (bool ring : { false, true })
         {
-            if (ring && ! (only() == i && std::abs (b.boost) > 0.05f)) continue;
+            if (ring && ! (only() == i && std::abs (b.gain) > 0.05f)) continue;
             const float d = place ({ i, ring }).getDistanceFrom (p) + (ring ? 3.0f : has (i) ? -2.0f : 0.0f);
             if (d < nearest) { nearest = d; best = { i, ring }; }
         }
@@ -293,7 +293,7 @@ int GraphView::add (Point p)
         if (proc.band (i).used) continue;
         using namespace ParamIDs;
         const float hz = juce::jlimit (20.0f, 20000.0f, Graph::hz (p.x)); BandSettings b; b.freq = hz; b.kind = hz < 60 ? lowShelf : hz > 11000 ? highShelf : bell;
-        const std::pair<const char*, float> all[] { { on, 1 }, { mode, dynamic }, { channel, stereo }, { kind, (float) b.kind }, { freq, hz }, { boost, 0 }, { gain, b.gain }, { width, b.width }, { sharp, b.sharp }, { autoThreshold, 1 }, { autoAttack, 1 }, { autoRelease, 1 }, { used, 1 } };
+        const std::pair<const char*, float> all[] { { on, 1 }, { mode, dynamic }, { channel, stereo }, { kind, (float) b.kind }, { freq, hz }, { gain, 0 }, { range, b.range }, { width, b.width }, { sharp, b.sharp }, { autoThreshold, 1 }, { autoAttack, 1 }, { autoRelease, 1 }, { used, 1 } };
         for (auto [id, v] : all) proc.put (i, id, v);
         select (1u << i);
         return i;
@@ -313,7 +313,7 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isShiftDown() || e.mods.isCommandDown()) { select (selected ^ (1u << d.band)); return; }
     if (! wasSelected) select (1u << d.band);
     grabbed = d; point (d); offset = place (d) - e.position; grabbedDb = Graph::db (place (d).y);
-    for (int i = 0; i < bandCount; ++i) gains[i] = proc.band (i).gain;
+    for (int i = 0; i < bandCount; ++i) ranges[i] = proc.band (i).range;
 }
 
 void GraphView::mouseDrag (const juce::MouseEvent& e)
@@ -333,21 +333,21 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
     {
         moved = true;
         if (count() == 1) p.beginChangeGesture();
-        for (int i = 0; i < bandCount; ++i) if (has (i)) proc.param (i, grabbed.ring ? boost : gain).beginChangeGesture();
+        for (int i = 0; i < bandCount; ++i) if (has (i)) proc.param (i, grabbed.ring ? gain : range).beginChangeGesture();
     }
     const auto to = e.position + offset; const auto b = proc.band (grabbed.band);
     const float twice = b.kind == bell ? 1.0f : 2.0f, by = (Graph::db (to.y) - grabbedDb) * twice;
     if (count() == 1)
     {
         p.setValueNotifyingHost (p.convertTo0to1 (juce::jlimit (20.0f, 20000.0f, Graph::hz (to.x))));
-        auto& g = proc.param (grabbed.band, grabbed.ring ? boost : gain);
-        g.setValueNotifyingHost (g.convertTo0to1 (juce::jlimit (-15.0f, 15.0f, grabbed.ring ? grabbedDb * twice + by : gains[grabbed.band] + by)));
+        auto& g = proc.param (grabbed.band, grabbed.ring ? gain : range);
+        g.setValueNotifyingHost (g.convertTo0to1 (juce::jlimit (-15.0f, 15.0f, grabbed.ring ? grabbedDb * twice + by : ranges[grabbed.band] + by)));
         return;
     }
     // Several: all by the same amount, and none past the end, so they keep their distance.
-    float least = -30, most = 30; for (int i = 0; i < bandCount; ++i) if (has (i)) { least = std::max (least, -15 - gains[i]); most = std::min (most, 15 - gains[i]); }
+    float least = -30, most = 30; for (int i = 0; i < bandCount; ++i) if (has (i)) { least = std::max (least, -15 - ranges[i]); most = std::min (most, 15 - ranges[i]); }
     const float all = juce::jlimit (least, most, by);
-    for (int i = 0; i < bandCount; ++i) if (has (i)) { auto& g = proc.param (i, gain); g.setValueNotifyingHost (g.convertTo0to1 (gains[i] + all)); }
+    for (int i = 0; i < bandCount; ++i) if (has (i)) { auto& g = proc.param (i, range); g.setValueNotifyingHost (g.convertTo0to1 (ranges[i] + all)); }
 }
 
 void GraphView::mouseUp (const juce::MouseEvent&)
@@ -356,7 +356,7 @@ void GraphView::mouseUp (const juce::MouseEvent&)
     if (grabbed.band >= 0 && moved)
     {
         if (count() == 1) proc.param (grabbed.band, freq).endChangeGesture();
-        for (int i = 0; i < bandCount; ++i) if (has (i)) proc.param (i, grabbed.ring ? boost : gain).endChangeGesture();
+        for (int i = 0; i < bandCount; ++i) if (has (i)) proc.param (i, grabbed.ring ? gain : range).endChangeGesture();
     }
     else if (grabbed.band >= 0 && wasSelected && count() > 1) select (1u << grabbed.band);       // a click on one of several picks just that one
     grabbed = {}; boxing = false; box = {};
@@ -366,7 +366,7 @@ void GraphView::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu()) return;
     const auto d = dotAt (e.position);
-    if (d.band < 0) add (e.position); else proc.put (d.band, d.ring ? ParamIDs::boost : ParamIDs::gain, d.ring ? 0.0f : BandSettings().gain);
+    if (d.band < 0) add (e.position); else proc.put (d.band, d.ring ? ParamIDs::gain : ParamIDs::range, d.ring ? 0.0f : BandSettings().range);
     boxing = false; grabbed = {};
 }
 
@@ -422,12 +422,12 @@ void GraphView::paint (juce::Graphics& g)
     for (int pass = 0; pass < 2; ++pass) for (int b = 0; b < bandCount; ++b)
     {
         const auto& s = moving.bands[b]; const bool picked = has (b); if (! s.used || picked != (pass == 1)) continue;
-        Curve still {}, reach; for (int i = 0; i < n; ++i) { if (s.boost != 0) still[(size_t) i] = shapeDb (s, s.boost, hz[(size_t) i]); reach[(size_t) i] = shapeDb (s, s.boost + s.gain, hz[(size_t) i]); }
+        Curve still {}, reach; for (int i = 0; i < n; ++i) { if (s.gain != 0) still[(size_t) i] = shapeDb (s, s.gain, hz[(size_t) i]); reach[(size_t) i] = shapeDb (s, s.gain + s.range, hz[(size_t) i]); }
         const float seen = s.on ? 1.0f : 0.25f; const auto c = Look::bands[b];
         auto edge = line (reach), area = edge; for (int i = n; --i >= 0;) area.lineTo ((float) (i * step), Graph::y (still[(size_t) i])); area.closeSubPath();
         g.setColour (c.withAlpha ((picked ? 0.46f : 0.26f) * seen)); g.fillPath (area);
         g.setColour (c.withAlpha ((picked ? 0.95f : 0.5f) * seen)); g.strokePath (edge, juce::PathStrokeType (picked ? 1.8f : 1.2f));
-        if (s.boost != 0) { g.setColour (c.withAlpha ((picked ? 0.8f : 0.45f) * seen)); g.strokePath (line (still), juce::PathStrokeType (1.2f)); }
+        if (s.gain != 0) { g.setColour (c.withAlpha ((picked ? 0.8f : 0.45f) * seen)); g.strokePath (line (still), juce::PathStrokeType (1.2f)); }
     }
 
     g.setColour (Look::edge.withAlpha (0.45f)); g.fillRect (Rect (0, Graph::middle - 0.6f, Graph::width, 1.2f));
@@ -443,7 +443,7 @@ void GraphView::paint (juce::Graphics& g)
         if (s.on) for (int i = 4; i > 0; --i) { g.setColour (c.withAlpha (0.10f)); g.fillEllipse (Rect (2 * r + 4 * (float) i, 2 * r + 4 * (float) i).withCentre (at)); }
         if (picked) { g.setColour (c); g.drawEllipse (Rect (34, 34).withCentre (at), 1.6f); }
         g.setColour (c); g.fillEllipse (Rect (2 * r, 2 * r).withCentre (at)); g.setColour (Look::bright); g.drawEllipse (Rect (2 * r, 2 * r).withCentre (at), 2);
-        if (one == b && std::abs (s.boost) > 0.05f)      // the ring that moves the boost
+        if (one == b && std::abs (s.gain) > 0.05f)      // the ring that moves the gain
         {
             const auto ring = Rect (15, 15).withCentre (place ({ b, true })).expanded (hot.ring && hot.band == b ? 1.5f : 0);
             g.setColour (Look::well); g.fillEllipse (ring); g.setColour (c); g.drawEllipse (ring, 2.6f);
@@ -456,7 +456,7 @@ void GraphView::paint (juce::Graphics& g)
         const auto& s = moving.bands[told]; const bool ring = grabbed.band >= 0 ? grabbed.ring : hot.ring; const auto at = place ({ told, ring });
         const Rect tag = Rect (140, 24).withCentre ({ juce::jlimit (112.0f, Graph::width - 76, at.x), at.y > 46 ? at.y - 33 : at.y + 33 });
         g.setColour (rgb (0x052234).withAlpha (0.92f)); g.fillRoundedRectangle (tag, 7); g.setColour (Look::bands[told].withAlpha (0.7f)); g.drawRoundedRectangle (tag, 7, 1);
-        g.setColour (Look::words); g.setFont (Look::font (11)); g.drawText (pitch (s.freq) + "    " + decibels (ring ? s.boost : s.gain, true) + " dB", tag, Align::centred, false);
+        g.setColour (Look::words); g.setFont (Look::font (11)); g.drawText (pitch (s.freq) + "    " + decibels (ring ? s.gain : s.range, true) + " dB", tag, Align::centred, false);
     }
     if (boxing && (box.getWidth() > 2 || box.getHeight() > 2)) { g.setColour (Look::mint.withAlpha (0.10f)); g.fillRect (box); g.setColour (Look::change.withAlpha (0.7f)); g.drawRect (box, 1.1f); }
 }
@@ -469,8 +469,8 @@ PanelView::PanelView (CleanerProcessor& p, Moving& m)
       autoRelease (SmallButton::automatic, "Automatic release", "Picks the release from where the band sits: slow for lows, fast for highs."),
       mode ({ "Dynamic", "Spectral" }, "Dynamic turns the whole area down when it gets loud. Spectral only turns down what sticks out in it."),
       channel ({ "Stereo", "Mid", "Side" }, "Stereo is everything, Mid is the center of the mix, Side is only what is wide."),
-      boost (Fader::small, "Boost", "A steady boost or cut. It is always there, also when nothing is loud."),
-      gain (Fader::small, "Gain", "How far the band can move when the sound gets loud. Below the middle it dips, above it lifts."),
+      gain (Fader::small, "Gain", "Turns this part of the sound up or down, all the time, like a normal EQ."),
+      range (Fader::small, "Range", "How far the band can move when it gets loud. Below the middle it dips, above it lifts."),
       threshold (Fader::small, "Threshold", "Lower catches more. The band starts to work when its meter goes over this line."),
       width (Fader::across, "Width", "How much of the sound around it the band takes along."),
       sharp (Fader::across, "Sharpness", "How narrow the cuts of a Spectral band are. Low is smooth and wide, high picks out single tones."),
@@ -479,9 +479,9 @@ PanelView::PanelView (CleanerProcessor& p, Moving& m)
       proc (p), moving (m)
 {
     using namespace ParamIDs;
-    knobs = { { &boost, ParamIDs::boost, nullptr, {} }, { &gain, ParamIDs::gain, nullptr, {} }, { &threshold, ParamIDs::threshold, ParamIDs::autoThreshold, {} }, { &width, ParamIDs::width, nullptr, {} },
+    knobs = { { &gain, ParamIDs::gain, nullptr, {} }, { &range, ParamIDs::range, nullptr, {} }, { &threshold, ParamIDs::threshold, ParamIDs::autoThreshold, {} }, { &width, ParamIDs::width, nullptr, {} },
               { &sharp, ParamIDs::sharp, nullptr, {} }, { &attack, ParamIDs::attack, ParamIDs::autoAttack, {} }, { &release, ParamIDs::release, ParamIDs::autoRelease, {} } };
-    for (auto* f : { &boost, &gain }) f->getProperties().set ("twoWay", true);
+    for (auto* f : { &gain, &range }) f->getProperties().set ("twoWay", true);
     for (auto& k : knobs)
     {
         addAndMakeVisible (*k.fader);
@@ -489,7 +489,7 @@ PanelView::PanelView (CleanerProcessor& p, Moving& m)
         f->onDragStart = [this, id] { param (id).beginChangeGesture(); };
         f->onDragEnd = [this, id] { param (id).endChangeGesture(); };
         f->onValueChange = [this, id, automatic, f] { param (id).setValueNotifyingHost ((float) f->getValue()); if (automatic != nullptr) proc.put (band, automatic, 0); refresh(); };
-        f->onReset = [this, id, automatic] { if (automatic != nullptr) proc.put (band, automatic, 1); else { auto& q = param (id); proc.put (band, id, juce::String (id) == ParamIDs::boost ? 0.0f : juce::String (id) == ParamIDs::gain ? BandSettings().gain : juce::String (id) == ParamIDs::sharp ? BandSettings().sharp : juce::String (id) == ParamIDs::width ? BandSettings().width : q.convertFrom0to1 (q.getDefaultValue())); } refresh(); };
+        f->onReset = [this, id, automatic] { if (automatic != nullptr) proc.put (band, automatic, 1); else { auto& q = param (id); proc.put (band, id, juce::String (id) == ParamIDs::gain ? 0.0f : juce::String (id) == ParamIDs::range ? BandSettings().range : juce::String (id) == ParamIDs::sharp ? BandSettings().sharp : juce::String (id) == ParamIDs::width ? BandSettings().width : q.convertFrom0to1 (q.getDefaultValue())); } refresh(); };
     }
     auto flip = [this] (SmallButton& b, const char* id, juce::Slider* f, const char* value)
     {
@@ -505,7 +505,7 @@ PanelView::PanelView (CleanerProcessor& p, Moving& m)
     setSize (980, 172);
     power.setBounds (49, 38, 38, 38); mode.setBounds (100, 43, 190, 28); channel.setBounds (20, 107, 270, 28); close.setBounds (948, 8, 24, 24);
     auto upright = [] (Fader& f, int x) { f.setBounds (x - 15, 32, 30, 108); };
-    upright (boost, 352); upright (gain, 430); upright (threshold, 508);
+    upright (gain, 352); upright (range, 430); upright (threshold, 508);
     autoThreshold.setBounds (556, 145, 36, 16);
     auto flat = [] (Fader& f, int x, int y) { f.setBounds (x - 6, y - 11, 162, 22); };
     flat (width, 632, 66); flat (sharp, 808, 66); flat (attack, 632, 134); flat (release, 808, 134);
@@ -531,7 +531,7 @@ void PanelView::refresh()
         if (! k.fader->isMouseButtonDown() && std::abs (k.fader->getValue() - v) > 1.0e-4) k.fader->setValue (v, juce::dontSendNotification);
         const bool lit = now.on && (k.fader != &sharp || now.mode == spectral); if (k.fader->lit != lit) { k.fader->lit = lit; k.fader->repaint(); }
         const float real = p.convertFrom0to1 (k.fader->isMouseButtonDown() ? p.getValue() : v);
-        const auto text = k.fader == &boost || k.fader == &gain ? decibels (real, true) + " dB" : k.fader == &threshold ? minus (juce::String (juce::roundToInt (real))) + " dB"
+        const auto text = k.fader == &gain || k.fader == &range ? decibels (real, true) + " dB" : k.fader == &threshold ? minus (juce::String (juce::roundToInt (real))) + " dB"
                         : k.fader == &attack ? juce::String (real, real < 10 ? 1 : 0) + " ms" : k.fader == &release ? juce::String (juce::roundToInt (real)) + " ms"
                         : p.getText (p.convertTo0to1 (real), 0);
         if (text != k.text) { k.text = text; changed = true; }
@@ -553,8 +553,8 @@ void PanelView::paint (juce::Graphics& g)
 
     auto text = [this] (const Fader& f) { for (auto& k : knobs) if (k.fader == &f) return k.text; return juce::String(); };
     const float seen = now.on ? 1.0f : 0.5f; const auto quiet = Look::quiet.withAlpha (seen), bright = Look::words.withAlpha (seen);
-    words (g, 352, 20, 10.4f, "Boost", quiet); words (g, 352, 153, 11.5f, text (boost), bright);
-    words (g, 430, 20, 10.4f, "Gain", quiet); words (g, 430, 153, 11.5f, text (gain), bright);
+    words (g, 352, 20, 10.4f, "Gain", quiet); words (g, 352, 153, 11.5f, text (gain), bright);
+    words (g, 430, 20, 10.4f, "Range", quiet); words (g, 430, 153, 11.5f, text (range), bright);
     words (g, 540, 20, 10.4f, "Threshold", quiet); words (g, 518, 153, 11.5f, text (threshold), bright);
     struct Row { const Fader& f; const char* name; float x, y; };
     for (const auto& w : { Row { width, "Width", 632, 44 }, { sharp, "Sharpness", 808, 44 }, { attack, "Attack", 632, 112 }, { release, "Release", 808, 112 } })

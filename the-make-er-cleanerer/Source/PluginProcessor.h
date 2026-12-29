@@ -8,10 +8,10 @@ namespace ParamIDs
 {
     inline constexpr const char *input = "input", *mix = "mix", *output = "output", *difference = "difference";
     // Every band has its own set: "1freq", "2freq" and so on.
-    inline constexpr const char *used = "used", *on = "on", *freq = "freq", *gain = "gain", *width = "width", *threshold = "threshold",
+    inline constexpr const char *used = "used", *on = "on", *freq = "freq", *range = "range", *width = "width", *threshold = "threshold",
         *autoThreshold = "autoThreshold", *attack = "attack", *autoAttack = "autoAttack", *release = "release", *autoRelease = "autoRelease",
-        *mode = "mode", *channel = "channel", *kind = "kind", *sharp = "sharp", *boost = "boost";
-    inline constexpr const char* each[] = { used, on, freq, gain, width, threshold, autoThreshold, attack, autoAttack, release, autoRelease, mode, channel, kind, sharp, boost };
+        *mode = "mode", *channel = "channel", *kind = "kind", *sharp = "sharp", *gain = "gain";
+    inline constexpr const char* each[] = { used, on, freq, range, width, threshold, autoThreshold, attack, autoAttack, release, autoRelease, mode, channel, kind, sharp, gain };
     inline constexpr int eachCount = (int) std::size (each);
     inline juce::String idOf (int which, const char* id) { return juce::String (which + 1) + id; }
 }

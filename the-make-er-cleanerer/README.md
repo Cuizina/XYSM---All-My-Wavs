@@ -14,8 +14,8 @@ dips, by 4 dB at most.
 | Right-click a dot | Dynamic or Spectral, Stereo, Mid or Side, the shape, on or off, remove. |
 | Click a dot | Opens the panel with everything else. |
 | Dynamic, Spectral | Dynamic turns the whole band down while it is loud. Spectral only turns down what sticks out in it. |
-| Boost | A steady boost or cut. The dip starts from there. |
-| Gain | How far the band goes when it is loud: down to dip, up to lift. |
+| Gain | Turns that part up or down, all the time. The dip starts from there. |
+| Range | How far the band goes when it is loud: down to dip, up to lift. |
 | Threshold | Where it starts, next to the band's own level. |
 | Sharpness | How narrow the cuts of a Spectral band are. |
 | Attack, Release | How quickly it goes down and comes back. |
@@ -27,7 +27,7 @@ dips, by 4 dB at most.
 The white line is what it is doing right now. The colored areas are how far each band can go.
 
 ## How it sounds the way it does
-- **Nothing happens without a reason.** Below the thresholds, and without a boost, every sample passes through bit for bit.
+- **Nothing happens without a reason.** Below the thresholds, and with Gain at 0, every sample passes through bit for bit.
 - **It listens, then holds.** A new one listens to 6 seconds of sound (silence doesn't count) and sets each threshold from
   the loud moments there. A range that sticks out of a balanced mix gets a lower one. After that they stay, so the sound is
   the same every time you play it. Only a part that is much louder than what it heard makes it listen again.

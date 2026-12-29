@@ -122,7 +122,7 @@ struct GraphView : juce::Component, Explained
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     struct Dot { int band = -1; bool ring = false; bool operator== (const Dot& o) const { return band == o.band && ring == o.ring; } };
-    Point place (Dot) const;                    // the dot shows how far a band can go; the ring, where its boost is
+    Point place (Dot) const;                    // the dot shows how far a band can go; the ring, where its gain is
     Dot dotAt (Point) const;
     int add (Point);
     void select (juce::uint32 which);           // one bit for each band
@@ -141,7 +141,7 @@ private:
     Moving& moving;
     Dot hot, grabbed;
     Point offset;                               // from the mouse to the middle of the dot
-    float gains[bandCount] = {}, grabbedDb = 0;
+    float ranges[bandCount] = {}, grabbedDb = 0;
     bool moved = false, boxing = false, wasSelected = false;
     Rect box;
     juce::uint32 before = 0;
@@ -158,7 +158,7 @@ struct PanelView : juce::Component
     int band = -1;
     SmallButton power, close, autoThreshold, autoAttack, autoRelease;
     Choice mode, channel;
-    Fader boost, gain, threshold, width, sharp, attack, release;
+    Fader gain, range, threshold, width, sharp, attack, release;
 
 private:
     struct Knob { Fader* fader; const char *id, *automatic; juce::String text; };

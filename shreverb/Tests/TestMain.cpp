@@ -1,4 +1,5 @@
 // Offline checks. Run without arguments for the sound checks, or with a folder name to also draw the window into it.
+// Anything after the folder puts small copies of the pictures in the log as well, as text (base64), for when only the log can be read.
 #include <iomanip>
 #include <iostream>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -208,7 +209,7 @@ void hosts()
     { Rig r; r.only (0, true).with ("shadeOn", 1).with ("sheenOn", 1); auto b = noise (0.2, 48000, 0.5f); r.run (b); r.reset(); auto after = silence (1, 48000); r.run (after); check (juce::exactlyEqual (after.getMagnitude (0, after.getNumSamples()), 0.0f), "nothing is left over after the host resets it"); }
 }
 
-void pictures (const juce::File& folder)
+void pictures (const juce::File& folder, bool inLog)
 {
     title ("The window");
     folder.createDirectory();
@@ -220,9 +221,9 @@ void pictures (const juce::File& folder)
         ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); save (e, juce::String (ID::roomNames[t]));
         {
             // What reaches the screen has to be what was drawn: compared in a grid over the whole window, away from the words.
-            const auto shown = snapshot (e, 1.3333f), drawn = juce::SoftwareImageType().convert (e.light.render (e.scene, (float) shown.getWidth() / Plan::wide)); std::cout << "OPAQUE " << e.isOpaque() << " " << shown.getBounds().toString() << " " << drawn.getBounds().toString() << std::endl;
+            const auto shown = snapshot (e, 1.3333f), drawn = juce::SoftwareImageType().convert (e.light.render (e.scene, (float) shown.getWidth() / Plan::wide));
             const auto show = [] (const juce::Image& i, const char* name) { juce::MemoryOutputStream m; juce::JPEGImageFormat j; j.setQuality (0.6f); const auto soft = juce::SoftwareImageType().convert (i); juce::Image small (juce::Image::RGB, 500, 313, true, juce::SoftwareImageType()); { juce::Graphics g (small); g.drawImage (soft, small.getBounds().toFloat()); } j.writeImageToStream (small, m); std::cout << "PICTURE " << name << " " << juce::Base64::toBase64 (m.getData(), m.getDataSize()) << std::endl; };
-            show (shown, "shown"); show (drawn, "drawn");
+            if (inLog) { show (shown, "shown"); show (drawn, "drawn"); }
             int same = 0, all = 0; float least = 1, most = 0; for (int y = 160; y < shown.getHeight(); y += 40) for (int x = 20; x < shown.getWidth(); x += 40) { const auto a = shown.getPixelAt (x, y), b = drawn.getPixelAt (x, y); ++all; same += std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()) < 40; least = std::min (least, a.getBrightness()); most = std::max (most, a.getBrightness()); }
             check (same > all * 9 / 10 && most - least > 0.15f, juce::String (ID::roomNames[t]) + ": the window shows the picture (" + juce::String (same) + " of " + juce::String (all) + " places, brightness " + juce::String (least, 2) + " to " + juce::String (most, 2) + ")");
         }
@@ -241,7 +242,7 @@ void pictures (const juce::File& folder)
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
+    if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
     else { dry(); lengths(); presetsPlay(); ducking(); presence(); droning(); hosts(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;

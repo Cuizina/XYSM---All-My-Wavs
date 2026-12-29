@@ -1,0 +1,59 @@
+#pragma once
+#include <array>
+
+// Every reverb has its own list. Picking one only touches that reverb, so they mix and match.
+struct Preset
+{
+    const char *name, *use;
+    float seconds, color, duck, move, presence, mix;        // color: 0 warm, 1 cold
+    float sheen = 0; bool duckReverbs = false;              // Sheen only
+};
+
+inline constexpr int presetCount = 13;
+inline constexpr std::array<Preset, presetCount> presets[3] = {
+    {{  // Shadow. The first one is what the plug-in opens with.
+        { "Vocal Plate",    "the classic, right behind a voice",    0.75f, 0.55f, 0.20f, 0.35f, 0.35f, 0.40f },
+        { "Short Plate",    "a voice that has to stay up front",    0.38f, 0.60f, 0.10f, 0.30f, 0.45f, 0.42f },
+        { "Dark Plate",     "soft and warm, takes the edge off",    0.95f, 0.18f, 0.20f, 0.40f, 0.30f, 0.44f },
+        { "Bright Plate",   "air and shine on a voice",             0.90f, 0.82f, 0.25f, 0.40f, 0.30f, 0.36f },
+        { "Rap Vocal",      "so tight you only notice it when it's off", 0.22f, 0.50f, 0.15f, 0.25f, 0.60f, 0.42f },
+        { "Slapback",       "one quick bounce off a hard wall",     0.12f, 0.55f, 0.00f, 0.10f, 0.95f, 0.50f },
+        { "Drum Room",      "glues a kit together",                 0.45f, 0.42f, 0.00f, 0.25f, 0.70f, 0.42f },
+        { "Snare Plate",    "a fat tail on snares and claps",       1.05f, 0.62f, 0.10f, 0.30f, 0.60f, 0.46f },
+        { "Tight Room",     "small, dry and close",                 0.18f, 0.40f, 0.00f, 0.20f, 0.50f, 0.46f },
+        { "Tile Bathroom",  "hard and bright, sing in the shower",  0.65f, 0.95f, 0.00f, 0.15f, 0.55f, 0.44f },
+        { "Wood Room",      "warm walls for guitars and keys",      0.32f, 0.22f, 0.00f, 0.30f, 0.40f, 0.46f },
+        { "Small Chamber",  "smooth and full, good on anything",    0.60f, 0.38f, 0.10f, 0.45f, 0.25f, 0.42f },
+        { "Ambience",       "just air, you feel it more than hear it", 0.28f, 0.68f, 0.00f, 0.45f, 0.10f, 0.40f },
+    }},
+    {{  // Shade
+        { "Vocal Hall",     "big and smooth behind a voice",        2.1f, 0.48f, 0.45f, 0.45f, 0.30f, 0.38f },
+        { "Lead Vocal",     "opens up between the words",           1.6f, 0.55f, 0.70f, 0.40f, 0.45f, 0.42f },
+        { "Ballad Vocal",   "long, warm and emotional",             3.4f, 0.36f, 0.50f, 0.55f, 0.25f, 0.40f },
+        { "Backing Vocals", "wide, and sits behind the lead",       2.4f, 0.40f, 0.10f, 0.65f, 0.10f, 0.48f },
+        { "Warm Hall",      "soft highs, full lows",                2.3f, 0.22f, 0.25f, 0.45f, 0.20f, 0.44f },
+        { "Concert Hall",   "a real stage with real distance",      2.8f, 0.52f, 0.20f, 0.40f, 0.20f, 0.42f },
+        { "Bright Hall",    "lush and open",                        2.6f, 0.80f, 0.30f, 0.60f, 0.20f, 0.36f },
+        { "Dark Hall",      "deep and moody",                       3.8f, 0.10f, 0.30f, 0.50f, 0.20f, 0.48f },
+        { "Chamber",        "dense and even",                       1.3f, 0.45f, 0.20f, 0.30f, 0.35f, 0.42f },
+        { "Studio Room",    "a good live room",                     0.7f, 0.46f, 0.00f, 0.25f, 0.45f, 0.44f },
+        { "Drum Hall",      "huge drums that stay punchy",          1.5f, 0.55f, 0.45f, 0.30f, 0.65f, 0.40f },
+        { "Church",         "stone walls and a high ceiling",       5.0f, 0.42f, 0.30f, 0.40f, 0.15f, 0.42f },
+        { "80s Hall",       "glossy, chorused and wide",            2.0f, 0.70f, 0.25f, 0.90f, 0.35f, 0.42f },
+    }},
+    {{  // Sheen
+        { "Cathedral",      "endless stone, with a little light",   7.5f, 0.50f, 0.35f, 0.40f, 0.20f, 0.42f, 0.25f, false },
+        { "Vocal Halo",     "glows around a voice, waits its turn", 5.0f, 0.60f, 0.75f, 0.45f, 0.30f, 0.38f, 0.45f, true },
+        { "Angel Choir",    "every note becomes a choir",           9.0f, 0.64f, 0.35f, 0.60f, 0.25f, 0.46f, 0.80f, false },
+        { "Soft Shimmer",   "a gentle glow on top",                 5.5f, 0.45f, 0.40f, 0.45f, 0.15f, 0.40f, 0.35f, false },
+        { "Bright Shimmer", "all sparkle",                          7.0f, 0.90f, 0.40f, 0.50f, 0.20f, 0.38f, 0.75f, false },
+        { "Frozen Lake",    "cold, still and wide",                 12.0f, 1.00f, 0.30f, 0.15f, 0.15f, 0.42f, 0.50f, false },
+        { "Northern Lights", "slow colors moving overhead",         13.0f, 0.76f, 0.35f, 0.90f, 0.20f, 0.44f, 0.70f, false },
+        { "Deep Space",     "dark and very far away",               18.0f, 0.12f, 0.30f, 0.70f, 0.15f, 0.48f, 0.40f, false },
+        { "Endless Pad",    "one chord lasts the whole verse",      20.0f, 0.42f, 0.20f, 0.65f, 0.35f, 0.50f, 0.55f, false },
+        { "Guitar Clouds",  "swells for clean guitars",             8.0f, 0.55f, 0.55f, 0.55f, 0.25f, 0.46f, 0.60f, false },
+        { "Piano Dream",    "warm haze behind the keys",            6.0f, 0.34f, 0.45f, 0.40f, 0.20f, 0.40f, 0.40f, false },
+        { "Long Hall",      "no octaves, just size",                10.0f, 0.46f, 0.35f, 0.45f, 0.20f, 0.42f, 0.00f, false },
+        { "Heaven",         "everything all the way up",            16.0f, 0.70f, 0.45f, 0.75f, 0.30f, 0.50f, 1.00f, true },
+    }},
+};

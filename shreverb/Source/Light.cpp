@@ -74,7 +74,7 @@ float Light::distance (bool square, float r, float x, float y)
 void Light::inRows (int rows, const std::function<void (int, int)>& work)
 {
     struct Shared { std::atomic<int> next { 0 }, left { 0 }; juce::WaitableEvent done; }; auto s = std::make_shared<Shared>();
-    constexpr int band = 24; const int bands = (rows + band - 1) / band, helpers = pool.getNumThreads(); s->left = bands;
+    static constexpr int band = 24; const int bands = (rows + band - 1) / band, helpers = pool.getNumThreads(); s->left = bands;
     // A helper that starts late finds no band left and never touches the work, which may be gone by then.
     const auto* job = &work; const auto run = [s, job, bands, rows] { for (int i; (i = s->next++) < bands;) { (*job) (i * band, juce::jmin (rows, (i + 1) * band)); if (--s->left == 0) s->done.signal(); } };
     for (int i = 0; i < helpers; ++i) pool.addJob (run);

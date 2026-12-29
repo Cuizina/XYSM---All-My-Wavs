@@ -3,6 +3,7 @@
 
 CleanerProcessor::CleanerProcessor()
     : AudioProcessor (BusesProperties().withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                                       .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), false)     // off until a host asks for it, which is what makes Logic show its Side Chain menu
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "MakeErCleanerer", createLayout())
 {
@@ -58,6 +59,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanerProcessor::createLayo
         button (idOf (i, autoRelease), name + "Auto Release", b.autoRelease);
     }
     button (ParamIDs::difference, "Hear What It Takes Out", false);
+    for (int i = 0; i < bandCount; ++i) layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { ParamIDs::idOf (i, ParamIDs::sidechain), 2 }, "Band " + Text (i + 1) + " Sidechain", false));     // new in 1.1
     return layout;
 }
 
@@ -70,7 +72,7 @@ BandSettings CleanerProcessor::band (int which) const
     BandSettings b;
     b.used = v[0] > 0.5f; b.on = v[1] > 0.5f; b.freq = v[2]; b.range = exact (v[3]); b.width = v[4]; b.threshold = v[5]; b.autoThreshold = v[6] > 0.5f;
     b.attack = v[7]; b.autoAttack = v[8] > 0.5f; b.release = v[9]; b.autoRelease = v[10] > 0.5f;
-    b.mode = juce::roundToInt (v[11]); b.channel = juce::roundToInt (v[12]); b.kind = juce::roundToInt (v[13]); b.sharp = v[14]; b.gain = exact (v[15]);
+    b.mode = juce::roundToInt (v[11]); b.channel = juce::roundToInt (v[12]); b.kind = juce::roundToInt (v[13]); b.sharp = v[14]; b.gain = exact (v[15]); b.sidechain = v[16] > 0.5f;
     return b;
 }
 
@@ -91,7 +93,7 @@ void CleanerProcessor::put (int which, const char* id, float value)
 static void putAll (CleanerProcessor& p, int i, const BandSettings& b)
 {
     using namespace ParamIDs;
-    const float v[] = { (float) b.used, (float) b.on, b.freq, b.range, b.width, b.threshold, (float) b.autoThreshold, b.attack, (float) b.autoAttack, b.release, (float) b.autoRelease, (float) b.mode, (float) b.channel, (float) b.kind, b.sharp, b.gain };
+    const float v[] = { (float) b.used, (float) b.on, b.freq, b.range, b.width, b.threshold, (float) b.autoThreshold, b.attack, (float) b.autoAttack, b.release, (float) b.autoRelease, (float) b.mode, (float) b.channel, (float) b.kind, b.sharp, b.gain, (float) b.sidechain };
     for (int k = 0; k < eachCount; ++k) p.put (i, each[k], v[k]);
 }
 
@@ -109,7 +111,7 @@ bool CleanerProcessor::presetChanged() const
         const auto a = band (i); const auto& b = presets[preset].bands[i];
         if (a.used != b.used) return true;
         if (a.used && (a.on != b.on || std::abs (a.freq / b.freq - 1) > 0.005f || std::abs (a.range - b.range) > 0.03f || std::abs (a.gain - b.gain) > 0.03f || std::abs (a.width - b.width) > 0.02f || std::abs (a.sharp - b.sharp) > 0.005f
-                       || a.mode != b.mode || a.channel != b.channel || a.kind != b.kind || ! a.autoThreshold || ! a.autoAttack || ! a.autoRelease)) return true;
+                       || a.mode != b.mode || a.channel != b.channel || a.kind != b.kind || a.sidechain != b.sidechain || ! a.autoThreshold || ! a.autoAttack || ! a.autoRelease)) return true;
     }
     return false;
 }
@@ -117,6 +119,7 @@ bool CleanerProcessor::presetChanged() const
 bool CleanerProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
     const auto out = l.getMainOutputChannelSet();
+    if (l.inputBuses.size() > 1) if (const auto& other = l.inputBuses.getReference (1); ! other.isDisabled() && other != juce::AudioChannelSet::stereo() && other != juce::AudioChannelSet::mono()) return false;
     return out == l.getMainInputChannelSet() && (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono());
 }
 
@@ -124,7 +127,7 @@ void CleanerProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.set (readSettings());
     engine.prepare (sampleRate);
-    if (! engine.everListened && ! hasHeard) engine.listen();
+    if (! engine.everListened && ! heard.has) engine.listen();
     setLatencySamples (engine.getLatency());
 }
 
@@ -134,8 +137,9 @@ void CleanerProcessor::shareHeard()
 {
     if (restore.exchange (false))       // from the song file
     {
-        for (int c = 0; c < 3; ++c) for (int i = 0; i < Heard::points; ++i) engine.heard.level[(size_t) c][(size_t) i] = heard[(size_t) (c * Heard::points + i)];
-        engine.heardAt = heardAt; engine.everListened = true; engine.listening = false; engine.news = true;
+        if (heard.has) { heard.to (engine.heard); engine.heardAt = heardAt; engine.everListened = true; engine.listening = false; }
+        if (heardSide.has) { heardSide.to (engine.heardSide); engine.everSide = true; engine.sideListening = false; }
+        engine.news = true;
     }
     if (wantsListen.exchange (false)) engine.listen();
 }
@@ -146,16 +150,18 @@ void CleanerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     shareHeard();
     engine.set (readSettings());
     const int n = buffer.getNumSamples();
-    if (buffer.getNumChannels() == 0 || n == 0) return;
-    float *l = buffer.getWritePointer (0), *r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    const bool was = engine.listening;
-    engine.process (l, r, n);
+    const int main = juce::jmin (getMainBusNumOutputChannels(), buffer.getNumChannels()), more = juce::jmin (getChannelCountOfBus (true, 1), buffer.getNumChannels() - getMainBusNumInputChannels());
+    if (main <= 0 || n == 0) return;
+    float *l = buffer.getWritePointer (0), *r = main > 1 ? buffer.getWritePointer (1) : nullptr;
+    const float* other[2] = {}; for (int c = 0; c < juce::jmin (2, more); ++c) other[c] = buffer.getReadPointer (getMainBusNumInputChannels() + c);
+    bool loud = false; for (auto* x : other) loud = loud || (x != nullptr && juce::FloatVectorOperations::findMaximum (x, n) > 1.0e-4f);
+    sinceSide = loud ? 0 : sinceSide + n / juce::jmax (8000.0, getSampleRate()); hearsSide = sinceSide < 1;
+    engine.solo = isNonRealtime() ? -1 : solo.load();       // a bounce is always the whole song
 
-    if (was && ! engine.listening)      // done: keep it for the song file
-    {
-        for (int c = 0; c < 3; ++c) for (int i = 0; i < Heard::points; ++i) heard[(size_t) (c * Heard::points + i)] = engine.heard.level[(size_t) c][(size_t) i];
-        heardAt = engine.heardAt; hasHeard = true;
-    }
+    const bool was = engine.listening, wasSide = engine.sideListening;
+    engine.process (l, r, n, other[0], other[1]);
+    if (was && ! engine.listening) { heardAt = engine.heardAt; heard.from (engine.heard); }       // done: keep it for the song file
+    if (wasSide && ! engine.sideListening) heardSide.from (engine.heardSide);
     listening = engine.listening; progress = engine.progress();
     for (int i = 0; i < bandCount; ++i)
     {
@@ -174,7 +180,8 @@ void CleanerProcessor::getStateInformation (juce::MemoryBlock& data)
     if (auto xml = apvts.copyState().createXml())
     {
         xml->setAttribute ("preset", preset.load()); xml->setAttribute ("zoom", zoom.load());
-        if (hasHeard) { juce::StringArray all; for (auto& h : heard) all.add (juce::String (h.load(), 1)); xml->setAttribute ("heard", all.joinIntoString (" ")); xml->setAttribute ("heardAt", heardAt.load()); }
+        if (heard.has) { xml->setAttribute ("heard", heard.text()); xml->setAttribute ("heardAt", heardAt.load()); }
+        if (heardSide.has) xml->setAttribute ("heardSide", heardSide.text());
         copyXmlToBinary (*xml, data);
     }
 }
@@ -185,13 +192,9 @@ void CleanerProcessor::setStateInformation (const void* data, int size)
         if (xml->hasTagName (apvts.state.getType()))
         {
             preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); zoom = juce::jlimit (Graph::usual, Graph::closest, xml->getIntAttribute ("zoom", Graph::usual));
-            const auto all = juce::StringArray::fromTokens (xml->getStringAttribute ("heard"), " ", {});
-            if (all.size() == (int) heard.size())
-            {
-                for (int i = 0; i < all.size(); ++i) heard[(size_t) i] = juce::jlimit (-100.0f, 20.0f, all[i].getFloatValue());
-                heardAt = (float) xml->getDoubleAttribute ("heardAt", -100); hasHeard = true; restore = true; listening = false;
-            }
-            for (auto* a : { "preset", "zoom", "heard", "heardAt" }) xml->removeAttribute (a);
+            if (heard.read (xml->getStringAttribute ("heard"))) { heardAt = (float) xml->getDoubleAttribute ("heardAt", -100); restore = true; listening = false; }
+            if (heardSide.read (xml->getStringAttribute ("heardSide"))) restore = true;
+            for (auto* a : { "preset", "zoom", "heard", "heardAt", "heardSide" }) xml->removeAttribute (a);
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
         }
 }

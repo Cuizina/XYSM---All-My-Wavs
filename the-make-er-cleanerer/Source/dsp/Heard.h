@@ -49,7 +49,8 @@ struct Heard
 // Listens to a few seconds of sound, not counting silence, and fills in Heard.
 struct Listener
 {
-    static constexpr float seconds = 6, first = 2;
+    static constexpr float seconds = 6;
+    float first = 2;                // when it reads for the first time, in seconds
 
     void prepare (double sampleRate)
     {

@@ -19,7 +19,7 @@ struct Spectral
         const int order = rate > 150000 ? 12 : rate > 75000 ? 11 : 10;
         size = 1 << order; hop = size / 8; taps = size / 2;
         fft = std::make_unique<juce::dsp::FFT> (order);
-        for (auto* v : { &spectrumA, &spectrumB, &work }) v->assign ((size_t) size * 2 + 2, 0.0f);
+        for (auto* v : { &spectrumA[0], &spectrumB[0], &spectrumA[1], &spectrumB[1], &work }) v->assign ((size_t) size * 2 + 2, 0.0f);
         window.resize ((size_t) size); for (int i = 0; i < size; ++i) window[(size_t) i] = (float) ((0.5 - 0.5 * std::cos (6.283185307179586 * (i + 0.5) / size)) * 4.0 / size);
         fadeOut.assign ((size_t) taps, 1.0f); for (int i = taps / 2; i < taps; ++i) { const float u = (float) (i - taps / 2) / (float) (taps - taps / 2); fadeOut[(size_t) i] = 0.5f + 0.5f * std::cos (3.14159265f * u); }
         sums.assign ((size_t) size / 2 + 2, 0.0);
@@ -42,15 +42,15 @@ struct Spectral
         idle = true;
     }
 
-    // Looks at the latest `size` samples. `a` and `b` point at the oldest one.
-    void look (const float* left, const float* right)
+    // Looks at the latest `size` samples, from the oldest one on. source: 0 is the sound itself, 1 the sidechain.
+    void look (int source, const float* left, const float* right)
     {
-        for (auto [from, to] : { std::pair { left, &spectrumA }, { right, &spectrumB } })
+        for (auto [from, to] : { std::pair { left, &spectrumA[source] }, { right, &spectrumB[source] } })
         {
             juce::FloatVectorOperations::multiply (to->data(), from, window.data(), size);
             std::fill (to->begin() + size, to->end(), 0.0f); fft->performRealOnlyForwardTransform (to->data(), true);
         }
-        for (int c = 0; c < 3; ++c) seen[c] = false;
+        for (int c = 0; c < 3; ++c) seen[source][c] = false;
     }
 
     // One step of one band. drive: how far the band is over its threshold, 0 to about 1.2. up, down: how far to go this step.
@@ -58,7 +58,7 @@ struct Spectral
     {
         auto& p = parts[which];
         if (range == 0 || drive <= 0) { bool any = false; for (auto& c : p.cut) { c -= c * down; if (std::abs (c) < 0.001f) c = 0; any = any || c != 0; } p.busy = any; return; }
-        const auto& level = levels (b.channel);
+        const auto& level = levels (b.sidechain ? 1 : 0, b.sidechain ? stereo : b.channel);
 
         // Sharpness is how narrow the pieces are that it looks at and cuts.
         const float pieces = 0.6f * std::pow (0.1f, b.sharp) * perOctave;       // from 0.6 to 0.06 of an octave, to each side
@@ -151,11 +151,11 @@ private:
         for (int i = 0; i < points; ++i) { const float a = std::max (0.0f, (float) i + 0.5f - reach), b = std::min ((float) points, (float) i + 0.5f + reach); out[(size_t) i] = (float) ((upTo (b) - upTo (a)) / (b - a)); }
     }
 
-    const Level& levels (int channel)
+    const Level& levels (int source, int channel)
     {
-        auto& level = found[channel]; if (seen[channel]) return level;
-        seen[channel] = true;
-        const float *a = spectrumA.data(), *b = spectrumB.data();
+        auto& level = found[source][channel]; if (seen[source][channel]) return level;
+        seen[source][channel] = true;
+        const float *a = spectrumA[source].data(), *b = spectrumB[source].data();
         sums[0] = 0;
         for (int k = 0; k <= size / 2; ++k)
         {
@@ -187,9 +187,9 @@ private:
 
     double rate = 48000;
     std::unique_ptr<juce::dsp::FFT> fft;
-    std::vector<float> spectrumA, spectrumB, work, window, fadeOut, place, mixOld, mixNew;
+    std::vector<float> spectrumA[2], spectrumB[2], work, window, fadeOut, place, mixOld, mixNew;
     std::vector<double> sums;
     std::array<float, points> low, high, weight;
-    Level found[3]; bool seen[3] = {};
+    Level found[2][3]; bool seen[2][3] = {};
     Row fine, rough, want, want2;
 };

@@ -144,6 +144,15 @@ void SmallButton::paintButton (juce::Graphics& g, bool over, bool)
         if (on) { g.setColour (colour.withAlpha (0.2f)); g.strokePath (p, { 8 * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded }); }
         g.setColour (on ? colour : Look::off); g.strokePath (p, { 2.8f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
     }
+    else if (kind == solo)
+    {
+        const float k = r.getWidth() / 42.0f; const auto disc = r.reduced (1.5f * k);
+        if (on) glow (g, disc, disc.getWidth() * 0.5f, colour, 5, 0.35f);
+        if (on) { g.setColour (colour); g.fillEllipse (disc); } else { g.setGradientFill (fade (disc, { rgb (0x062434), rgb (0x072c3c) })); g.fillEllipse (disc); }
+        if (over) { g.setColour (juce::Colours::white.withAlpha (on ? 0.15f : 0.06f)); g.fillEllipse (disc); }
+        g.setColour (on ? Look::bright : over ? Look::edge : rgb (0x2c5a6c)); g.drawEllipse (disc, 1.3f);
+        g.setColour (on ? Look::ink : over ? Look::words : Look::off.brighter (0.2f)); g.setFont (Look::font (13.5f)); g.drawText ("S", r, Align::centred, false);
+    }
     else if (kind == automatic)
     {
         if (on) { g.setColour (colour.withAlpha (over ? 1.0f : 0.88f)); g.fillRoundedRectangle (r, 5); }
@@ -304,7 +313,7 @@ int GraphView::add (Point p)
         if (proc.band (i).used) continue;
         using namespace ParamIDs;
         const float hz = juce::jlimit (20.0f, 20000.0f, Graph::hz (p.x)); BandSettings b; b.freq = hz; b.kind = hz < 60 ? lowShelf : hz > 11000 ? highShelf : bell;
-        const std::pair<const char*, float> all[] { { on, 1 }, { mode, dynamic }, { channel, stereo }, { kind, (float) b.kind }, { freq, hz }, { gain, 0 }, { range, b.range }, { width, b.width }, { sharp, b.sharp }, { autoThreshold, 1 }, { autoAttack, 1 }, { autoRelease, 1 }, { used, 1 } };
+        const std::pair<const char*, float> all[] { { on, 1 }, { mode, dynamic }, { channel, stereo }, { kind, (float) b.kind }, { freq, hz }, { gain, 0 }, { range, b.range }, { width, b.width }, { sharp, b.sharp }, { sidechain, 0 }, { autoThreshold, 1 }, { autoAttack, 1 }, { autoRelease, 1 }, { used, 1 } };
         for (auto [id, v] : all) proc.put (i, id, v);
         select (1u << i);
         return i;
@@ -434,7 +443,7 @@ void GraphView::paint (juce::Graphics& g)
     {
         const auto& s = moving.bands[b]; const bool picked = has (b); if (! s.used || picked != (pass == 1)) continue;
         Curve still {}, reach; for (int i = 0; i < n; ++i) { if (s.gain != 0) still[(size_t) i] = shapeDb (s, s.gain, hz[(size_t) i]); reach[(size_t) i] = shapeDb (s, s.gain + s.range, hz[(size_t) i]); }
-        const float seen = s.on ? 1.0f : 0.25f; const auto c = Look::bands[b];
+        const float seen = (s.on ? 1.0f : 0.25f) * (proc.solo >= 0 && proc.solo != b ? 0.3f : 1.0f); const auto c = Look::bands[b];
         auto edge = line (reach), area = edge; for (int i = n; --i >= 0;) area.lineTo ((float) (i * step), scale.y (still[(size_t) i])); area.closeSubPath();
         g.setColour (c.withAlpha ((picked ? 0.46f : 0.26f) * seen)); g.fillPath (area);
         g.setColour (c.withAlpha ((picked ? 0.95f : 0.5f) * seen)); g.strokePath (edge, juce::PathStrokeType (picked ? 1.8f : 1.2f));
@@ -449,7 +458,8 @@ void GraphView::paint (juce::Graphics& g)
     for (int pass = 0; pass < 2; ++pass) for (int b = 0; b < bandCount; ++b)
     {
         const auto& s = moving.bands[b]; const bool picked = has (b); if (! s.used || picked != (pass == 1)) continue;
-        const auto c = s.on ? Look::bands[b] : Look::off; const auto at = place ({ b });
+        const bool aside = proc.solo >= 0 && proc.solo != b;        // another band is soloed
+        const auto c = (s.on ? Look::bands[b] : Look::off).withMultipliedAlpha (aside ? 0.35f : 1.0f); const auto at = place ({ b });
         const float r = (picked ? 12.0f : 9.5f) + (hot.band == b && ! hot.ring ? 1.0f : 0.0f);
         if (s.on) for (int i = 4; i > 0; --i) { g.setColour (c.withAlpha (0.10f)); g.fillEllipse (Rect (2 * r + 4 * (float) i, 2 * r + 4 * (float) i).withCentre (at)); }
         if (picked) { g.setColour (c); g.drawEllipse (Rect (34, 34).withCentre (at), 1.6f); }
@@ -474,12 +484,13 @@ void GraphView::paint (juce::Graphics& g)
 
 //==============================================================================
 PanelView::PanelView (CleanerProcessor& p, Moving& m)
-    : power (SmallButton::power, "Band on", "Turns this band on or off."), close (SmallButton::cross, "Close", ""),
+    : power (SmallButton::power, "Band on", "Turns this band on or off."), solo (SmallButton::solo, "Solo", "Solo: hear only the part of the sound this band works on. Click another band to hear that one."), close (SmallButton::cross, "Close", ""),
       autoThreshold (SmallButton::automatic, "Automatic threshold", "Sets the threshold from what it heard in your song, and moves it along with the band."),
       autoAttack (SmallButton::automatic, "Automatic attack", "Picks the attack from where the band sits: slow for lows, fast for highs. Sudden hits get more room."),
       autoRelease (SmallButton::automatic, "Automatic release", "Picks the release from where the band sits: slow for lows, fast for highs."),
       mode ({ "Dynamic", "Spectral" }, "Dynamic turns the whole area down when it gets loud. Spectral only turns down what sticks out in it."),
       channel ({ "Stereo", "Mid", "Side" }, "Stereo is everything, Mid is the center of the mix, Side is only what is wide."),
+      follows ({ "This track", "Sidechain" }, "What makes the band move: how loud this track gets, or another track that you pick in the Side Chain menu."),
       gain (Fader::small, "Gain", "Turns this part of the sound up or down, all the time, like a normal EQ."),
       range (Fader::small, "Range", "How far the band can move when it gets loud. Below the middle it dips, above it lifts."),
       threshold (Fader::small, "Threshold", "Lower catches more. The band starts to work when its meter goes over this line."),
@@ -509,12 +520,14 @@ PanelView::PanelView (CleanerProcessor& p, Moving& m)
     };
     flip (power, on, nullptr, nullptr); flip (autoThreshold, ParamIDs::autoThreshold, &threshold, ParamIDs::threshold);     // off automatic, it stays where it was
     flip (autoAttack, ParamIDs::autoAttack, &attack, ParamIDs::attack); flip (autoRelease, ParamIDs::autoRelease, &release, ParamIDs::release);
-    addAndMakeVisible (close); addAndMakeVisible (mode); addAndMakeVisible (channel);
+    addAndMakeVisible (close); addAndMakeVisible (mode); addAndMakeVisible (channel); addAndMakeVisible (follows); addAndMakeVisible (solo);
+    solo.onClick = [this] { proc.solo = proc.solo == band ? -1 : band; refresh(); };
     mode.onPick = [this] (int i) { proc.put (band, ParamIDs::mode, (float) i); refresh(); };
     channel.onPick = [this] (int i) { proc.put (band, ParamIDs::channel, (float) i); refresh(); };
+    follows.onPick = [this] (int i) { proc.put (band, ParamIDs::sidechain, (float) i); refresh(); };
 
     setSize (980, 172);
-    power.setBounds (49, 38, 38, 38); mode.setBounds (100, 43, 190, 28); channel.setBounds (20, 107, 270, 28); close.setBounds (948, 8, 24, 24);
+    power.setBounds (47, 15, 38, 38); solo.setBounds (87, 15, 38, 38); mode.setBounds (134, 20, 156, 28); channel.setBounds (20, 72, 270, 28); follows.setBounds (20, 124, 270, 28); close.setBounds (948, 8, 24, 24);
     auto upright = [] (Fader& f, int x) { f.setBounds (x - 15, 32, 30, 108); };
     upright (gain, 352); upright (range, 430); upright (threshold, 508);
     autoThreshold.setBounds (556, 145, 36, 16);
@@ -525,8 +538,9 @@ PanelView::PanelView (CleanerProcessor& p, Moving& m)
 
 void PanelView::show (int which)
 {
-    band = which; setVisible (which >= 0); if (which < 0) return;
-    for (auto* b : { &power, &autoThreshold, &autoAttack, &autoRelease }) b->colour = Look::bands[band];
+    band = which; setVisible (which >= 0); if (proc.solo >= 0) proc.solo = which;       // solo goes along to the band that is clicked, and ends when none is
+    if (which < 0) return;
+    for (auto* b : { &power, &solo, &autoThreshold, &autoAttack, &autoRelease }) b->colour = Look::bands[band];
     refresh(); repaint();
 }
 
@@ -538,7 +552,7 @@ void PanelView::refresh()
     {
         auto& p = param (k.id); float v = p.getValue();
         const bool automatic = k.automatic != nullptr && param (k.automatic).getValue() > 0.5f;
-        if (automatic) v = p.convertTo0to1 (juce::jlimit (p.getNormalisableRange().start, p.getNormalisableRange().end, k.fader == &threshold ? proc.live[(size_t) band].threshold.load() : k.fader == &attack ? usualAttack (now.freq) : usualRelease (now.freq)));
+        if (automatic) v = p.convertTo0to1 (juce::jlimit (p.getNormalisableRange().start, p.getNormalisableRange().end, k.fader == &threshold ? proc.live[(size_t) band].threshold.load() : k.fader == &attack ? usualAttack (now) : usualRelease (now)));
         if (! k.fader->isMouseButtonDown() && std::abs (k.fader->getValue() - v) > 1.0e-4) k.fader->setValue (v, juce::dontSendNotification);
         const bool lit = now.on && (k.fader != &sharp || now.mode == spectral); if (k.fader->lit != lit) { k.fader->lit = lit; k.fader->repaint(); }
         const float real = p.convertFrom0to1 (k.fader->isMouseButtonDown() ? p.getValue() : v);
@@ -547,9 +561,9 @@ void PanelView::refresh()
                         : p.getText (p.convertTo0to1 (real), 0);
         if (text != k.text) { k.text = text; changed = true; }
     }
-    for (auto [b, on] : { std::pair { &power, now.on }, { &autoThreshold, now.autoThreshold }, { &autoAttack, now.autoAttack }, { &autoRelease, now.autoRelease } })
+    for (auto [b, on] : { std::pair { &power, now.on }, { &solo, proc.solo == band }, { &autoThreshold, now.autoThreshold }, { &autoAttack, now.autoAttack }, { &autoRelease, now.autoRelease } })
         if (b->getToggleState() != on) b->setToggleState (on, juce::dontSendNotification);
-    mode.show (now.mode, Look::bands[band]); channel.show (now.channel, Look::bands[band]);
+    mode.show (now.mode, Look::bands[band]); channel.show (now.channel, Look::bands[band]); follows.show (now.sidechain ? 1 : 0, Look::bands[band]);
     if (changed) repaint(); else repaint (528, 30, 24, 112);
 }
 
@@ -558,8 +572,8 @@ void PanelView::paint (juce::Graphics& g)
     const auto r = getLocalBounds().toFloat().reduced (6, 4).withTrimmedBottom (4).expanded (6, 4); const auto c = Look::bands[std::max (0, band)];
     g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 12);
     g.setGradientFill (fade (r, { Look::edge, Look::line, rgb (0x6cc6d2) })); g.drawRoundedRectangle (r.reduced (0.5f), 12, 1.1f);
-    if (now.on) glow (g, Rect (18, 18).withCentre ({ 31, 57 }), 9, c, 6, 0.4f);
-    g.setColour (now.on ? c : Look::off); g.fillEllipse (Rect (18, 18).withCentre ({ 31, 57 }));
+    if (now.on) glow (g, Rect (18, 18).withCentre ({ 31, 34 }), 9, c, 6, 0.4f);
+    g.setColour (now.on ? c : Look::off); g.fillEllipse (Rect (18, 18).withCentre ({ 31, 34 }));
     g.setColour (Look::line.withAlpha (0.45f)); for (float x : { 310.0f, 472.0f, 608.0f }) g.fillRect (Rect (x, 20, 1, 130));
 
     auto text = [this] (const Fader& f) { for (auto& k : knobs) if (k.fader == &f) return k.text; return juce::String(); };
@@ -754,7 +768,7 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
     startTimerHz (60);
 }
 
-CleanerEditor::~CleanerEditor() { stopTimer(); setLookAndFeel (nullptr); }
+CleanerEditor::~CleanerEditor() { stopTimer(); proc.solo = -1; setLookAndFeel (nullptr); }
 void CleanerEditor::paint (juce::Graphics& g) { g.fillAll (Look::window); }
 void CleanerEditor::resized() { page.setTransform (juce::AffineTransform::scale ((float) getWidth() / designWidth)); }
 
@@ -768,21 +782,23 @@ void CleanerEditor::openPresets()
 
 void CleanerEditor::openBand (int band, Point at)
 {
-    const auto b = proc.band (band); enum { modes = 10, channels = 20, kinds = 30, turn = 40, removes = 41 };
+    const auto b = proc.band (band); enum { modes = 10, channels = 20, kinds = 30, turn = 40, removes = 41, alone = 42, follows = 50 };
     const bool several = graph.count() > 1;
     std::vector<ListView::Row> rows {
         { "Dynamic", {}, b.mode == dynamic, modes }, { "Spectral", {}, b.mode == spectral, modes + 1 }, {},
         { "Stereo", {}, b.channel == stereo, channels }, { "Mid", {}, b.channel == mid, channels + 1 }, { "Side", {}, b.channel == side, channels + 2 }, {},
         { "Bell", {}, b.kind == bell, kinds }, { "Low shelf", {}, b.kind == lowShelf, kinds + 1 }, { "High shelf", {}, b.kind == highShelf, kinds + 2 }, {},
-        { b.on ? "Turn off" : "Turn on", {}, false, turn }, { several ? "Remove bands" : "Remove band", {}, false, removes } };
-    list.onPick = [this, b] (int id)
+        { "This track", {}, ! b.sidechain, follows }, { "Sidechain", {}, b.sidechain, follows + 1 }, {},
+        { "Solo", {}, proc.solo == band, alone }, { b.on ? "Turn off" : "Turn on", {}, false, turn }, { several ? "Remove bands" : "Remove band", {}, false, removes } };
+    list.onPick = [this, b, band] (int id)
     {
         using namespace ParamIDs;
+        if (id == alone) { const bool was = proc.solo == band; graph.select (1u << band); proc.solo = was ? -1 : band; return; }
         for (int i = 0; i < bandCount; ++i)
         {
             if (! graph.has (i)) continue;
             if (id == removes) proc.put (i, used, 0); else if (id == turn) proc.put (i, on, b.on ? 0.0f : 1.0f);
-            else proc.put (i, id < channels ? mode : id < kinds ? channel : kind, (float) (id % 10));
+            else proc.put (i, id < channels ? mode : id < kinds ? channel : id < turn ? kind : sidechain, (float) (id % 10));
         }
         if (id == removes) graph.select (0);
     };
@@ -829,6 +845,9 @@ void CleanerEditor::step (double seconds)
 
     juce::String text;
     if (! list.isVisible()) for (auto* c = getComponentAt (getMouseXYRelative()); c != nullptr && c != this; c = c->getParentComponent()) if (auto* e = dynamic_cast<Explained*> (c)) { text = e->about; break; }
+    const int one = graph.only();
+    if (text.isEmpty() && one >= 0 && moving.bands[one].sidechain && ! proc.hearsSide) text = "Nothing on the sidechain yet. Pick a track in the Side Chain menu of your music program.";
+    if (text.isEmpty() && proc.solo >= 0) text = "Solo: you only hear the part this band works on. Click S again for the whole song.";
     if (text.isEmpty())
         text = graph.count() > 1 ? juce::String (graph.count()) + " bands selected. Drag one up or down and they all move."
              : there == (1u << bandCount) - 1 ? juce::String ("All 6 bands in use") : juce::String ("Double-click the line to add a band");

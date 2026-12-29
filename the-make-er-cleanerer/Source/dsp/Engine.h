@@ -8,24 +8,28 @@
 //
 // The sound is delayed by half an FFT (512 samples at 48 kHz), so that the spectral side looks at exactly what is about
 // to be heard, and fast bands can catch the very start of a hit.
+//
+// A band can also move to the sound of another track, the sidechain. It then works on this sound as always, but its level,
+// its threshold and what sticks out all come from the other one.
 struct Engine
 {
     void prepare (double sampleRate)
     {
-        rate = sampleRate; spectral.prepare (rate); listener.prepare (rate);
+        rate = sampleRate; spectral.prepare (rate); listener.prepare (rate); sideListener.first = 0.5f; sideListener.prepare (rate);
         latency = spectral.size / 2; hop = spectral.hop; looking = (int) (rate * 0.005);
-        for (auto& r : ring) r.assign ((size_t) spectral.size * 2, 0.0f);
+        for (auto* all : { ring, other }) for (int c = 0; c < 2; ++c) all[c].assign ((size_t) spectral.size * 2, 0.0f);
         for (auto& d : dry) d.assign ((size_t) hop, 0.0f); for (auto& w : wet) w.assign ((size_t) hop, 0.0f);
-        for (auto* g : { &input, &mix, &output, &difference }) g->prepare (rate);
+        for (auto* g : { &input, &mix, &output, &difference, &soloed }) g->prepare (rate);
         breath = 1 - (float) std::exp (-1.0 / (rate * 0.6)); slow = 1 - (float) std::exp (-1.0 / (rate * 0.15)); move = 1 - (float) std::exp (-(double) step / (rate * 0.03));
         reset();
     }
     void reset()
     {
-        for (auto& r : ring) std::fill (r.begin(), r.end(), 0.0f);
+        for (auto* all : { ring, other }) for (int c = 0; c < 2; ++c) std::fill (all[c].begin(), all[c].end(), 0.0f);
         write = 0; inHop = 0; spectral.reset();
         input.target = dbToGain (settings.input); mix.target = settings.mix; output.target = dbToGain (settings.output); difference.target = settings.difference ? 1.0f : 0.0f;
         for (auto* g : { &input, &mix, &output, &difference }) g->snap();
+        soloed.value = soloed.target = 0; soloBand = -1;
         for (int i = 0; i < bandCount; ++i) { auto& b = bands[i]; b = {}; b.shape = settings.bands[i]; b.target = b.shape; b.strength = b.was = active (b.shape) ? 1.0f : 0.0f; b.threshold = b.goal = thresholdOf (b.shape); tune (i); }
     }
     void set (const Settings& s)
@@ -36,18 +40,28 @@ struct Engine
     }
     int getLatency() const { return latency; }
     static bool active (const BandSettings& b) { return b.used && b.on; }
-    float thresholdOf (const BandSettings& b) const { return b.autoThreshold ? heard.threshold (b) : b.threshold; }
+    float thresholdOf (const BandSettings& b) const
+    {
+        if (! b.autoThreshold) return b.threshold;
+        if (! b.sidechain) return heard.threshold (b);
+        auto all = b; all.channel = stereo; return heardSide.threshold (all);        // the other track is always heard whole
+    }
 
     // While it listens the thresholds stay where they are, except the first time.
-    void listen() { listener.start(); listening = true; }
+    void listen() { listener.start(); listening = true; listenToSide(); }
+    void listenToSide() { sideListener.start(); sideListening = true; }
 
-    void process (float* left, float* right, int n)
+    // otherLeft and otherRight: the sidechain, or nothing.
+    void process (float* left, float* right, int n, const float* otherLeft = nullptr, const float* otherRight = nullptr)
     {
+        usesSide = false; for (const auto& b : settings.bands) usesSide = usesSide || (active (b) && b.sidechain);
+        if (usesSide && ! everSide && ! sideListening) listenToSide();
         while (n > 0)
         {
             const int now = std::min ({ n, hop - inHop, step - inHop % step });
-            run (left, right, now);
+            run (left, right, now, otherLeft, otherRight);
             left += now; if (right != nullptr) right += now; n -= now;
+            if (otherLeft != nullptr) otherLeft += now; if (otherRight != nullptr) otherRight += now;
         }
     }
 
@@ -55,9 +69,10 @@ struct Engine
     struct Shown { float level = 0, change = 0, bell = 0, threshold = -24, attack = 20, release = 150; };
     std::array<Shown, bandCount> shown;
     Spectral spectral;
-    Heard heard;
+    Heard heard, heardSide;          // the sound itself, and the sidechain
     float heardAt = -100;            // how loud the sound was that it listened to, in dB
-    bool listening = false, everListened = false, news = false;
+    bool listening = false, everListened = false, sideListening = false, everSide = false, news = false;
+    int solo = -1;                   // the band to hear alone, or -1
     float progress() const { return listening ? listener.progress() : 1.0f; }
 
 private:
@@ -92,7 +107,7 @@ private:
     void follow (int i)
     {
         auto& b = bands[i]; auto &s = b.shape; const auto& t = b.target;
-        const bool swap = s.mode != t.mode || s.channel != t.channel || s.kind != t.kind || (s.used != t.used && std::abs (std::log2 (s.freq / t.freq)) > 0.01f);
+        const bool swap = s.mode != t.mode || s.channel != t.channel || s.kind != t.kind || s.sidechain != t.sidechain || (s.used != t.used && std::abs (std::log2 (s.freq / t.freq)) > 0.01f);
         const float to = active (t) && active (s) && ! swap ? 1.0f : 0.0f, by = (float) (step / (rate * 0.012));
         b.was = b.strength; b.strength = b.strength < to ? std::min (to, b.strength + by) : std::max (to, b.strength - by);
         bool changed = false;
@@ -118,8 +133,8 @@ private:
         // On automatic, a sudden hit in the lows gets more time to come through, and a band that has been
         // held down for a while lets go more slowly than one that only caught a short peak.
         const float bass = part (std::log2 (2500.0f / s.freq) / 3.0f), sudden = part ((b.level - b.usual - 4) * 0.125f), steady = b.change + b.most == 0 ? 0.0f : part (b.held / (b.change + b.most));
-        b.attack = s.autoAttack ? usualAttack (s.freq) * (1 + 1.2f * bass * sudden) : s.attack;
-        b.release = s.autoRelease ? usualRelease (s.freq) * (0.6f + 0.9f * steady) : s.release;
+        b.attack = s.autoAttack ? usualAttack (s) * (s.sidechain ? 1 : 1 + 1.2f * bass * sudden) : s.attack;
+        b.release = s.autoRelease ? usualRelease (s) * (s.sidechain ? 1 : 0.6f + 0.9f * steady) : s.release;
         b.up = 1 - (float) std::exp (-1000.0 / (rate * b.attack)); b.down = 1 - (float) std::exp (-1000.0 / (rate * b.release));
     }
 
@@ -130,11 +145,21 @@ private:
         return range == 0 ? 0 : range * (1 - std::exp (-0.75f * soft / std::abs (range)));
     }
 
-    void run (float* left, float* right, int n)
+    void run (float* left, float* right, int n, const float* otherLeft, const float* otherRight)
     {
         const bool two = right != nullptr; const int size = spectral.size;
         if (inHop % step == 0) { for (int i = 0; i < bandCount; ++i) follow (i); news = false; }
 
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = otherLeft != nullptr ? otherLeft[i] : 0, b = otherRight != nullptr ? otherRight[i] : a; const int at = write + i;
+            other[0][(size_t) at] = other[0][(size_t) (at + size)] = a; other[1][(size_t) at] = other[1][(size_t) (at + size)] = b;
+            if (sideListening && usesSide)
+            {
+                if (sideListener.add (a, b) && (sideListener.done() || ! everSide)) { float loud; sideListener.read (heardSide, loud); news = true; }
+                if (sideListener.done()) { sideListening = false; everSide = true; }
+            }
+        }
         for (int i = 0; i < n; ++i)
         {
             const float l = left[i], r = two ? right[i] : l;
@@ -159,13 +184,26 @@ private:
         const bool cut = ! spectral.idle; spectral.process (middle, sides, n, inHop);
         if (cut) for (int i = 0; i < n; ++i) { wet[0][(size_t) i] = middle[i] + sides[i]; wet[1][(size_t) i] = middle[i] - sides[i]; }
 
+        // Solo: only the range of one band, cut out with steep sides. It fades out before it goes to another band.
+        if (inHop % step == 0)
+        {
+            const bool same = solo >= 0 && solo == soloBand; soloed.target = same ? 1.0f : 0.0f;
+            if (soloed.value < 0.001f && ! same) { soloed.value = 0; soloBand = solo; for (auto& m : soloMemory) m = {}; }
+            if (soloBand >= 0) { soloShape = bands[soloBand].target; auto& s = soloShape; if (! soloReady || s.freq != soloFreq || s.width != soloWidth || s.kind != soloEar.kind) { soloEar.tune (rate, s); soloFreq = s.freq; soloWidth = s.width; soloReady = true; } }
+        }
         for (int i = 0; i < n; ++i)
         {
-            const float m = mix.next(), o = output.next(), d = difference.next();
+            const float m = mix.next(), o = output.next(), d = difference.next(), alone = soloed.next();
             for (int c = 0; c < (two ? 2 : 1); ++c)
             {
                 const float x = dry[c][(size_t) i], y = m == 1 ? wet[c][(size_t) i] : x + (wet[c][(size_t) i] - x) * m;
                 (c == 0 ? left : right)[i] = (d == 0 ? y : y + (x - y - y) * d) * o;
+            }
+            if (alone > 0)
+            {
+                const float l = left[i], r = two ? right[i] : l; float a = l, b = r;
+                if (soloShape.channel == mid) a = b = 0.5f * (l + r); else if (soloShape.channel == side) { a = 0.5f * (l - r); b = -a; }
+                left[i] = l + (soloEar.next (soloMemory[0], a) - l) * alone; if (two) right[i] = r + (soloEar.next (soloMemory[1], b) - r) * alone;
             }
         }
         write = (write + n) % size; inHop += n;
@@ -175,15 +213,16 @@ private:
     void runBand (int which, int n)
     {
         auto& b = bands[which]; const auto& s = b.shape;
-        const bool two = s.channel == stereo; const float half = s.channel == side ? -0.5f : 0.5f;
+        const bool two = s.channel == stereo, whole = two || s.sidechain;      // the other track is always heard whole
         // Fast bands look a little ahead, so a sharp S or cymbal is caught right where it starts. Slow ones let it through.
         const int ahead = std::min (looking, (int) (rate * 0.001 * b.attack));
-        const float *l = ring[0].data() + write + spectral.size - latency + ahead, *r = ring[1].data() + write + spectral.size - latency + ahead;
+        const auto* from = s.sidechain ? other : ring; const int at = write + spectral.size - latency + ahead;
+        const float *l = from[0].data() + at, *r = from[1].data() + at;
         for (int i = 0; i < n; ++i)
         {
             float x;
-            if (two) x = std::max (std::abs (b.ear.next (b.heard[0], l[i])), std::abs (b.ear.next (b.heard[1], r[i])));
-            else x = std::abs (b.ear.next (b.heard[0], half * (r[i] + (s.channel == side ? -l[i] : l[i]))));
+            if (whole) x = std::max (std::abs (b.ear.next (b.heard[0], l[i])), std::abs (b.ear.next (b.heard[1], r[i])));
+            else x = std::abs (b.ear.next (b.heard[0], 0.5f * (s.channel == side ? l[i] - r[i] : l[i] + r[i])));
             const float level = b.peak.next (x);
             if (((write + i) & 3) == 0)
             {
@@ -208,13 +247,14 @@ private:
 
     void listenClosely()        // once every hop
     {
-        int channels[bandCount]; float strengths[bandCount]; bool looked = false;
+        int channels[bandCount]; float strengths[bandCount]; bool looked[2] = {};
         for (int i = 0; i < bandCount; ++i)
         {
             auto& b = bands[i]; const auto& s = b.shape; channels[i] = s.channel; strengths[i] = b.strength * (1 - b.wide);
             const bool wants = b.wide < 1 && b.strength > 0;
             if (! wants && ! spectral.parts[i].busy) continue;
-            if (! looked) { spectral.look (ring[0].data() + write, ring[1].data() + write); looked = true; }
+            const int source = s.sidechain ? 1 : 0; const auto* from = s.sidechain ? other : ring;
+            if (! looked[source]) { spectral.look (source, from[0].data() + write, from[1].data() + write); looked[source] = true; }
             const auto each = [&] (float ms) { return 1 - (float) std::exp (-1000.0 * hop / (rate * ms)); };
             spectral.step (i, s, wants ? s.range : 0, std::min (1.1f, (b.level - b.threshold + 2) * 0.1f), each (b.attack), each (b.release));
             b.most = 0; for (float c : spectral.parts[i].cut) if (std::abs (c) > std::abs (b.most)) b.most = c;
@@ -226,10 +266,13 @@ private:
     double rate = 48000, loudness = 0;
     Settings settings;
     Band bands[bandCount];
-    Listener listener;
-    std::vector<float> ring[2], dry[2], wet[2];
+    Listener listener, sideListener;
+    bool usesSide = false, soloReady = false;
+    int soloBand = -1; float soloFreq = 0, soloWidth = 0;
+    BandSettings soloShape; Ear soloEar; Ear::Memory soloMemory[2];
+    std::vector<float> ring[2], other[2], dry[2], wet[2];
     float middle[step], sides[step];
     int latency = 512, hop = 128, looking = 240, write = 0, inHop = 0;
-    Glide input, mix, output, difference;
+    Glide input, mix, output, difference, soloed;
     float breath = 0, slow = 0, move = 0;
 };

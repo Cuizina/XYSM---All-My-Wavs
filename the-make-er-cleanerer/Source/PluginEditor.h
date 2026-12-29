@@ -64,10 +64,10 @@ struct Fader : juce::Slider, Explained
     bool lit = true;
 };
 
-// The little buttons: a band's power, AUTO, the close cross, the two under the graph and the zoom on it.
+// The little buttons: a band's power and solo, AUTO, the close cross, the two under the graph and the zoom on it.
 struct SmallButton : juce::Button, Explained
 {
-    enum Kind { power, automatic, cross, again, headphones, zoom };
+    enum Kind { power, solo, automatic, cross, again, headphones, zoom };
     SmallButton (Kind, const juce::String& name, const juce::String& about);
     void paintButton (juce::Graphics&, bool over, bool down) override;
     const Kind kind;
@@ -170,8 +170,8 @@ struct PanelView : juce::Component
     void refresh();
 
     int band = -1;
-    SmallButton power, close, autoThreshold, autoAttack, autoRelease;
-    Choice mode, channel;
+    SmallButton power, solo, close, autoThreshold, autoAttack, autoRelease;
+    Choice mode, channel, follows;
     Fader gain, range, threshold, width, sharp, attack, release;
 
 private:

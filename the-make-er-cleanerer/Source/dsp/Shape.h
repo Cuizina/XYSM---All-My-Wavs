@@ -13,6 +13,7 @@ struct BandSettings
     float freq = 1000, gain = 0, range = -4, width = 1.8f, threshold = -24, attack = 20, release = 150, sharp = 0.5f;     // gain: always there. range: how far it goes from there when it is loud
     bool autoThreshold = true, autoAttack = true, autoRelease = true;
     int mode = dynamic, channel = stereo, kind = bell;
+    bool sidechain = false;     // moves when another track gets loud, not the sound it works on
 };
 
 inline constexpr int bandCount = 6;
@@ -26,7 +27,10 @@ struct Settings
 
 // Where attack and release sit on automatic: the lower the band, the slower.
 inline float usualAttack  (float hz) { return std::clamp (45.0f * std::pow (hz / 30.0f, -0.53f), 1.5f, 60.0f); }
+// A band on the sidechain has to be out of the way at once, and back before the next hit.
 inline float usualRelease (float hz) { return std::clamp (320.0f * std::pow (hz / 30.0f, -0.30f), 45.0f, 350.0f); }
+inline float usualAttack (const BandSettings& b) { return usualAttack (b.freq) * (b.sidechain ? 0.2f : 1.0f); }
+inline float usualRelease (const BandSettings& b) { return usualRelease (b.freq) * (b.sidechain ? 0.45f : 1.0f); }
 
 // Width in octaves to the sharpness of a filter. Shelves only get a little steeper or gentler.
 inline float widthToQ (float octaves, int kind)

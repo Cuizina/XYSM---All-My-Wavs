@@ -35,18 +35,17 @@ public:
     // 100% is about as loud as the dry sound.
     static float loudness (float mix) { return 1.12f * std::pow (mix, 1.8f); }
 
-    // `side` is the sidechain, when it's in use: Duck listens to that instead of the dry sound.
-    void process (float* left, float* right, int n, const float* sideL = nullptr, const float* sideR = nullptr)
+    void process (float* left, float* right, int n)
     {
         for (int i = 0; i < n; ++i)
         {
             // Something broken from another plug-in (not a number, or absurdly loud) stays out of the reverbs: they would ring with it forever.
-            const float dryL = left[i], dryR = right[i]; const bool fine = std::fabs (dryL) < 1e4f && std::fabs (dryR) < 1e4f; const float l = fine ? dryL : 0, r = fine ? dryR : 0, in = std::max (std::fabs (l), std::fabs (r)), key = sideL == nullptr ? in : std::fabs (sideL[i]) < 1e4f && std::fabs (sideR[i]) < 1e4f ? std::max (std::fabs (sideL[i]), std::fabs (sideR[i])) : 0;
+            const float dryL = left[i], dryR = right[i]; const bool fine = std::fabs (dryL) < 1e4f && std::fabs (dryR) < 1e4f; const float l = fine ? dryL : 0, r = fine ? dryR : 0, in = std::max (std::fabs (l), std::fabs (r));
             float outL = 0, outR = 0;
             for (int k = 0; k < 3; ++k)
             {
                 auto& s = strip[k];
-                const float listen = k < 2 ? key : std::max (now.duckDry ? key : 0.0f, now.duckReverbs ? std::max (std::fabs (outL), std::fabs (outR)) : 0.0f);
+                const float listen = k < 2 ? in : std::max (now.duckDry ? in : 0.0f, now.duckReverbs ? std::max (std::fabs (outL), std::fabs (outR)) : 0.0f);
                 const float down = s.duck.next (listen);
                 if (s.asleep) { if (in < 1e-6f || s.mix.target == 0) { s.mix.snap(); continue; } s.asleep = false; s.quiet = 0; }
                 float a = l, b = r;

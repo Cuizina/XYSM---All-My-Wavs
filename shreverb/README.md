@@ -25,7 +25,7 @@ The dot on a tab turns that reverb on. All three can play at once, side by side.
 
 Each tab has its own 13 presets, and picking one leaves the other tabs alone.
 
-There is no sidechain button. Pick a track in the host's side chain menu and Duck follows that instead of the dry sound.
+There is no sidechain: Duck follows the dry sound, and on Sheen the other two reverbs too.
 
 ## How it sounds the way it does
 - **Shadow starts dense.** A real plate has no first echoes to pick out, and its highs arrive before its lows. A chain of
@@ -38,8 +38,6 @@ There is no sidechain button. Pick a track in the host's side chain menu and Duc
 - **Duck is quick**: down in about 4 ms, back within a few hundredths of a second, 30 dB at most.
 - **Presence comes before Duck**, so evening the tail out never fights with it, and the loudness stays about the same.
 - **The dry sound is never touched.** With every reverb off, what goes in comes out bit for bit. There is no delay.
-- **No track picked for the sidechain?** A plug-in can't ask the host. Some send silence, Logic sends the track itself. So any
-  sound there counts as a track, and only half a minute of complete silence while playing brings Duck back to the dry sound.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

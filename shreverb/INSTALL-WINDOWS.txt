@@ -19,6 +19,4 @@ Tips: each tab is its own reverb. Click the dot on a tab to turn it on or off. A
 play at once.
 The presets at the top right belong to the tab you're on. Picking one leaves the others alone.
 On a send, click Dry to turn it off, so only the reverb comes back.
-Ducking under another track in Ableton: turn on Sidechain on the plug-in at the bottom of the
-screen and pick that track. Duck then follows it instead of the dry sound.
 Double-click a knob to reset it. Drag the bottom-right corner of the window to make it bigger.

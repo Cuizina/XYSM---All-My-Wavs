@@ -131,7 +131,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         std::vector<Knob*> row;
         if (i == 2) row.push_back (&add (i, ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over. That's the glow in the shadow."));
         row.push_back (&add (i, ID::of (i, ID::color), "Color", "Warm is darker and fuller. Cold is brighter and thinner."));
-        row.push_back (&add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below. To duck under another track, pick it in your music app's side chain menu." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps. To duck under another track, pick it in your music app's side chain menu."));
+        row.push_back (&add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps."));
         row.push_back (&add (i, ID::of (i, ID::move), "Move", "How much the reverb drifts and swirls."));
         if (i == 2) row.push_back (nullptr);
         row.push_back (&add (i, ID::of (i, ID::presence), "Presence", i == 0 ? "Brings the reverb closer: evens it out, a little more clarity, a little less mud, and stronger first bounces." : "Brings the reverb closer: evens it out, a little more clarity and a little less mud."));

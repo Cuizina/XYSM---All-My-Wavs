@@ -55,7 +55,6 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     dsp::Engine engine;
     std::atomic<int> tab { 1 };             // the reverb on screen. Shade first
-    std::atomic<bool> useSide { false };    // Duck is following another track, picked in the host's side chain menu
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
@@ -65,7 +64,6 @@ private:
     struct Room { std::atomic<float> *on, *size, *color, *duck, *move, *presence, *mix; } room[3];
     std::atomic<float> *sheen, *drone, *duckDry, *duckReverbs, *dry;
     std::atomic<int> preset[3] { -1, -1, -1 };      // -1: as it opened
-    bool follow (int samples, float sideLevel, float level);
-    std::vector<float> spare; juce::AudioBuffer<float> side; double rate = 48000, sideSilent = 0;
+    std::vector<float> spare;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbProcessor)
 };

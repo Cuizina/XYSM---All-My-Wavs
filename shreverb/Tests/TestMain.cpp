@@ -105,40 +105,26 @@ void ducking()
 {
     title ("Duck");
     const double fs = 48000;
-    const auto play = [&] (int room, float duck, bool sideSounds, bool dryKey, bool reverbKey)
+    const auto play = [&] (int room, float duck, bool dryKey, bool reverbKey)
     {
-        // Two bursts: the tail of the first is still ringing when the second one (or the sidechain) comes.
-        Buffer b (4, (int) (3 * fs)); b.clear(); auto a = noise (3, fs, 0.5f, 1.0); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, a, c, 0, a.getNumSamples());
-        if (sideSounds) for (int c = 2; c < 4; ++c) b.setSample (c, 0, 0.001f);
-        if (sideSounds) for (int c = 2; c < 4; ++c) for (int i = (int) (1.4 * fs); i < (int) (1.8 * fs); ++i) b.setSample (c, i, 0.5f * std::sin ((float) i * 0.01f));
-        Rig r (fs); auto l = r.getBusesLayout(); l.inputBuses.getReference (1) = juce::AudioChannelSet::stereo(); if (! r.setBusesLayout (l)) check (false, "takes a stereo sidechain");
+        // Two bursts: the tail of the first is still ringing when the second one comes.
+        Buffer b (2, (int) (3 * fs)); b.clear(); auto a = noise (3, fs, 0.5f, 1.0); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, a, c, 0, a.getNumSamples());
+        Rig r (fs);
         r.only (room).with (ID::duckDry, dryKey ? 1.0f : 0.0f).with (ID::duckReverbs, reverbKey ? 1.0f : 0.0f); if (reverbKey) r.with ("shadeOn", 1).with ("shadeMix", 0.5f).with ("shadeDuck", 0);
         r.put (ID::of (room, ID::duck), duck); r.put (ID::of (room, ID::presence), 0); r.put (ID::of (room, ID::size), room == 0 ? 1.2f : 4.0f); r.prepareToPlay (fs, 256); r.run (b);
         return b;
     };
     for (int room = 0; room < 3; ++room)
     {
-        const auto open = play (room, 0, false, true, false), down = play (room, 1, false, true, false), side = play (room, 1, true, true, false);
+        const auto open = play (room, 0, true, false), down = play (room, 1, true, false);
         const auto gap = [&] (const Buffer& b, double from, double to) { return dB (rms (b, from, to, fs)) - dB (rms (open, from, to, fs)); };
         const juce::String name (ID::roomNames[room]);
         check (gap (down, 0.4, 1.0) < -22 && gap (down, 1.2, 1.4) > -3, name + ": " + n1 (gap (down, 0.4, 1.0)) + " dB while the dry plays, " + n1 (gap (down, 1.2, 1.4)) + " right after");
-        check (gap (side, 0.4, 1.0) > -0.5 && gap (side, 1.45, 1.8) < -22 && gap (side, 2.0, 2.2) > -3, name + " with another track picked: " + n1 (gap (side, 0.4, 1.0)) + " dB under the dry, " + n1 (gap (side, 1.45, 1.8)) + " under that one");
     }
     // Sheen can wait for the other reverbs: they keep it down after the dry has stopped.
     Rig quiet; quiet.only (2).with (ID::duckDry, 0).with (ID::duckReverbs, 1).with ("sheenDuck", 1); auto alone = noise (2, fs, 0.5f, 1.0); quiet.prepareToPlay (fs, 256); quiet.run (alone);
     Rig busy; busy.only (2).with (ID::duckDry, 0).with (ID::duckReverbs, 1).with ("sheenDuck", 1).with ("shadeOn", 1).with ("shadeMix", 0.6f).with ("shadeDuck", 0).with ("shadeSize", 4); busy.prepareToPlay (fs, 256); auto both = noise (2, fs, 0.5f, 1.0); busy.run (both, [&] (double) {});
     check (busy.engine.ducked[2] > 0.5f && quiet.engine.ducked[2] < 0.01f, "Sheen on Reverbs ducks under Shade's tail, and not when it's alone");
-    // A plug-in can't see whether a track is picked, only what comes in. With none picked that is silence, or in Logic the track itself.
-    const auto sided = [fs] (Rig& r, double seconds, float dryLevel, std::function<float (double)> other) { auto a = noise (seconds, fs, dryLevel); Buffer b (4, a.getNumSamples()); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, a, c, 0, a.getNumSamples()); for (int i = 0; i < b.getNumSamples(); ++i) for (int c = 2; c < 4; ++c) b.setSample (c, i, other ? other (i / fs) * std::sin ((float) i * 0.02f) : b.getSample (c - 2, i)); r.run (b); return r.engine.ducked[0].load(); };
-    const auto open = [fs] (Rig& r) { auto l = r.getBusesLayout(); l.inputBuses.getReference (1) = juce::AudioChannelSet::stereo(); r.setBusesLayout (l); r.only (0).with ("shadowDuck", 1); r.prepareToPlay (fs, 256); };
-    { Rig r; open (r); check (sided (r, 1, 0.5f, [] (double) { return 0.0f; }) > 0.9f, "no track picked, host sends silence: Duck follows the dry sound"); }
-    { Rig r; open (r); check (sided (r, 1, 0.5f, {}) > 0.9f, "no track picked, host sends the track itself (Logic): Duck follows the dry sound"); }
-    { Rig r; r.only (0).with ("shadowDuck", 1); auto b = noise (1, fs, 0.5f); r.prepareToPlay (fs, 256); r.run (b); check (r.engine.ducked[0] > 0.9f, "no sidechain at all: Duck follows the dry sound"); }
-    {
-        Rig r; open (r); const auto kick = [] (double t) { return t < 0.1 ? 0.5f : 0.0f; }; const float gap = sided (r, 20, 0.5f, kick); check (gap < 0.01f, "another track with a 20 s break: nothing ducks in the break");
-        juce::MemoryBlock song; r.getStateInformation (song); Rig again; open (again); again.setStateInformation (song.getData(), (int) song.getSize()); again.only (0).with ("shadowDuck", 1); check (sided (again, 1, 0.5f, [] (double) { return 0.0f; }) < 0.01f, "and a song opened again remembers it, before that track's first sound");
-        check (sided (r, 12, 0.5f, [] (double) { return 0.0f; }) > 0.9f, "picking none again: back to the dry sound after half a minute");
-    }
 }
 
 void presence()
@@ -176,23 +162,22 @@ void hosts()
             auto b = noise (0.7, fs, 0.5f, 0.4); Rig r (fs, size); r.only (0, true).with ("shadeOn", 1).with ("sheenOn", 1); const auto t = juce::Time::getMillisecondCounterHiRes(); r.run (b); const double load = (juce::Time::getMillisecondCounterHiRes() - t) / 7;
             check (clean (b, 4) && load < 60, "all three, " + n1 (fs / 1000) + " kHz, blocks of " + juce::String (size) + ": " + n1 (load) + "% of one core");
         }
-    using Set = juce::AudioChannelSet; const auto fits = [] (Set in, Set side, Set out) { Rig r; ShReverbProcessor::BusesLayout l; l.inputBuses.add (in); l.inputBuses.add (side); l.outputBuses.add (out); return r.setBusesLayout (l); };
-    check (fits (Set::mono(), Set::disabled(), Set::mono()) && fits (Set::mono(), Set::disabled(), Set::stereo()) && fits (Set::stereo(), Set::stereo(), Set::stereo()) && fits (Set::mono(), Set::mono(), Set::stereo()), "mono, mono to stereo and stereo, with and without a sidechain");
-    check (! fits (Set::stereo(), Set::disabled(), Set::mono()) && ! fits (Set::create5point1(), Set::disabled(), Set::create5point1()), "and no others");
-    { Rig r; check (r.getBus (true, 1) != nullptr && ! r.getBus (true, 1)->isEnabled(), "the sidechain input starts switched off, so Logic shows its Side Chain menu"); }
+    using Set = juce::AudioChannelSet; const auto fits = [] (Set in, Set out) { Rig r; ShReverbProcessor::BusesLayout l; l.inputBuses.add (in); l.outputBuses.add (out); return r.setBusesLayout (l); };
+    check (fits (Set::mono(), Set::mono()) && fits (Set::mono(), Set::stereo()) && fits (Set::stereo(), Set::stereo()), "mono, mono to stereo and stereo");
+    check (! fits (Set::stereo(), Set::mono()) && ! fits (Set::create5point1(), Set::create5point1()), "and no others");
+    { Rig r; check (r.getBusCount (true) == 1 && r.getTotalNumInputChannels() == 2, "no sidechain input, so no host shows a menu for one"); }
     for (const bool wide : { false, true })
-        for (const bool side : { false, true })
         {
-            Rig r; ShReverbProcessor::BusesLayout l; l.inputBuses.add (Set::mono()); l.inputBuses.add (side ? Set::mono() : Set::disabled()); l.outputBuses.add (wide ? Set::stereo() : Set::mono()); r.setBusesLayout (l); r.only (0, true).with ("shadowDuck", 1).with ("shadowMix", 1); r.prepareToPlay (48000, 256);
-            Buffer b (juce::jmax (r.getTotalNumInputChannels(), r.getTotalNumOutputChannels()), 48000); b.clear(); b.setSample (0, 100, 0.8f); if (side) for (int i = 24000; i < 48000; ++i) b.setSample (1, i, 0.7f * std::sin ((float) i * 0.02f)); r.run (b);
+            Rig r; ShReverbProcessor::BusesLayout l; l.inputBuses.add (Set::mono()); l.outputBuses.add (wide ? Set::stereo() : Set::mono()); r.setBusesLayout (l); r.only (0, true).with ("shadowDuck", 1).with ("shadowMix", 1); r.prepareToPlay (48000, 256);
+            Buffer b (juce::jmax (r.getTotalNumInputChannels(), r.getTotalNumOutputChannels()), 48000); b.clear(); b.setSample (0, 100, 0.8f); r.run (b);
             const double tail = rms (b, 0.05, 0.45, 48000), later = b.getMagnitude (b.getNumChannels() - 1, 40000, 8000);
-            check (tail > 1e-4 && later < 0.05 && (! side || r.engine.ducked[0] > 0.9f), juce::String ("mono to ") + (wide ? "stereo" : "mono") + (side ? ", mono sidechain: it ducks, and the other track is never heard" : ": there's a tail"));
+            check (tail > 1e-4 && later < 0.05, juce::String ("mono to ") + (wide ? "stereo" : "mono") + ": there's a tail");
         }
     { Rig r (48000, 64); r.only (0, true); auto b = noise (0.5, 48000, 0.5f); juce::MidiBuffer m; r.processBlock (b, m); Buffer none (2, 0); r.processBlock (none, m); check (clean (b), "a block far bigger than promised, and an empty one"); }
     {
-        Rig a; a.choosePreset (0, 3); a.choosePreset (2, 5); a.put ("sheenMix", 0.77f); a.put (ID::dry, 0); a.useSide = true; a.put (ID::drone, 1); a.tab = 2; juce::MemoryBlock data; a.getStateInformation (data); ShReverbProcessor b; b.setStateInformation (data.getData(), (int) data.getSize());
+        Rig a; a.choosePreset (0, 3); a.choosePreset (2, 5); a.put ("sheenMix", 0.77f); a.put (ID::dry, 0); a.put (ID::drone, 1); a.tab = 2; juce::MemoryBlock data; a.getStateInformation (data); ShReverbProcessor b; b.setStateInformation (data.getData(), (int) data.getSize());
         bool all = true; for (auto* p : a.getParameters()) { auto* q = b.getParameters()[p->getParameterIndex()]; const bool drone = p == a.apvts.getParameter (ID::drone); all = all && std::abs (q->getValue() - (drone ? 0.0f : p->getValue())) < 1e-5f; }
-        check (all && b.tab == 2 && b.useSide && b.presetOf (0) == 3 && b.presetOf (2) == 5, "a saved song opens the same, on the same tab, with Drone let go"); b.setStateInformation ("junk", 4);
+        check (all && b.tab == 2 && b.presetOf (0) == 3 && b.presetOf (2) == 5, "a saved song opens the same, on the same tab, with Drone let go"); b.setStateInformation ("junk", 4);
     }
     {
         // Every knob turned while a low note plays. Anything sudden in it would be a click.
@@ -238,7 +223,9 @@ void opening()
     juce::MemoryBlock song; made.getStateInformation (song); const auto saved = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); int kept = 0; for (auto* one : saved->getChildIterator()) kept += one->hasAttribute ("value");
     check (kept == made.getParameters().size(), "a song keeps every setting, also the untouched ones");
     // What 1.0 saved for a new one: on Shadow, with only Shadow on.
-    made.tab = 0; made.put ("shadowOn", 1); made.put ("shadeOn", 0); made.getStateInformation (song); ShReverbProcessor old; old.setStateInformation (song.getData(), (int) song.getSize());
+    made.tab = 0; made.put ("shadowOn", 1); made.put ("shadeOn", 0); made.getStateInformation (song);
+    { auto xml = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); xml->setAttribute ("side", true); song.reset(); juce::AudioProcessor::copyXmlToBinary (*xml, song); }     // it had a sidechain too
+    ShReverbProcessor old; old.setStateInformation (song.getData(), (int) song.getSize());
     check (old.tab == 0 && isOn (old, 0) && ! isOn (old, 1), "a song from before keeps its own tab and reverbs");
 }
 

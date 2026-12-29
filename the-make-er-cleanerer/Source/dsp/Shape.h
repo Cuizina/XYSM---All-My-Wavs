@@ -36,27 +36,75 @@ inline float widthToQ (float octaves, int kind)
 }
 
 // A bell or shelf whose gain can move on every sample. At 0 dB what goes in comes out, bit for bit.
+//
+// The textbook digital version squeezes everything together near the top of the hearing range, so a wide band at 9 kHz
+// comes out narrower than drawn. This one is fitted to the true curve instead (after Martin Vicanek, "Matched Second
+// Order Digital Filters"): the same poles as the analog filter, and zeros that make it right at the very bottom, just
+// under the middle of the band, and near the top.
 struct Filter
 {
+    struct Now { float a1 = 0, a2 = 0, a3 = 0, m0 = 1, m1 = 0, m2 = 0; };
+    static constexpr int perDb = 4, most = 48;          // the gains it works out: every quarter of a dB, up and down to 48
+
     void tune (double rate, float hz, float q, int k)
     {
-        g = (float) std::tan (3.141592653589793 * std::clamp ((double) hz, 10.0, rate * 0.49) / rate); damp = 1 / q; kind = k;
+        w0 = 6.283185307179586 * std::clamp ((double) hz, 10.0, rate * 0.49) / rate; damp = 1.0 / q; kind = k; ++version;
     }
-    struct Now { float a1, a2, a3, m0, m1, m2; };
-    Now at (float db) const
+    Now at (float db)       // blends between the two nearest gains, so it follows a moving gain smoothly
     {
-        const float A = std::exp (db * 0.057564627f);       // half the gain
-        float w = g, k = damp; Now n;
-        if (kind == bell) { k = damp / A; n.m0 = 1; n.m1 = k * (A * A - 1); n.m2 = 0; }
-        else
-        {
-            const float root = std::sqrt (A);
-            if (kind == lowShelf) { w = g / root; n.m0 = 1; n.m1 = k * (A - 1); n.m2 = A * A - 1; }
-            else { w = g * root; n.m0 = A * A; n.m1 = k * (1 - A) * A; n.m2 = 1 - A * A; }
-        }
-        n.a1 = 1 / (1 + w * (w + k)); n.a2 = w * n.a1; n.a3 = w * n.a2;
-        return n;
+        const float x = std::clamp (db, -(float) most + 0.01f, (float) most - 0.01f) * perDb; const int i = (int) std::floor (x); const float u = x - (float) i;
+        const Now &a = made (i), &b = made (i + 1);
+        return { a.a1 + (b.a1 - a.a1) * u, a.a2 + (b.a2 - a.a2) * u, a.a3 + (b.a3 - a.a3) * u, a.m0 + (b.m0 - a.m0) * u, a.m1 + (b.m1 - a.m1) * u, a.m2 + (b.m2 - a.m2) * u };
     }
+
+    // The two halves of a filter: what it multiplies by and what it divides by, each as b0 + b1/z + b2/z^2.
+    struct Halves { double over[3], under[3]; };
+    Halves fit (double db) const            // a boost. A cut is the same boost turned upside down, so the two undo each other
+    {
+        const double A = std::pow (10.0, db / 40), root = std::sqrt (A), G = A * A;
+        const bool round = kind == bell;
+        const double wn = round ? w0 : w0 / root, z = damp * 0.5 * (round ? 1 / A : 1);     // where the poles of the analog filter sit
+        const double e = std::exp (-z * wn), turn = std::sqrt (std::abs (1 - z * z)) * wn, a1 = -2 * e * (z <= 1 ? std::cos (turn) : std::cosh (turn)), a2 = e * e;
+        const auto parts = [] (double w, double* p) { const double s = std::sin (w * 0.5); p[1] = s * s; p[0] = 1 - p[1]; p[2] = 4 * p[0] * p[1]; };
+        const auto square = [&] (double w)      // the true curve, squared
+        {
+            const double x2 = w * w / (w0 * w0);
+            if (round) { const double c = (1 - x2) * (1 - x2), d = damp * damp * x2; return (c + d * G) / (c + d / G); }
+            const double r = damp * damp * A * x2, p = A - x2, q = 1 - A * x2; return G * (p * p + r) / (q * q + r);
+        };
+        const double A0 = (1 + a1 + a2) * (1 + a1 + a2), A1 = (1 - a1 + a2) * (1 - a1 + a2), A2 = -4 * a2;
+        double low[3], high[3]; const double wl = 0.8 * w0, wh = 0.85 * 3.141592653589793; parts (wl, low); parts (wh, high);
+        const double B0 = A0 * square (0), l = square (wl) * (low[0] * A0 + low[1] * A1 + low[2] * A2) - low[0] * B0, h = square (wh) * (high[0] * A0 + high[1] * A1 + high[2] * A2) - high[0] * B0;
+        const double under = low[1] * high[2] - low[2] * high[1];
+        const double B1 = std::max (0.0, (l * high[2] - low[2] * h) / under), B2 = (low[1] * h - l * high[1]) / under;
+        const double r0 = std::sqrt (B0), r1 = std::sqrt (B1), W = (r0 + r1) * 0.5, b0 = 0.5 * (W + std::sqrt (std::max (0.0, W * W + B2)));
+        return { { b0, 0.5 * (r0 - r1), -0.25 * B2 / b0 }, { 1, a1, a2 } };
+    }
+
+private:
+    const Now& made (int i)
+    {
+        auto& slot = slots[(size_t) (i + most * perDb)]; if (slot.version == version) return slot.now;
+        slot.version = version; slot.now = {};
+        const double db = (double) i / perDb;
+        // Every slot has the poles of its own filter. At 0 dB nothing of them comes through, whatever they are.
+        auto f = fit (std::abs (i == 0 ? 1.0e-3 : db));
+        const bool flip = kind == highShelf ? db > 0 : db < 0; const double all = kind == highShelf ? std::pow (10.0, db / 20) : 1.0;     // a high shelf is a low shelf the other way up
+        if (flip) std::swap (f.over, f.under);
+        const double *n = f.over, *d = f.under, scale = all / d[0]; const double b0 = n[0] * scale, b1 = n[1] * scale, b2 = n[2] * scale, a1 = d[1] / d[0], a2 = d[2] / d[0];
+        const double bottom = 1 + a1 + a2, top = 1 - a1 + a2, g = std::sqrt (bottom / top), k = 2 * (1 - a2) / (top * g);
+        const double one = 1 / (1 + g * (g + k)), atTop = (b0 - b1 + b2) / top, atBottom = (b0 + b1 + b2) / bottom;
+        slot.now.a1 = (float) one; slot.now.a2 = (float) (g * one); slot.now.a3 = (float) (g * g * one);
+        if (i != 0) { slot.now.m0 = (float) atTop; slot.now.m2 = (float) (atBottom - atTop); slot.now.m1 = (float) ((b0 - b2 - atTop * (1 - a2)) / (2 * g * one)); }
+        return slot.now;
+    }
+    struct Slot { Now now; unsigned version = 0; };
+    std::array<Slot, 2 * most * perDb + 1> slots;
+    double w0 = 0, damp = 1;
+    unsigned version = 0;
+    int kind = bell;
+
+public:
     struct Memory
     {
         float s1 = 0, s2 = 0;
@@ -67,8 +115,6 @@ struct Filter
             return n.m0 * x + n.m1 * v1 + n.m2 * v2;
         }
     };
-    float g = 0, damp = 1;
-    int kind = bell;
 };
 
 // How much a bell or shelf of this gain changes one frequency, in dB. This is what the graph draws.

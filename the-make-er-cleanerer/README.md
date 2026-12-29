@@ -39,6 +39,8 @@ The white line is what it is doing right now. The colored areas are how far each
 - **Spectral listens with an FFT but cuts with a minimum-phase filter**, so nothing is heard before a hit. It compares
   every frequency with an octave and a half around it. In the lows it turns into a smooth dynamic band, since narrow
   cuts ring there.
+- **The top end is what you see.** Textbook digital EQ bands squeeze together near 20 kHz. These are fitted to the drawn
+  curve instead, within 0.3 dB up to 20 kHz (a 9 kHz band at -12 dB was up to 4 dB off before), with no extra delay.
 - **Left and right always move together.**
 
 The delay is half an FFT: 512 samples at 48 kHz (11 ms), reported to the host.

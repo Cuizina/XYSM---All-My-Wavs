@@ -115,6 +115,19 @@ void sound()
         for (double hz : { 60.0, 300.0, 1800.0, 9000.0 }) { const auto in = plus (loud, sine (hz, -50)); const auto r = run (one (b), in); const double got = change (in, r.out, hz), want = shapeDb (b, r.change, (float) hz); all << " " << f (got) << "/" << f (want); off = std::max (off, std::abs (got - want)); }
         check (off < 0.35, juce::String (kind == bell ? "bell" : kind == lowShelf ? "low shelf" : "high shelf") + ": the graph draws what it does (measured/drawn" + all + ")");
     }
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        double off = 0; juce::String where;
+        for (auto [kind, hz, gain] : { std::tuple { bell, 9000.0f, -12.0f }, { bell, 15000.0f, 8.0f }, { bell, 6000.0f, -4.0f }, { highShelf, 9000.0f, -12.0f }, { highShelf, 6000.0f, 8.0f }, { lowShelf, 60.0f, -12.0f }, { bell, 30.0f, 12.0f } })
+        {
+            auto b = band (hz, kind, 0, 0); b.gain = gain; Engine e; e.set (one (b)); e.prepare (fs);
+            const int n = 1 << 16; std::vector<float> l ((size_t) n * 2, 0.0f), r; l[0] = 1; r = l;      // a single click, and then what comes out by frequency
+            for (int i = 0; i < n; i += 256) e.process (l.data() + i, r.data() + i, 256);
+            juce::dsp::FFT fft (16); fft.performFrequencyOnlyForwardTransform (l.data());
+            for (int i = 24; i * fs / n < 20000; ++i) { const float at = (float) (i * fs / n); const double d = std::abs (gainToDb (l[(size_t) i]) - shapeDb (b, gain, at)); if (d > off) { off = d; where = f (hz, 0) + " Hz band, at " + f (at, 0); } }
+        }
+        check (off < 0.4, "all the way up to 20 kHz the graph draws what it does, at " + f (fs / 1000) + " kHz: " + f (off, 2) + " dB off at most (" + where + ")");
+    }
     {
         auto b = band (1000, bell, -4, -30); juce::String all; double last = 1; bool falls = true, held = true;
         for (float db : { -45.0f, -33.0f, -27.0f, -20.0f, -10.0f, -1.0f }) { const auto in = sine (1000, db); const double d = change (in, run (one (b), in).out, 1000); all << " " << f (d); falls = falls && d <= last + 0.01; last = d; held = held && d > -4.05 && (db > -40 || std::abs (d) < 0.001); }

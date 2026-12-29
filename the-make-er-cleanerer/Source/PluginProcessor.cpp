@@ -61,19 +61,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanerProcessor::createLayo
     return layout;
 }
 
+// Some processors round a slider's 0 dB to a hair next to it. This makes it exactly 0 again, so an untouched song stays untouched.
+static float exact (float db) { return std::round (db * 100) / 100; }
+
 BandSettings CleanerProcessor::band (int which) const
 {
     float v[ParamIDs::eachCount]; for (int i = 0; i < ParamIDs::eachCount; ++i) v[i] = bandValues[which][i]->load (std::memory_order_relaxed);
     BandSettings b;
-    b.used = v[0] > 0.5f; b.on = v[1] > 0.5f; b.freq = v[2]; b.range = v[3]; b.width = v[4]; b.threshold = v[5]; b.autoThreshold = v[6] > 0.5f;
+    b.used = v[0] > 0.5f; b.on = v[1] > 0.5f; b.freq = v[2]; b.range = exact (v[3]); b.width = v[4]; b.threshold = v[5]; b.autoThreshold = v[6] > 0.5f;
     b.attack = v[7]; b.autoAttack = v[8] > 0.5f; b.release = v[9]; b.autoRelease = v[10] > 0.5f;
-    b.mode = juce::roundToInt (v[11]); b.channel = juce::roundToInt (v[12]); b.kind = juce::roundToInt (v[13]); b.sharp = v[14]; b.gain = v[15];
+    b.mode = juce::roundToInt (v[11]); b.channel = juce::roundToInt (v[12]); b.kind = juce::roundToInt (v[13]); b.sharp = v[14]; b.gain = exact (v[15]);
     return b;
 }
 
 Settings CleanerProcessor::readSettings() const
 {
-    Settings s; s.input = values[0]->load(); s.mix = values[1]->load(); s.output = values[2]->load(); s.difference = values[3]->load() > 0.5f;
+    Settings s; s.input = exact (values[0]->load()); s.mix = values[1]->load(); s.output = exact (values[2]->load()); s.difference = values[3]->load() > 0.5f;
     for (int i = 0; i < bandCount; ++i) s.bands[i] = band (i);
     return s;
 }

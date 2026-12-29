@@ -1,0 +1,117 @@
+name: The Make 'Er Cleanerer plugin
+
+on:
+  push:
+    paths:
+      - "the-make-er-cleanerer/**"
+      - ".github/workflows/the-make-er-cleanerer.yml"
+  pull_request:
+    paths:
+      - "the-make-er-cleanerer/**"
+      - ".github/workflows/the-make-er-cleanerer.yml"
+  workflow_dispatch:
+
+# A newer push takes over from the one before it.
+concurrency:
+  group: the-make-er-cleanerer-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S the-make-er-cleanerer -B build -DCMAKE_BUILD_TYPE=Release -DCLEANERER_TESTS=ON
+          cmake --build build --target MakeErCleanererTests -j4
+      - name: Run checks
+        run: |
+          xvfb-run -a build/MakeErCleanererTests_artefacts/Release/MakeErCleanererTests
+          xvfb-run -a build/MakeErCleanererTests_artefacts/Release/MakeErCleanererTests test-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Er-Cleanerer-test-output
+          path: test-output
+
+  mac:
+    # One Mac is enough: the result runs on both kinds (checked below).
+    # Intel, because the Apple-chip ones on GitHub often have a queue so long that the job is dropped.
+    if: github.event_name != 'pull_request'
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S the-make-er-cleanerer -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target MakeErCleanerer_AU MakeErCleanerer_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/MakeErCleanerer_artefacts/Release/AU/The Make Er Cleanerer.component/Contents/MacOS/The Make Er Cleanerer"
+          lipo -info "build/MakeErCleanerer_artefacts/Release/AU/The Make Er Cleanerer.component/Contents/MacOS/The Make Er Cleanerer" | grep -q arm64
+          lipo -info "build/MakeErCleanerer_artefacts/Release/AU/The Make Er Cleanerer.component/Contents/MacOS/The Make Er Cleanerer" | grep -q x86_64
+      - name: Checks and drawing speed on a Mac
+        run: |
+          cmake -S the-make-er-cleanerer -B build-tests -DCMAKE_BUILD_TYPE=Release -DCLEANERER_TESTS=ON "-DCMAKE_OSX_ARCHITECTURES=$(uname -m)" -DFETCHCONTENT_SOURCE_DIR_JUCE="$PWD/build/_deps/juce-src"
+          cmake --build build-tests --target MakeErCleanererTests -j4
+          build-tests/MakeErCleanererTests_artefacts/Release/MakeErCleanererTests
+          build-tests/MakeErCleanererTests_artefacts/Release/MakeErCleanererTests mac-pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Er-Cleanerer-mac-pictures
+          path: mac-pictures
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/MakeErCleanerer_artefacts/Release/AU/The Make Er Cleanerer.component"
+          codesign --force --deep --sign - "build/MakeErCleanerer_artefacts/Release/VST3/The Make Er Cleanerer.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/MakeErCleanerer_artefacts/Release/AU/The Make Er Cleanerer.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Clnr Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/MakeErCleanerer_artefacts/Release/AU/The Make Er Cleanerer.component" plugins/
+          cp -R "build/MakeErCleanerer_artefacts/Release/VST3/The Make Er Cleanerer.vst3" plugins/
+          the-make-er-cleanerer/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.0.0
+          cp the-make-er-cleanerer/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/The Make Er Cleanerer Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Er-Cleanerer-Mac-${{ matrix.os }}
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S the-make-er-cleanerer -B build -A x64
+          cmake --build build --config Release --target MakeErCleanerer_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/The Make Er Cleanerer Windows"
+          cp -R "build/MakeErCleanerer_artefacts/Release/VST3/The Make Er Cleanerer.vst3" "dist/The Make Er Cleanerer Windows/"
+          cp the-make-er-cleanerer/INSTALL-WINDOWS.txt "dist/The Make Er Cleanerer Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Make-Er-Cleanerer-Windows
+          path: dist

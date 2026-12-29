@@ -680,7 +680,7 @@ void CleanerEditor::Backdrop::paint (juce::Graphics& g)
     for (juce::Path::Iterator i (drips); i.next();) if (i.elementType == juce::Path::Iterator::lineTo) g.fillEllipse (Rect (Title::drop, Title::drop).withCentre ({ i.x1, i.y1 }).transformedBy (place));
 
     auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false);
-    g.setColour (rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1227, 768, 111, 20, true, Align::centredRight));
+    g.setColour (rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1145, 768, 111, 20, true, Align::centredRight));
 }
 
 void CleanerEditor::GraphBack::paint (juce::Graphics& g)
@@ -728,15 +728,15 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
     page.addAndMakeVisible (graph); graph.setBounds (back.getBounds());
     page.addAndMakeVisible (front); front.setBounds (back.getBounds().expanded (2));
     for (auto* c : std::initializer_list<juce::Component*> { &backdrop, &back, &front }) { c->setInterceptsMouseClicks (false, false); c->setBufferedToImage (true); }
-    page.addAndMakeVisible (hint); hint.setBounds (424, 766, 780, 28); hint.setInterceptsMouseClicks (false, false);
+    page.addAndMakeVisible (hint); hint.setBounds (414, 766, 722, 28); hint.setInterceptsMouseClicks (false, false);
     page.addAndMakeVisible (input); input.setBounds (0, 512, 84, 240);
-    page.addAndMakeVisible (mix); mix.setBounds (1206, 512, 84, 240);
-    page.addAndMakeVisible (output); output.setBounds (1284, 512, 84, 240);
+    page.addAndMakeVisible (mix); mix.setBounds (1204, 266, 84, 240);
+    page.addAndMakeVisible (output); output.setBounds (1204, 512, 84, 240);
     page.addAndMakeVisible (again); again.setBounds (88, 766, 122, 27);
     page.addAndMakeVisible (difference); difference.setBounds (218, 766, 186, 27); difference.setClickingTogglesState (true);
     page.addAndMakeVisible (zoom); zoom.setBounds (88 + (int) Graph::width - 116, 100, 104, 25);
     zoom.onClick = [this] { const int next = moving.zoom + 1; proc.zoom = next > moving.fits ? Graph::usual : next; };
-    page.addAndMakeVisible (presetBox); presetBox.setBounds (566, 29, 238, 31);
+    page.addAndMakeVisible (presetBox); presetBox.setBounds (525, 29, 238, 31);
     page.addChildComponent (panel); panel.setTopLeftPosition (88 + 66, 550);
     page.addChildComponent (list); list.setBounds (page.getLocalBounds());
 
@@ -749,8 +749,8 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
 
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
-    setResizeLimits (822, 480, 2740, 1600);
-    setSize (1096, 640);
+    setResizeLimits (773, 480, 2576, 1600);
+    setSize (1030, 640);
     step (0);
     startTimerHz (60);
 }
@@ -764,7 +764,7 @@ void CleanerEditor::openPresets()
     std::vector<ListView::Row> rows;
     for (int i = 0; i < presetCount; ++i) { if (i == presetsForOneThing) rows.push_back ({}); rows.push_back ({ presets[i].name, presets[i].style, i == proc.preset, i }); }
     list.onPick = [this] (int i) { proc.usePreset (i); graph.select (0); presetBox.refresh(); };
-    list.open (rows, { 521, 68, 328, ListView::heightOf (rows, 33) }, 33, Look::mint);
+    list.open (rows, { 480, 68, 328, ListView::heightOf (rows, 33) }, 33, Look::mint);
 }
 
 void CleanerEditor::openBand (int band, Point at)

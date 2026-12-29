@@ -222,7 +222,7 @@ private:
 class CleanerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int designWidth = 1370, designHeight = 800;
+    static constexpr int designWidth = 1288, designHeight = 800;
 
     explicit CleanerEditor (CleanerProcessor&);
     ~CleanerEditor() override;

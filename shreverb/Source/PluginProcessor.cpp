@@ -10,7 +10,7 @@ ShReverbProcessor::ShReverbProcessor()
     const auto raw = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
     for (int i = 0; i < 3; ++i)
         room[i] = { raw (ID::of (i, ID::on)), raw (ID::of (i, ID::size)), raw (ID::of (i, ID::color)), raw (ID::of (i, ID::duck)), raw (ID::of (i, ID::move)), raw (ID::of (i, ID::presence)), raw (ID::of (i, ID::mix)) };
-    sheen = raw (ID::sheen); drone = raw (ID::drone); duckDry = raw (ID::duckDry); duckReverbs = raw (ID::duckReverbs); dry = raw (ID::dry); sidechain = raw (ID::sidechain);
+    sheen = raw (ID::sheen); drone = raw (ID::drone); duckDry = raw (ID::duckDry); duckReverbs = raw (ID::duckReverbs); dry = raw (ID::dry);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
@@ -40,7 +40,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
     all.add (std::make_unique<Bool> (id (ID::duckDry), "Sheen Ducks Under Dry", true));
     all.add (std::make_unique<Bool> (id (ID::duckReverbs), "Sheen Ducks Under Reverbs", presets[2][0].duckReverbs));
     all.add (std::make_unique<Bool> (id (ID::dry), "Dry On", true));
-    all.add (std::make_unique<Bool> (id (ID::sidechain), "Sidechain", false));
     return all;
 }
 
@@ -62,7 +61,18 @@ bool ShReverbProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void ShReverbProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     spare.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
-    side.setSize (2, juce::jmax (1, samplesPerBlock)); engine.set (read()); engine.prepare (sampleRate);
+    rate = sampleRate; sideSilent = 0; side.setSize (2, juce::jmax (1, samplesPerBlock)); engine.set (read()); engine.prepare (sampleRate);
+}
+
+// There's no button for the sidechain: picking a track in the host's menu is enough. But a plug-in can't ask whether one is
+// picked. With none, Logic sends the track's own sound (so Duck follows the dry, as it should) and other hosts may send silence.
+// So: anything at all coming in counts as a track, and it goes on counting through its gaps, where nothing should duck.
+// Only when it has been completely silent for half a minute of playing does Duck go back to the dry sound.
+bool ShReverbProcessor::follow (int samples, float sideLevel, float level)
+{
+    if (sideLevel > 1e-7f) { sideSilent = 0; useSide = true; }
+    else if (useSide && level > 1e-4f && (sideSilent += samples) > 30 * rate) useSide = false;
+    return useSide;
 }
 
 void ShReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -72,8 +82,9 @@ void ShReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (n == 0 || buffer.getNumChannels() == 0) return;
     engine.set (read());
     // The sidechain's channels come after the input's. With one input and two outputs they'd be written over, so it's copied out first.
-    const float *sideL = nullptr, *sideR = nullptr; hasSide = more > 0;
-    if (more > 0 && *sidechain > 0.5f && n <= side.getNumSamples()) { for (int c = 0; c < 2; ++c) side.copyFrom (c, 0, buffer, ins + juce::jmin (c, more - 1), 0, n); sideL = side.getReadPointer (0); sideR = side.getReadPointer (1); }
+    const float *sideL = nullptr, *sideR = nullptr;
+    float heard = 0; for (int c = 0; c < more; ++c) heard = juce::jmax (heard, buffer.getMagnitude (ins + c, 0, n));
+    if (follow (n, heard, buffer.getMagnitude (0, 0, n)) && more > 0 && n <= side.getNumSamples()) { for (int c = 0; c < 2; ++c) side.copyFrom (c, 0, buffer, ins + juce::jmin (c, more - 1), 0, n); sideL = side.getReadPointer (0); sideR = side.getReadPointer (1); }
     float* l = buffer.getWritePointer (0);
     if (outs > 1 && buffer.getNumChannels() > 1)
     {
@@ -120,7 +131,7 @@ bool ShReverbProcessor::presetIsChanged (int i) const
 
 void ShReverbProcessor::getStateInformation (juce::MemoryBlock& data)
 {
-    if (auto xml = apvts.copyState().createXml()) { for (int i = 0; i < 3; ++i) xml->setAttribute (ID::of (i, "Preset"), preset[i].load()); xml->setAttribute ("tab", tab.load()); copyXmlToBinary (*xml, data); }
+    if (auto xml = apvts.copyState().createXml()) { for (int i = 0; i < 3; ++i) xml->setAttribute (ID::of (i, "Preset"), preset[i].load()); xml->setAttribute ("tab", tab.load()); xml->setAttribute ("side", useSide.load()); copyXmlToBinary (*xml, data); }
 }
 
 void ShReverbProcessor::setStateInformation (const void* data, int size)
@@ -129,9 +140,9 @@ void ShReverbProcessor::setStateInformation (const void* data, int size)
         if (xml->hasTagName (apvts.state.getType()))
         {
             for (int i = 0; i < 3; ++i) { const auto name = ID::of (i, "Preset"); preset[i] = juce::jlimit (0, presetCount - 1, xml->getIntAttribute (name)); xml->removeAttribute (name); } tab = juce::jlimit (0, 2, xml->getIntAttribute ("tab"));
-            xml->removeAttribute ("tab");
+            useSide = xml->getBoolAttribute ("side"); xml->removeAttribute ("tab"); xml->removeAttribute ("side");
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
-            put (ID::drone, 0);         // the note it held isn't saved, so it would only be holding silence
+            if (value (ID::drone) > 0.5f) put (ID::drone, 0);         // the note it held isn't saved, so it would only be holding silence
         }
 }
 

@@ -64,7 +64,7 @@ private:
     RoomKnobs rooms[3]; Knob* ducks[3] {};
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> turns;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> clicks;
-    std::unique_ptr<Switch> on[3], dry, sidechain, drone, duckDry, duckReverbs;
+    std::unique_ptr<Switch> on[3], dry, drone, duckDry, duckReverbs;
     std::unique_ptr<juce::TooltipWindow> hints; std::unique_ptr<juce::VBlankAttachment> frames;
     double last = 0; float phase = 0, awake = 0, held[3] {}, lit[3] { 1, 0, 0 }, since = 0, scale = 0; bool wasOn = true, droneWas = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbEditor)

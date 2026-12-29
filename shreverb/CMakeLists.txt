@@ -54,7 +54,7 @@ juce_add_binary_data(ShReverbAssets SOURCES
 target_sources(ShReverb PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/Light.cpp)
+        Source/Light.cpp)
 
 target_include_directories(ShReverb PRIVATE Source)
 
@@ -80,7 +80,7 @@ if(SHREVERB_TESTS)
         Tests/TestMain.cpp
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
-    Source/Light.cpp)
+        Source/Light.cpp)
     target_include_directories(ShReverbTests PRIVATE Source)
     target_compile_definitions(ShReverbTests PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 SHREVERB_TEST_BUILD=1)

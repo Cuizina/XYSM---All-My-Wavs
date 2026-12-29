@@ -132,7 +132,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         std::vector<Knob*> row;
         if (i == 2) row.push_back (&add (i, ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over. That's the glow in the shadow."));
         row.push_back (&add (i, ID::of (i, ID::color), "Color", "Warm is darker and fuller. Cold is brighter and thinner."));
-        row.push_back (ducks[i] = &add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps."));
+        row.push_back (ducks[i] = &add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below. To duck under another track, pick it in your music app's side chain menu." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps. To duck under another track, pick it in your music app's side chain menu."));
         ducks[i]->dot = 0;
         row.push_back (&add (i, ID::of (i, ID::move), "Move", "How much the reverb drifts and swirls."));
         if (i == 2) row.push_back (nullptr);
@@ -144,12 +144,11 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     const auto button = [this] (std::unique_ptr<Switch>& b, Switch::Kind k, const char* id, const char* name, const char* hint, Rectangle<int> at) { b = std::make_unique<Switch> (k, name, hint); page.addAndMakeVisible (*b); b->setBounds (at); clicks.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, id, *b)); };
     const int dx = juce::roundToInt (Plan::knobX (2, Plan::droneAt)), cx = juce::roundToInt (Plan::knobX (2, 2));
     button (dry, Switch::pill, ID::dry, "Dry", "Your sound without reverb. Turn it off when the plug-in is on a send.", { 878, 38, 96, 36 });
-    button (sidechain, Switch::pill, ID::sidechain, "Sidechain", "Duck listens to another track instead of the dry sound, on all three tabs. Pick the track in your music app: the Side Chain menu at the top right in Logic, or Sidechain on the plug-in in Ableton.", { 1310, 38, 150, 36 });
     button (drone, Switch::big, ID::drone, "Drone", "Holds the sound that's ringing right now until you click it again.", { dx - 42, (int) Plan::rowY - 42, 84, 84 });
     button (duckDry, Switch::chip, ID::duckDry, "Dry", "Sheen gets out of the way of the dry sound.", { cx - 76, 846, 54, 32 });
     button (duckReverbs, Switch::chip, ID::duckReverbs, "Reverbs", "Sheen gets out of the way of Shadow and Shade.", { cx - 16, 846, 92, 32 });
 
-    page.addAndMakeVisible (presetBar); presetBar.setBounds (1010, 34, 264, 44); presetBar.setMouseCursor (juce::MouseCursor::PointingHandCursor); presetBar.setTitle ("Presets"); presetBar.setTooltip ("Presets for this tab only. The arrows step through them, the name opens the list.");
+    page.addAndMakeVisible (presetBar); presetBar.setBounds (1196, 34, 264, 44); presetBar.setMouseCursor (juce::MouseCursor::PointingHandCursor); presetBar.setTitle ("Presets"); presetBar.setTooltip ("Presets for this tab only. The arrows step through them, the name opens the list.");
     hints = std::make_unique<juce::TooltipWindow> (this, 700); hints->setLookAndFeel (&look);
 
     show (proc.tab); step (0, true);
@@ -200,9 +199,6 @@ void ShReverbEditor::step (float seconds, bool settle)
     const bool isOn = get (ID::on) > 0.5f; if (isOn != rooms[t].all[0]->isEnabled() || settle) for (auto& k : rooms[t].all) k->setAlpha (isOn ? 1.0f : 0.55f);
     if (const bool d = drone->getToggleState(); d != droneWas) { droneWas = d; page.repaint(); }
     if (isOn != wasOn) { wasOn = isOn; page.repaint(); }
-    // Say what Duck listens to.
-    const bool other = proc.value (ID::sidechain) > 0.5f; for (int i = 0; i < 3; ++i) if (const juce::String name (i == 2 ? "Duck" : other ? "Duck Side" : "Duck Dry"); ducks[i]->getName() != name) { ducks[i]->setName (name); ducks[i]->repaint(); }
-    if (const juce::String name (other ? "Side" : "Dry"); duckDry->getName() != name) { duckDry->setName (name); duckDry->repaint(); }
     const float seen = std::round (held[t] * 20) / 20; if (ducks[t]->dot != seen) { ducks[t]->dot = seen; ducks[t]->repaint(); }
     const auto ink = Plan::ink (scene.color); for (auto* b : { duckDry.get(), duckReverbs.get() }) if (b->ink != ink) { b->ink = ink; b->repaint(); }
     const auto name = juce::String (presets[t][(size_t) proc.presetOf (t)].name) + (proc.presetIsChanged (t) ? " *" : ""); if (name != presetBar.shown) { presetBar.shown = name; presetBar.repaint(); }

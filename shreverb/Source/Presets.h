@@ -14,10 +14,10 @@ inline constexpr std::array<Preset, presetCount> presets[3] = {
     {{  // Shadow. The first one is what the plug-in opens with.
         { "Vocal Plate",    "the classic, right behind a voice",    0.75f, 0.55f, 0.20f, 0.35f, 0.35f, 0.40f },
         { "Short Plate",    "a voice that has to stay up front",    0.38f, 0.60f, 0.10f, 0.30f, 0.45f, 0.42f },
-        { "Dark Plate",     "soft and warm, takes the edge off",    0.95f, 0.18f, 0.20f, 0.40f, 0.30f, 0.44f },
+        { "Dark Plate",     "soft and warm, takes the edge off",    0.95f, 0.18f, 0.20f, 0.40f, 0.30f, 0.49f },
         { "Bright Plate",   "air and shine on a voice",             0.90f, 0.82f, 0.25f, 0.40f, 0.30f, 0.36f },
         { "Rap Vocal",      "so tight you only notice it when it's off", 0.22f, 0.50f, 0.15f, 0.25f, 0.60f, 0.42f },
-        { "Slapback",       "one quick bounce off a hard wall",     0.12f, 0.55f, 0.00f, 0.10f, 0.95f, 0.50f },
+        { "Slapback",       "one quick bounce off a hard wall",     0.12f, 0.55f, 0.00f, 0.10f, 0.95f, 0.42f },
         { "Drum Room",      "glues a kit together",                 0.45f, 0.42f, 0.00f, 0.25f, 0.70f, 0.42f },
         { "Snare Plate",    "a fat tail on snares and claps",       1.05f, 0.62f, 0.10f, 0.30f, 0.60f, 0.46f },
         { "Tight Room",     "small, dry and close",                 0.18f, 0.40f, 0.00f, 0.20f, 0.50f, 0.46f },

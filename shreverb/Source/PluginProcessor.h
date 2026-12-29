@@ -9,7 +9,7 @@ namespace ID
     inline constexpr const char* roomNames[] = { "Shadow", "Shade", "Sheen" };
     inline juce::String of (int room, const char* what) { return juce::String (rooms[room]) + what; }
     inline constexpr const char *on = "On", *size = "Size", *color = "Color", *duck = "Duck", *move = "Move", *presence = "Presence", *mix = "Mix";
-    inline constexpr const char *sheen = "sheenAmount", *drone = "sheenDrone", *duckDry = "sheenDuckDry", *duckReverbs = "sheenDuckReverbs", *dry = "dry", *sidechain = "sidechain";
+    inline constexpr const char *sheen = "sheenAmount", *drone = "sheenDrone", *duckDry = "sheenDuckDry", *duckReverbs = "sheenDuckReverbs", *dry = "dry";
 }
 
 class ShReverbProcessor : public juce::AudioProcessor
@@ -54,7 +54,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     dsp::Engine engine;
     std::atomic<int> tab { 0 };             // the reverb on screen
-    std::atomic<bool> hasSide { false };    // the host is sending a sidechain
+    std::atomic<bool> useSide { false };    // Duck is following another track, picked in the host's side chain menu
     std::atomic<float> loudness { 0 };      // going out, for the picture: it only moves while there's sound
 
 private:
@@ -63,8 +63,9 @@ private:
     dsp::Settings read() const;
 
     struct Room { std::atomic<float> *on, *size, *color, *duck, *move, *presence, *mix; } room[3];
-    std::atomic<float> *sheen, *drone, *duckDry, *duckReverbs, *dry, *sidechain;
+    std::atomic<float> *sheen, *drone, *duckDry, *duckReverbs, *dry;
     std::atomic<int> preset[3] { 0, 0, 0 };
-    std::vector<float> spare; juce::AudioBuffer<float> side;
+    bool follow (int samples, float sideLevel, float level);
+    std::vector<float> spare; juce::AudioBuffer<float> side; double rate = 48000, sideSilent = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbProcessor)
 };

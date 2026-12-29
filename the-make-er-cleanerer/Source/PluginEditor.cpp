@@ -90,7 +90,7 @@ void Fader::paint (juce::Graphics& g)
     const bool twoWay = getProperties().contains ("twoWay");       // up or down from 0 dB, which sits here
     const float zero = getPositionOfValue ((double) getProperties()["twoWay"]);
     const auto fill = twoWay ? track.withTop (std::min (at, zero)).withBottom (std::max (at, zero)) : track.withTop (at);
-    if (fill.getHeight() > 1)
+    if (fill.getHeight() > 1 && ! getProperties().contains ("plain"))      // plain: the line stays dark and only the knob moves
     {
         const float round = twoWay ? 0.0f : 7 * k;
         if (lit) glow (g, fill, round, Look::mint, 6, 0.10f);
@@ -730,7 +730,7 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &backdrop, &back, &front }) { c->setInterceptsMouseClicks (false, false); c->setBufferedToImage (true); }
     page.addAndMakeVisible (hint); hint.setBounds (414, 766, 722, 28); hint.setInterceptsMouseClicks (false, false);
     page.addAndMakeVisible (input); input.setBounds (0, 512, 84, 240);
-    page.addAndMakeVisible (mix); mix.setBounds (1204, 266, 84, 240);
+    page.addAndMakeVisible (mix); mix.gain.getProperties().set ("plain", true); mix.setBounds (1204, 266, 84, 240);
     page.addAndMakeVisible (output); output.setBounds (1204, 512, 84, 240);
     page.addAndMakeVisible (again); again.setBounds (88, 766, 122, 27);
     page.addAndMakeVisible (difference); difference.setBounds (218, 766, 186, 27); difference.setClickingTogglesState (true);

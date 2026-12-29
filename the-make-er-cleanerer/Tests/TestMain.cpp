@@ -325,6 +325,7 @@ void pictures (const juce::File& folder)
     snap ("spectral", 2, [] (CleanerProcessor& p, CleanerEditor& e) { p.usePreset (6); e.graph.select (4); });
     snap ("presets", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.presetBox.onOpen(); });
     snap ("menu", 2, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (4); e.graph.onMenu (2, e.graph.place ({ 2 })); });
+    snap ("mix", 2, [] (CleanerProcessor& p, CleanerEditor&) { auto* m = p.apvts.getParameter (ParamIDs::mix); m->setValueNotifyingHost (0.6f); });
     snap ("several", 1, [] (CleanerProcessor&, CleanerEditor& e) { e.graph.select (15); });
     snap ("small", 0.6f, [] (CleanerProcessor& p, CleanerEditor& e) { p.put (1, ParamIDs::on, 0); e.graph.select (2); });
 }

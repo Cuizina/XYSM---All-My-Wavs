@@ -238,9 +238,10 @@ void Moving::step (CleanerProcessor& p, double seconds, bool dragging)
     }
     // Far enough out to see every band. While a dot is dragged it only zooms out, so the graph never closes in under the mouse.
     float up = 0, down = 0; for (const auto& b : bands) if (b.used) { up = std::max ({ up, b.gain, b.gain + b.range }); down = std::min ({ down, b.gain, b.gain + b.range }); }
-    fits = 2; while (fits > -1 && std::max (up / highest, down / lowest) * std::exp2 ((float) fits) > 1.001f) --fits;
+    fits = Graph::closest; while (fits > 0 && (up > (float) Graph::views[fits].top + 0.01f || down < (float) Graph::views[fits].bottom - 0.01f)) --fits;
     const int wanted = std::min (p.zoom.load(), fits); zoom = dragging ? std::min (zoom, wanted) : wanted;
-    const float to = Graph::usual * std::exp2 ((float) zoom); perDb += (to - perDb) * glide (70); if (std::abs (to - perDb) < 0.05f) perDb = to;
+    const auto to = Graph::scale (zoom); const float move = glide (70); scale.perDb += (to.perDb - scale.perDb) * move; scale.zero += (to.zero - scale.zero) * move;
+    if (std::abs (to.perDb - scale.perDb) < 0.05f && std::abs (to.zero - scale.zero) < 0.3f) scale = to;
 
     for (int i = 0; i < Spectral::points; ++i) follow (cut[(size_t) i], quiet ? 0 : p.cut[(size_t) i].load (std::memory_order_relaxed));
 
@@ -269,7 +270,7 @@ Point GraphView::place (Dot d) const
 {
     const auto b = proc.band (d.band);
     const float db = d.ring ? b.gain : b.gain + b.range;
-    return { Graph::x (b.freq), juce::jlimit (12.0f, Graph::height - 12, Graph::y (b.kind == bell ? db : db * 0.5f, moving.perDb)) };     // a shelf is halfway at its frequency
+    return { Graph::x (b.freq), juce::jlimit (12.0f, Graph::height - 12, moving.scale.y (b.kind == bell ? db : db * 0.5f)) };     // a shelf is halfway at its frequency
 }
 
 GraphView::Dot GraphView::dotAt (Point p) const
@@ -346,7 +347,7 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
         if (count() == 1) p.beginChangeGesture();
         for (int i = 0; i < bandCount; ++i) if (has (i)) proc.param (i, grabbed.ring ? gain : range).beginChangeGesture();
     }
-    by += (lastY - e.position.y) / moving.perDb * (proc.band (grabbed.band).kind == bell ? 1.0f : 2.0f); lastY = e.position.y;     // step by step, since the graph can zoom out on the way
+    by += (lastY - e.position.y) / moving.scale.perDb * (proc.band (grabbed.band).kind == bell ? 1.0f : 2.0f); lastY = e.position.y;     // step by step, since the graph can zoom out on the way
     if (count() == 1)
     {
         p.setValueNotifyingHost (p.convertTo0to1 (juce::jlimit (20.0f, 20000.0f, Graph::hz (e.position.x + offset))));
@@ -391,8 +392,8 @@ void GraphView::paint (juce::Graphics& g)
     static constexpr int step = 2, n = (int) Graph::width / step + 1;
     static const auto hz = [] { std::array<float, n> f; for (int i = 0; i < n; ++i) f[(size_t) i] = Graph::hz ((float) (i * step)); return f; }();
     using Curve = std::array<float, n>;
-    const float perDb = moving.perDb;
-    auto line = [perDb] (const Curve& c) { juce::Path p; p.preallocateSpace (n * 3 + 16); for (int i = 0; i < n; ++i) { const float y = Graph::y (c[(size_t) i], perDb); if (i == 0) p.startNewSubPath (0, y); else p.lineTo ((float) (i * step), y); } return p; };
+    const auto scale = moving.scale;
+    auto line = [scale] (const Curve& c) { juce::Path p; p.preallocateSpace (n * 3 + 16); for (int i = 0; i < n; ++i) { const float y = scale.y (c[(size_t) i]); if (i == 0) p.startNewSubPath (0, y); else p.lineTo ((float) (i * step), y); } return p; };
 
     // What everything does together right now.
     Curve sum {};
@@ -435,13 +436,13 @@ void GraphView::paint (juce::Graphics& g)
         const auto& s = moving.bands[b]; const bool picked = has (b); if (! s.used || picked != (pass == 1)) continue;
         Curve still {}, reach; for (int i = 0; i < n; ++i) { if (s.gain != 0) still[(size_t) i] = shapeDb (s, s.gain, hz[(size_t) i]); reach[(size_t) i] = shapeDb (s, s.gain + s.range, hz[(size_t) i]); }
         const float seen = s.on ? 1.0f : 0.25f; const auto c = Look::bands[b];
-        auto edge = line (reach), area = edge; for (int i = n; --i >= 0;) area.lineTo ((float) (i * step), Graph::y (still[(size_t) i], perDb)); area.closeSubPath();
+        auto edge = line (reach), area = edge; for (int i = n; --i >= 0;) area.lineTo ((float) (i * step), scale.y (still[(size_t) i])); area.closeSubPath();
         g.setColour (c.withAlpha ((picked ? 0.46f : 0.26f) * seen)); g.fillPath (area);
         g.setColour (c.withAlpha ((picked ? 0.95f : 0.5f) * seen)); g.strokePath (edge, juce::PathStrokeType (picked ? 1.8f : 1.2f));
         if (s.gain != 0) { g.setColour (c.withAlpha ((picked ? 0.8f : 0.45f) * seen)); g.strokePath (line (still), juce::PathStrokeType (1.2f)); }
     }
 
-    g.setColour (Look::edge.withAlpha (0.45f)); g.fillRect (Rect (0, Graph::middle - 0.6f, Graph::width, 1.2f));
+    g.setColour (Look::edge.withAlpha (0.45f)); g.fillRect (Rect (0, scale.zero - 0.6f, Graph::width, 1.2f));
     const auto now = line (sum);
     g.setColour (Look::edge.withAlpha (0.10f)); g.strokePath (now, juce::PathStrokeType (7)); g.strokePath (now, juce::PathStrokeType (4.5f));
     g.setColour (Look::bright); g.strokePath (now, juce::PathStrokeType (2.4f));
@@ -688,7 +689,7 @@ void CleanerEditor::GraphBack::paint (juce::Graphics& g)
     g.setGradientFill (fade (r, { rgb (0x032d38), rgb (0x011e27), rgb (0x001a21), rgb (0x001a21), rgb (0x001c23) })); g.fillRect (r);
     g.setColour (Look::grid);
     for (float f : { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f }) g.fillRect (Rect (Graph::x (f), 0, 1, Graph::height));
-    Graph::lines (perDb, [&] (int d, float y) { if (d != 0) g.fillRect (Rect (Graph::scaleWidth, y, Graph::width, 1)); });
+    lines ([&] (int d, float y) { if (d != 0) g.fillRect (Rect (Graph::scaleWidth, y, Graph::width, 1)); });
 }
 
 void CleanerEditor::GraphFront::paint (juce::Graphics& g)
@@ -699,7 +700,7 @@ void CleanerEditor::GraphFront::paint (juce::Graphics& g)
         g.addTransform (juce::AffineTransform::translation (2, 2));
         g.setColour (Look::well.withAlpha (0.55f)); g.fillRect (Rect (0, 0, Graph::scaleWidth, Graph::height));
         g.setColour (Look::well.withAlpha (0.6f)); g.fillRect (Rect (0, Graph::height - Graph::wordsHeight, Graph::width, Graph::wordsHeight));
-        Graph::lines (perDb, [&] (int d, float y) { words (g, 19, y, 11.5f, (d > 0 ? "+" : "") + minus (juce::String (d)), Look::words); });
+        lines ([&] (int d, float y) { words (g, 19, y, 11.5f, (d > 0 ? "+" : "") + minus (juce::String (d)), Look::words); });
         for (int f : { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }) words (g, Graph::x ((float) f), Graph::height - 14, 11, f < 1000 ? juce::String (f) : juce::String (f / 1000) + "k", Look::quiet);
     }
     // One gradual fade: clear at the bottom, dimmer up the sides, faint but there at the top.
@@ -734,7 +735,7 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
     page.addAndMakeVisible (again); again.setBounds (88, 766, 122, 27);
     page.addAndMakeVisible (difference); difference.setBounds (218, 766, 186, 27); difference.setClickingTogglesState (true);
     page.addAndMakeVisible (zoom); zoom.setBounds (88 + (int) Graph::width - 116, 100, 104, 25);
-    zoom.onClick = [this] { const int next = moving.zoom + 1; proc.zoom = next > std::min (2, moving.fits) ? 0 : next; };
+    zoom.onClick = [this] { const int next = moving.zoom + 1; proc.zoom = next > moving.fits ? Graph::usual : next; };
     page.addAndMakeVisible (presetBox); presetBox.setBounds (566, 29, 238, 31);
     page.addChildComponent (panel); panel.setTopLeftPosition (88 + 66, 550);
     page.addChildComponent (list); list.setBounds (page.getLocalBounds());
@@ -804,7 +805,7 @@ void CleanerEditor::placePanel()
 {
     if (graph.dragging()) unplaced = true;
     if (seenZoom != moving.zoom) { seenZoom = moving.zoom; unplaced = true; }
-    const bool settled = moving.perDb == Graph::usual * std::exp2 ((float) moving.zoom);
+    const bool settled = ! (moving.scale != Graph::scale (moving.zoom));
     if (! unplaced || ! settled || graph.dragging()) return;
     unplaced = false; if (graph.only() < 0) return;
     const float y = graph.place ({ graph.only() }).y + (float) graph.getY(); const int low = 550, high = 134;
@@ -814,11 +815,11 @@ void CleanerEditor::placePanel()
 void CleanerEditor::step (double seconds)
 {
     moving.step (proc, seconds, graph.dragging());
-    if (back.perDb != moving.perDb) { back.perDb = front.perDb = moving.perDb; back.repaint(); front.repaint(); }
+    if (back.zoom != moving.zoom || back.scale != moving.scale) { back.zoom = front.zoom = moving.zoom; back.scale = front.scale = moving.scale; back.repaint(); front.repaint(); }
     juce::uint32 there = 0; for (int i = 0; i < bandCount; ++i) if (moving.bands[i].used) there |= 1u << i;
     if ((graph.selected & ~there) != 0) graph.select (graph.selected & there);        // taken away by a preset or the song
     graph.repaint(); panel.refresh(); presetBox.refresh(); placePanel();
-    const float top = 12 / std::exp2 ((float) moving.zoom); const auto span = "+" + juce::String (juce::roundToInt (top)) + " / " + minus (juce::String (juce::roundToInt (-2 * top))); if (span != zoom.getButtonText()) zoom.setButtonText (span);
+    const auto& view = Graph::views[moving.zoom]; const auto span = "+" + juce::String (view.top) + " / " + minus (juce::String (view.bottom)); if (span != zoom.getButtonText()) zoom.setButtonText (span);
     // While a dot is dragged down behind the panel, the panel steps aside.
     const bool inTheWay = graph.dragging() && graph.only() >= 0 && panel.getBounds().toFloat().expanded (24).contains (graph.place ({ graph.only() }) + graph.getPosition().toFloat());
     const float seen = panel.getAlpha(), to = inTheWay ? 0.12f : 1.0f; if (seen != to) panel.setAlpha (std::abs (to - seen) < 0.02f ? to : seen + (to - seen) * 0.25f);

@@ -14,13 +14,13 @@ dips, by 4 dB at most.
 | Right-click a dot | Dynamic or Spectral, Stereo, Mid or Side, the shape, on or off, remove. |
 | Click a dot | Opens the panel with everything else. |
 | Dynamic, Spectral | Dynamic turns the whole band down while it is loud. Spectral only turns down what sticks out in it. |
-| Gain | Turns that part up or down, all the time. The dip starts from there. Up to 12 dB up or 24 down. |
+| Gain | Turns that part up or down, all the time. The dip starts from there. Up to 16 dB up or 20 down. |
 | Range | How far the band goes when it is loud: down to dip, up to lift. The same limits. |
 | Threshold | Where it starts, next to the band's own level. |
 | Sharpness | How narrow the cuts of a Spectral band are. |
 | Attack, Release | How quickly it goes down and comes back. |
 | AUTO | Picks the threshold from what it heard, and attack and release from where the band sits. |
-| Zoom (top right on the graph) | Shows +12 to -24, +6 to -12 or +3 to -6 dB. It zooms out by itself when a band needs more room. |
+| Zoom (top right on the graph) | Shows +16 to -20 dB, or closer: +8 to -12. It zooms out by itself when a band needs more room. |
 | Listen again | Listens to 6 seconds of sound, sets the automatic thresholds and holds them. |
 | Hear what it takes out | Plays only what is being cleaned away. |
 | Input, Mix, Output | Level into the bands, how much of the cleaned sound you hear, level out. |

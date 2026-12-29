@@ -49,7 +49,7 @@ public:
     void usePreset (int);
     bool presetChanged() const;                                 // bands moved since the preset was picked
     std::atomic<int> preset { startPreset };
-    std::atomic<int> zoom { 0 };            // how close the graph is: 0 shows +12 to -24, 1 half of that, 2 a quarter
+    std::atomic<int> zoom { 1 };            // which view of the graph, see Graph::views
 
     void listen() { wantsListen = true; }
     std::atomic<bool> listening { true };

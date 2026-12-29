@@ -184,7 +184,7 @@ void CleanerProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); zoom = juce::jlimit (0, 2, xml->getIntAttribute ("zoom"));
+            preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); zoom = juce::jlimit (Graph::usual, Graph::closest, xml->getIntAttribute ("zoom", Graph::usual));
             const auto all = juce::StringArray::fromTokens (xml->getStringAttribute ("heard"), " ", {});
             if (all.size() == (int) heard.size())
             {

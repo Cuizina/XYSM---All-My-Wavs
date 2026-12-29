@@ -21,13 +21,24 @@ namespace Look
 // Where everything on the graph is.
 namespace Graph
 {
-    inline constexpr float width = 1112, height = 668, middle = 222, usual = 17, scaleWidth = 38, wordsHeight = 28;
+    inline constexpr float width = 1112, height = 668, scaleWidth = 38, wordsHeight = 28;
     inline float x (float hz) { return 44 + (width - 52) * std::log (hz / 16) / std::log (22000.0f / 16); }
     inline float hz (float x) { return 16 * std::pow (22000.0f / 16, (x - 44) / (width - 52)); }
-    // At the usual zoom, `usual` pixels are one dB: +12 at the top, -24 at the bottom.
-    inline float y (float db, float perDb) { return middle - db * perDb; }
-    // The lines across, from top to bottom.
-    template <class Draw> void lines (float perDb, Draw draw) { const int by = perDb < 13 ? 12 : perDb < 25 ? 6 : perDb < 50 ? 3 : 1; for (int d = 24; d >= -48; d -= by) if (const float at = y ((float) d, perDb); at > 8 && at < height - wordsHeight) draw (d, at); }
+
+    // What the zoom button steps through: the highest and lowest number, and how far apart the lines are, in dB.
+    // The first one is only for bands that go off the usual one.
+    struct View { int top, bottom, by; };
+    inline constexpr View views[] = { { 32, -40, 8 }, { 16, -20, 4 }, { 8, -12, 4 } };
+    inline constexpr int usual = 1, closest = (int) std::size (views) - 1;
+
+    // Where 0 dB is and how tall one dB is.
+    struct Scale
+    {
+        float zero, perDb;
+        float y (float db) const { return zero - db * perDb; }
+        bool operator!= (const Scale& o) const { return zero != o.zero || perDb != o.perDb; }
+    };
+    inline Scale scale (int zoom) { const float each = (height - 56) / (float) (views[zoom].top - views[zoom].bottom); return { 18 + (float) views[zoom].top * each, each }; }
 }
 
 struct FlatLook : juce::LookAndFeel_V4
@@ -92,7 +103,7 @@ struct GainView : juce::Component
 struct Moving
 {
     void step (CleanerProcessor&, double seconds, bool dragging);
-    float perDb = Graph::usual; int zoom = 0, fits = 0;     // each zoom is twice as close. fits: the closest one that shows every band
+    int zoom = Graph::usual, fits = Graph::usual; Graph::Scale scale = Graph::scale (Graph::usual);      // fits: the closest view that shows every band
     BandSettings bands[bandCount];
     float level[bandCount], change[bandCount] = {}, bell[bandCount] = {};
     std::array<float, Spectral::points> cut {};
@@ -222,8 +233,14 @@ public:
 
 private:
     struct Backdrop : juce::Component { void paint (juce::Graphics&) override; };       // drawn once, then kept as pictures
-    struct GraphBack : juce::Component { void paint (juce::Graphics&) override; float perDb = Graph::usual; };
-    struct GraphFront : juce::Component { void paint (juce::Graphics&) override; float perDb = Graph::usual; };
+    struct Scaled : juce::Component
+    {
+        int zoom = Graph::usual; Graph::Scale scale = Graph::scale (Graph::usual);
+        template <class Draw> void lines (Draw draw) const      // the lines across, from top to bottom
+        { const int by = Graph::views[zoom].by; for (int d = 64; d >= -80; d -= by) if (const float at = scale.y ((float) d); at > 8 && at < Graph::height - Graph::wordsHeight) draw (d, at); }
+    };
+    struct GraphBack : Scaled { void paint (juce::Graphics&) override; };
+    struct GraphFront : Scaled { void paint (juce::Graphics&) override; };
     struct Hint : juce::Component { void paint (juce::Graphics&) override; juce::String text; };
     void timerCallback() override;
     void openPresets();
@@ -249,7 +266,7 @@ private:
     juce::AudioProcessorValueTreeState::ButtonAttachment differenceAttachment;
     double lastTime = 0;
     void placePanel();
-    int seenZoom = 0; bool unplaced = false;
+    int seenZoom = Graph::usual; bool unplaced = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CleanerEditor)
 };

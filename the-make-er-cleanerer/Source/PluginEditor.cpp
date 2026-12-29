@@ -378,7 +378,7 @@ void GraphView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
 
 void GraphView::paint (juce::Graphics& g)
 {
-    constexpr int step = 2, n = (int) Graph::width / step + 1;
+    static constexpr int step = 2, n = (int) Graph::width / step + 1;
     static const auto hz = [] { std::array<float, n> f; for (int i = 0; i < n; ++i) f[(size_t) i] = Graph::hz ((float) (i * step)); return f; }();
     using Curve = std::array<float, n>;
     auto line = [] (const Curve& c) { juce::Path p; p.preallocateSpace (n * 3 + 16); for (int i = 0; i < n; ++i) { const float y = Graph::y (c[(size_t) i]); if (i == 0) p.startNewSubPath (0, y); else p.lineTo ((float) (i * step), y); } return p; };

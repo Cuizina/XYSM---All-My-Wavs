@@ -212,10 +212,20 @@ void pictures (const juce::File& folder)
 {
     title ("The window");
     folder.createDirectory();
-    const auto save = [&] (ShReverbEditor& e, const juce::String& name, float scale = 1.3333f) { e.step (0, true); auto f = folder.getChildFile (name + ".png"); f.deleteFile(); juce::FileOutputStream s (f); juce::PNGImageFormat().writeImageToStream (e.createComponentSnapshot (e.getLocalBounds(), false, scale), s); };
+    // Drawn the way the system draws it. With transparency, since a Mac can't draw into 24-bit pictures, which is what a snapshot of an opaque window is.
+    const auto snapshot = [] (ShReverbEditor& e, float scale) { juce::Image im (juce::Image::ARGB, juce::roundToInt ((float) e.getWidth() * scale), juce::roundToInt ((float) e.getHeight() * scale), true, juce::NativeImageType()); { juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (scale)); e.paintEntireComponent (g, true); } return im; };
+    const auto save = [&] (ShReverbEditor& e, const juce::String& name, float scale = 1.3333f) { e.step (0, true); auto f = folder.getChildFile (name + ".png"); f.deleteFile(); juce::FileOutputStream s (f); juce::PNGImageFormat().writeImageToStream (snapshot (e, scale), s); };
     for (int t = 0; t < 3; ++t)
     {
         ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); save (e, juce::String (ID::roomNames[t]));
+        {
+            // What reaches the screen has to be what was drawn: compared in a grid over the whole window, away from the words.
+            const auto shown = snapshot (e, 1.3333f), drawn = juce::SoftwareImageType().convert (e.light.render (e.scene, 1.3333f)); std::cout << "OPAQUE " << e.isOpaque() << " " << shown.getBounds().toString() << " " << drawn.getBounds().toString() << std::endl;
+            const auto show = [] (const juce::Image& i, const char* name) { juce::MemoryOutputStream m; juce::JPEGImageFormat j; j.setQuality (0.6f); const auto soft = juce::SoftwareImageType().convert (i); juce::Image small (juce::Image::RGB, 500, 313, true, juce::SoftwareImageType()); { juce::Graphics g (small); g.drawImage (soft, small.getBounds().toFloat()); } j.writeImageToStream (small, m); std::cout << "PICTURE " << name << " " << juce::Base64::toBase64 (m.getData(), m.getDataSize()) << std::endl; };
+            show (shown, "shown"); show (drawn, "drawn");
+            int same = 0, all = 0; float least = 1, most = 0; for (int y = 160; y < shown.getHeight(); y += 40) for (int x = 20; x < shown.getWidth(); x += 40) { const auto a = shown.getPixelAt (x, y), b = drawn.getPixelAt (x, y); ++all; same += std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()) < 40; least = std::min (least, a.getBrightness()); most = std::max (most, a.getBrightness()); }
+            check (same > all * 9 / 10 && most - least > 0.15f, juce::String (ID::roomNames[t]) + ": the window shows the picture (" + juce::String (same) + " of " + juce::String (all) + " places, brightness " + juce::String (least, 2) + " to " + juce::String (most, 2) + ")");
+        }
         // While the shadow moves only part of the picture is drawn again. It has to come out the same as drawing all of it.
         double sum = 0; for (int i = 0; i < 30; ++i) { e.scene.time += 0.1f; e.scene.sway = 0.3f * std::sin ((float) i * 0.2f); e.light.render (e.scene, 1.5f); sum += e.light.lastWork; }
         const auto partly = e.light.render (e.scene, 1.5f).createCopy(); Light other; const auto fully = other.render (e.scene, 1.5f); int off = 0; for (int y = 0; y < partly.getHeight(); y += 3) for (int x = 0; x < partly.getWidth(); x += 3) off += partly.getPixelAt (x, y) != fully.getPixelAt (x, y);

@@ -62,16 +62,6 @@ jobs:
           lipo -info "build/ShReverb_artefacts/Release/AU/ShReverb.component/Contents/MacOS/ShReverb"
           lipo -info "build/ShReverb_artefacts/Release/AU/ShReverb.component/Contents/MacOS/ShReverb" | grep -q arm64
           lipo -info "build/ShReverb_artefacts/Release/AU/ShReverb.component/Contents/MacOS/ShReverb" | grep -q x86_64
-      - name: Checks and drawing speed on a Mac
-        run: |
-          cmake -S shreverb -B build-tests -DCMAKE_BUILD_TYPE=Release -DSHREVERB_TESTS=ON "-DCMAKE_OSX_ARCHITECTURES=$(uname -m)" -DFETCHCONTENT_SOURCE_DIR_JUCE="$PWD/build/_deps/juce-src"
-          cmake --build build-tests --target ShReverbTests -j4
-          build-tests/ShReverbTests_artefacts/Release/ShReverbTests
-          build-tests/ShReverbTests_artefacts/Release/ShReverbTests mac-pictures
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ShReverb-mac-pictures
-          path: mac-pictures
       - name: Sign for local use
         run: |
           codesign --force --deep --sign - "build/ShReverb_artefacts/Release/AU/ShReverb.component"
@@ -95,6 +85,27 @@ jobs:
         with:
           name: ShReverb-Mac-${{ matrix.os }}
           path: upload
+
+  mac-checks:
+    # On its own and for one kind of Mac, so a problem shows up long before the installer is built.
+    if: github.event_name != 'pull_request'
+    name: Sound and picture checks (Mac)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S shreverb -B build -DCMAKE_BUILD_TYPE=Release -DSHREVERB_TESTS=ON "-DCMAKE_OSX_ARCHITECTURES=$(uname -m)"
+          cmake --build build --target ShReverbTests -j4
+      - name: Run checks
+        run: |
+          build/ShReverbTests_artefacts/Release/ShReverbTests
+          build/ShReverbTests_artefacts/Release/ShReverbTests mac-pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShReverb-mac-pictures
+          path: mac-pictures
 
   windows:
     name: Windows (VST3)

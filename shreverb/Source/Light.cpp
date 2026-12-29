@@ -86,7 +86,8 @@ void Light::layOut (float scale)
 {
     k = scale; w = juce::roundToInt (Plan::wide * k); h = juce::roundToInt (Plan::high * k); baked = -1;
     leafAt.resize ((size_t) w); leafPart.resize ((size_t) w); for (int px = 0; px < w; ++px) { const float gx = (((float) px + 0.5f) / k + margin) / cell; leafAt[(size_t) px] = (int) gx; leafPart[(size_t) px] = gx - (float) (int) gx; }
-    picture = juce::Image (juce::Image::RGB, w, h, false); sun.resize ((size_t) (w * h)); sky.resize ((size_t) (w * h));
+    picture = juce::Image (juce::Image::ARGB, w, h, true);      // on a Mac an RGB one would be ARGB too, with an alpha that's easily forgotten
+    sun.resize ((size_t) (w * h)); sky.resize ((size_t) (w * h));
 
     // The grain is so fine that a repeating tile of it can't be seen.
     const auto tile = (size_t) (grainSize * grainSize); grain.resize (tile); relief.resize (tile); dust.resize (tile);
@@ -294,7 +295,7 @@ const juce::Image& Light::render (const Scene& s, float scale)
     }
 
     const auto t = tints (s.color); const RGB lit = t.surface * t.sun, shadowed = t.surface * t.sky, shine = mix (t.sun, RGB { 0.6f, 0.85f, 1 }, 0.5f);
-    const juce::Image::BitmapData out (picture, juce::Image::BitmapData::writeOnly);
+    const juce::Image::BitmapData out (picture, juce::Image::BitmapData::readWrite);      // most of it stays from last time
     inRows (h, [&] (int from, int to)
     {
         std::vector<float> mask ((size_t) w), extra ((size_t) w * 3), leaf ((size_t) w, 1.0f), upper ((size_t) w), coarse ((size_t) gw), red ((size_t) w), green ((size_t) w), blue ((size_t) w);
@@ -302,7 +303,7 @@ const juce::Image& Light::render (const Scene& s, float scale)
         {
             const int dither = dust[(size_t) ((py & (grainSize - 1)) * grainSize + (px & (grainSize - 1)))]; auto* p = out.getPixelPointer (px, py);
             const auto tone = [&] (float v) { return (juce::uint8) ((film[(size_t) std::min (8191.0f, v * 4096)] + dither) >> 8); };
-            reinterpret_cast<juce::PixelRGB*> (p)->setARGB (255, tone (c.r), tone (c.g), tone (c.b));
+            reinterpret_cast<juce::PixelARGB*> (p)->setARGB (255, tone (c.r), tone (c.g), tone (c.b));
         };
         for (int py = from; py < to; ++py)
         {
@@ -334,9 +335,9 @@ const juce::Image& Light::render (const Scene& s, float scale)
             if (s.tab == 2) for (int px = x0; px < x1; ++px) { const auto* e = &extra[(size_t) px * 3]; cr[px] += e[0]; cg[px] += e[1]; cb[px] += e[2]; }
             if (py < stripRows) for (int px = x0; px < x1; ++px) { const auto* q = &strip[(size_t) ((py * w + px) * 3)]; const float e = (1 - q[0]) * q[1] + q[2]; cr[px] = t.surface.r * e + cr[px] * q[0]; cg[px] = t.surface.g * e + cg[px] * q[0]; cb[px] = t.surface.b * e + cb[px] * q[0]; }
             {
-                const auto* table = film.data(); const auto* dots = &dust[(size_t) ((py & (grainSize - 1)) * grainSize)]; auto* p = reinterpret_cast<juce::PixelRGB*> (out.getPixelPointer (x0, py)); const int stride = out.pixelStride;
+                const auto* table = film.data(); const auto* dots = &dust[(size_t) ((py & (grainSize - 1)) * grainSize)]; auto* p = reinterpret_cast<juce::PixelARGB*> (out.getPixelPointer (x0, py));
                 const auto look = [table] (float v, int d) { return (juce::uint8) ((table[(int) std::min (8191.0f, v * 4096)] + d) >> 8); };
-                for (int px = x0; px < x1; ++px) { const int d = dots[px & (grainSize - 1)]; p->setARGB (255, look (cr[px], d), look (cg[px], d), look (cb[px], d)); p = reinterpret_cast<juce::PixelRGB*> (reinterpret_cast<char*> (p) + stride); }
+                for (int px = x0; px < x1; ++px, ++p) { const int d = dots[px & (grainSize - 1)]; p->setARGB (255, look (cr[px], d), look (cg[px], d), look (cb[px], d)); }
             }
 
             for (int n = 0; n <= knobs; ++n)            // and the knobs on top

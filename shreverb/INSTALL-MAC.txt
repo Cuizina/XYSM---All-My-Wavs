@@ -34,5 +34,6 @@ SH'REVERB - INSTALL ON A MAC
 Tips: each tab is its own reverb. Click the dot on a tab to turn it on or off. All three can
 play at once.
 The presets at the top right belong to the tab you're on. Picking one leaves the others alone.
+Mix goes from dry to reverb. At 100% you hear only the reverb.
 On a send, click Dry to turn it off, so only the reverb comes back.
 Double-click a knob to reset it. Drag the bottom-right corner of the window to make it bigger.

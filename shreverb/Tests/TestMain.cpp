@@ -33,7 +33,7 @@ bool same (const Buffer& a, const Buffer& b) { for (int c = 0; c < 2; ++c) for (
 struct Rig : ShReverbProcessor
 {
     double fs; int block;
-    explicit Rig (double rate = 48000, int size = 256) : fs (rate), block (size) { for (int i = 0; i < 3; ++i) { choosePreset (i, 0); put (ID::of (i, ID::on), 0); } setRateAndBufferSizeDetails (fs, block); prepareToPlay (fs, block); }
+    explicit Rig (double rate = 48000, int size = 256) : fs (rate), block (size) { for (int i = 0; i < 3; ++i) { choosePreset (i, 0); put (ID::of (i, ID::on), 0); put (ID::of (i, ID::delay), 0); put (ID::of (i, ID::width), 0); } setRateAndBufferSizeDetails (fs, block); prepareToPlay (fs, block); }
     Rig& only (int room, bool withDry = false) { for (int i = 0; i < 3; ++i) put (ID::of (i, ID::on), i == room ? 1.0f : 0.0f); put (ID::dry, withDry ? 1.0f : 0.0f); return *this; }
     Rig& with (const char* id, float v) { put (id, v); return *this; }
     void run (Buffer& b, std::function<void (double)> each = {})
@@ -61,18 +61,21 @@ void dry()
 {
     title ("The dry sound");
     auto in = noise (1, 48000, 0.5f), b = in; { Rig r; r.run (b); check (same (in, b), "every reverb off: what goes in comes out, bit for bit"); }
-    // The three reverbs are added to it and nothing else: with Dry off, exactly the dry sound is missing.
-    Buffer with = in, without = in;
-    { Rig r; r.only (0, true).with ("shadeOn", 1).with ("sheenOn", 1); r.prepareToPlay (48000, 256); r.run (with); } { Rig r; r.only (0, false).with ("shadeOn", 1).with ("sheenOn", 1); r.prepareToPlay (48000, 256); r.run (without); }
-    double worst = 0; for (int i = 4800; i < in.getNumSamples(); ++i) worst = std::max (worst, (double) std::abs (with.getSample (0, i) - without.getSample (0, i) - in.getSample (0, i)));
-    check (worst < 2e-6, "all three on: the dry sound is still in there untouched (off by " + n1 (dB (worst)) + " dB)");
+    // How much dry is left follows the highest Mix among the reverbs that are on.
+    const auto play = [&] (std::array<float, 3> mix, bool withDry, std::array<bool, 3> on = { true, true, true }) { auto b = in; Rig r; for (int i = 0; i < 3; ++i) { r.put (ID::of (i, ID::on), on[(size_t) i] ? 1.0f : 0.0f); r.put (ID::of (i, ID::mix), mix[(size_t) i]); r.put (ID::of (i, ID::duck), 0); r.put (ID::of (i, ID::move), 0); } r.put (ID::dry, withDry ? 1.0f : 0.0f); r.prepareToPlay (48000, 256); r.run (b); return b; };
+    const auto left = [&] (std::array<float, 3> mix, std::array<bool, 3> on) { const auto with = play (mix, true, on), without = play (mix, false, on); double most = 0, least = 9; for (int i = 4800; i < in.getNumSamples(); ++i) { const double x = in.getSample (0, i); if (std::abs (x) < 0.2) continue; const double g = (with.getSample (0, i) - without.getSample (0, i)) / x; most = std::max (most, g); least = std::min (least, g); } return most - least < 1e-4 ? most : -1.0; };
+    check (std::abs (left ({ 0.8f, 0.3f, 0.5f }, { true, true, true }) - 0.2) < 1e-4, "Mix at 80, 30 and 50%: 20% of the dry is left, otherwise untouched");
+    check (std::abs (left ({ 0.4f, 1.0f, 0.1f }, { true, false, true }) - 0.6) < 1e-4, "a reverb that's off doesn't count");
+    for (int i = 0; i < 3; ++i) { std::array<float, 3> m { 0.2f, 0.2f, 0.2f }; m[(size_t) i] = 1; check (std::abs (left (m, { true, true, true })) < 1e-5, juce::String (ID::roomNames[i]) + " at 100%: no dry at all"); }
+    { const auto all = play ({ 0.5f, 0.5f, 0.5f }, false); const Buffer one[] { play ({ 0.5f, 0, 0 }, false, { true, false, false }), play ({ 0, 0.5f, 0 }, false, { false, true, false }), play ({ 0, 0, 0.5f }, false, { false, false, true }) }; double worst = 0; for (int i = 0; i < in.getNumSamples(); ++i) worst = std::max (worst, (double) std::abs (all.getSample (0, i) - one[0].getSample (0, i) - one[1].getSample (0, i) - one[2].getSample (0, i)));
+      check (worst < 1e-5, "together they're exactly the three alone added up, so none of them hears another"); }
     auto mute = in; { Rig r; r.with ("dry", 0); r.prepareToPlay (48000, 256); r.run (mute); check (rms (mute, 0.2, 1, 48000) < 1e-6, "Dry off and nothing on: silence"); }
 }
 
 void lengths()
 {
     title ("Size is the real length");
-    struct Try { int room; float seconds; }; const Try tries[] = { { 0, 0.2f }, { 0, 0.75f }, { 0, 1.2f }, { 1, 0.6f }, { 1, 2.0f }, { 1, 6.0f }, { 2, 3.0f }, { 2, 10.0f } };
+    struct Try { int room; float seconds; }; const Try tries[] = { { 0, 0.2f }, { 0, 0.75f }, { 0, 1.8f }, { 1, 0.6f }, { 1, 2.0f }, { 1, 6.0f }, { 1, 15.0f }, { 2, 3.0f }, { 2, 10.0f }, { 2, 30.0f } };
     for (const auto& t : tries)
         for (const double fs : { 44100.0, 96000.0 })
         {
@@ -81,6 +84,24 @@ void lengths()
             const double s = decay (b, fs, 1000); check (std::abs (s / t.seconds - 1) < 0.17, juce::String (ID::roomNames[t.room]) + " at " + juce::String (t.seconds, 2) + " s, " + n1 (fs / 1000) + " kHz: " + juce::String (s, 2) + " s");
         }
     check (Rig::longest (0) < Rig::longest (1) && Rig::longest (1) < Rig::longest (2), "Shadow's longest is shorter than Shade's, and Shade's than Sheen's");
+}
+
+void delayAndWidth()
+{
+    title ("Delay and Width");
+    const double fs = 48000;
+    for (int room = 0; room < 3; ++room)
+    {
+        const juce::String name (ID::roomNames[room]);
+        const auto play = [&] (Buffer b, float delay, float width) { Rig r; r.only (room); r.put (ID::of (room, ID::delay), delay); r.put (ID::of (room, ID::width), width); r.put (ID::of (room, ID::duck), 0); r.put (ID::of (room, ID::mix), 1); r.put (ID::of (room, ID::size), room == 0 ? 0.6f : 2.0f); r.prepareToPlay (fs, 256); r.run (b); return b; };
+        const auto first = [] (const Buffer& b) { for (int i = 0; i < b.getNumSamples(); ++i) if (std::abs (b.getSample (0, i)) > 1e-3f) return i; return -1; };
+        const auto now = play (click (1.5, fs), 0, 0), later = play (click (1.5, fs), 0.25f, 0); const double late = (first (later) - first (now)) / fs * 1000;
+        check (first (now) >= 0 && std::abs (late - 250) < 3 && later.getMagnitude (0, 11990) < 1e-6f, name + ": Delay at 250 ms starts the reverb " + n1 (late) + " ms later, silent until then");
+        const auto look = [&] (const Buffer& b, double sign) { double e = 0; for (int i = 48000; i < 96000; ++i) { const double v = b.getSample (0, i) + sign * b.getSample (1, i); e += v * v; } return std::sqrt (e); };
+        const auto in = noise (2, fs, 0.25f), plain = play (in, 0, 0), half = play (in, 0, 0.5f), wide = play (in, 0, 1); const auto spread = [&] (const Buffer& b) { return dB (look (b, -1) / look (b, 1)); };
+        const double loud = dB (rms (wide, 1, 2, fs) / rms (plain, 1, 2, fs));
+        check (std::abs (spread (plain)) < 3 && spread (half) > spread (plain) + 2.5 && spread (wide) > spread (half) + 2.5 && std::abs (loud) < 1.5, name + ": sides against middle " + n1 (spread (plain)) + ", " + n1 (spread (half)) + " and " + n1 (spread (wide)) + " dB at Width 0, 50 and 100%, loudness " + n1 (loud));
+    }
 }
 
 void presetsPlay()
@@ -105,26 +126,27 @@ void ducking()
 {
     title ("Duck");
     const double fs = 48000;
-    const auto play = [&] (int room, float duck, bool dryKey, bool reverbKey)
+    const auto play = [&] (int room, float duck, bool hits)
     {
-        // Two bursts: the tail of the first is still ringing when the second one comes.
-        Buffer b (2, (int) (3 * fs)); b.clear(); auto a = noise (3, fs, 0.5f, 1.0); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, a, c, 0, a.getNumSamples());
+        // Either a steady sound or a drum hit every half second.
+        auto b = noise (4, fs, 0.5f, 2.5); if (hits) for (int i = 0; i < b.getNumSamples(); ++i) if (std::fmod (i / fs, 0.5) > 0.08) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0);
         Rig r (fs);
-        r.only (room).with (ID::duckDry, dryKey ? 1.0f : 0.0f).with (ID::duckReverbs, reverbKey ? 1.0f : 0.0f); if (reverbKey) r.with ("shadeOn", 1).with ("shadeMix", 0.5f).with ("shadeDuck", 0);
+        r.only (room).with (ID::duckDry, 1).with (ID::duckReverbs, 0);
         r.put (ID::of (room, ID::duck), duck); r.put (ID::of (room, ID::presence), 0); r.put (ID::of (room, ID::size), room == 0 ? 1.2f : 4.0f); r.prepareToPlay (fs, 256); r.run (b);
         return b;
     };
     for (int room = 0; room < 3; ++room)
     {
-        const auto open = play (room, 0, true, false), down = play (room, 1, true, false);
-        const auto gap = [&] (const Buffer& b, double from, double to) { return dB (rms (b, from, to, fs)) - dB (rms (open, from, to, fs)); };
-        const juce::String name (ID::roomNames[room]);
-        check (gap (down, 0.4, 1.0) < -22 && gap (down, 1.2, 1.4) > -3, name + ": " + n1 (gap (down, 0.4, 1.0)) + " dB while the dry plays, " + n1 (gap (down, 1.2, 1.4)) + " right after");
+        const juce::String name (ID::roomNames[room]); const auto open = play (room, 0, false), down = play (room, 1, false), openHits = play (room, 0, true), downHits = play (room, 1, true);
+        const auto gap = [&] (const Buffer& a, const Buffer& b, double from, double to) { return dB (rms (b, from, to, fs)) - dB (rms (a, from, to, fs)); };
+        const double held = gap (open, down, 1, 2.4), after = gap (open, down, 2.6, 2.7), hit = gap (openHits, downHits, 1.515, 1.57), between = gap (openHits, downHits, 1.68, 1.95);
+        check (hit < -14 && between > -1.5, name + " at 100%: " + n1 (hit) + " dB on a drum hit, " + n1 (between) + " a tenth of a second after it");
+        check (held < -4 && held > -11 && after > -1.5, "   " + n1 (held) + " dB under a sound that never stops, so it's still heard, " + n1 (after) + " after it");
     }
     // Sheen can wait for the other reverbs: they keep it down after the dry has stopped.
     Rig quiet; quiet.only (2).with (ID::duckDry, 0).with (ID::duckReverbs, 1).with ("sheenDuck", 1); auto alone = noise (2, fs, 0.5f, 1.0); quiet.prepareToPlay (fs, 256); quiet.run (alone);
-    Rig busy; busy.only (2).with (ID::duckDry, 0).with (ID::duckReverbs, 1).with ("sheenDuck", 1).with ("shadeOn", 1).with ("shadeMix", 0.6f).with ("shadeDuck", 0).with ("shadeSize", 4); busy.prepareToPlay (fs, 256); auto both = noise (2, fs, 0.5f, 1.0); busy.run (both, [&] (double) {});
-    check (busy.engine.ducked[2] > 0.5f && quiet.engine.ducked[2] < 0.01f, "Sheen on Reverbs ducks under Shade's tail, and not when it's alone");
+    Rig busy; busy.only (2).with (ID::duckDry, 0).with (ID::duckReverbs, 1).with ("sheenDuck", 1).with ("shadeOn", 1).with ("shadeMix", 0.6f).with ("shadeDuck", 0).with ("shadeSize", 4); busy.prepareToPlay (fs, 256); auto both = noise (2, fs, 0.5f, 1.0); float held = 0; busy.run (both, [&] (double t) { if (t > 1.05 && t < 1.8) held = std::max (held, busy.engine.ducked[2].load()); });
+    check (held > 0.2f && quiet.engine.ducked[2] < 0.01f, "Sheen on Reverbs ducks under Shade's tail, and not when it's alone");
 }
 
 void presence()
@@ -149,8 +171,8 @@ void droning()
     const double early = dB (rms (chord, 3, 6, fs)), late = dB (rms (chord, 18, 22, fs)), after = dB (rms (chord, 27, 28, fs));
     check (std::abs (late - early) < 2.5 && early > -50, "Drone holds: " + n1 (early) + " dB at 3 s, " + n1 (late) + " at 20 s");
     check (after < late - 40, "and lets go when it's clicked off: " + n1 (after) + " dB 5 s later");
-    auto b = noise (25, fs, 0.9f, 20); Rig r; r.only (2).with ("sheenSize", 20).with ("sheenAmount", 1).with ("sheenDuck", 0).with ("sheenMix", 0.5f).with ("sheenColor", 1); r.prepareToPlay (fs, 256); r.run (b);
-    check (clean (b, 6) && rms (b, 16, 20, fs) < 1.6 * rms (b, 9, 13, fs), "full Sheen, 20 s long, 20 seconds of loud noise: settles, never runs away (peak " + n1 (dB (b.getMagnitude (0, b.getNumSamples()))) + " dB)");
+    auto b = noise (50, fs, 0.9f, 45); Rig r; r.only (2).with ("sheenSize", 30).with ("sheenAmount", 1).with ("sheenDuck", 0).with ("sheenMix", 0.5f).with ("sheenColor", 1); r.prepareToPlay (fs, 256); r.run (b);
+    check (clean (b, 6) && rms (b, 38, 45, fs) < 1.3 * rms (b, 23, 30, fs), "full Sheen, 30 s long, 45 seconds of loud noise: settles, never runs away (peak " + n1 (dB (b.getMagnitude (0, b.getNumSamples()))) + " dB)");
 }
 
 void hosts()
@@ -183,7 +205,7 @@ void hosts()
         // Every knob turned while a low note plays. Anything sudden in it would be a click.
         const double fs = 48000; double worst = 0; juce::String which;
         for (int room = 0; room < 3; ++room)
-            for (const char* what : { "Size", "Color", "Duck", "Move", "Presence", "Mix", "On" })
+            for (const char* what : { "Size", "Color", "Duck", "Move", "Presence", "Mix", "On", "Delay", "Width" })
             {
                 const auto play = [&] (bool turn) { auto b = silence (3, fs); for (int i = 0; i < b.getNumSamples(); ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0.3f * std::sin ((float) i * 110 * 6.28318f / 48000)); Rig r; r.only (room); r.put (ID::of (room, ID::mix), 0.6f); r.prepareToPlay (fs, 256); auto* p = r.apvts.getParameter (ID::of (room, what)); const float start = p->getValue();
                                                     r.run (b, [&] (double t) { if (turn && t > 1.5) p->setValueNotifyingHost (juce::String (what) == "On" ? (std::fmod (t, 0.5) < 0.25 ? 0.0f : 1.0f) : juce::jlimit (0.0f, 1.0f, start + 0.4f * (float) std::sin ((t - 1.5) * 9))); }); return b; };
@@ -195,7 +217,7 @@ void hosts()
     { Rig r; r.only (0, true).with ("shadeOn", 1).with ("sheenOn", 1); auto b = noise (0.2, 48000, 0.5f); r.run (b); r.reset(); auto after = silence (1, 48000); r.run (after); check (juce::exactlyEqual (after.getMagnitude (0, after.getNumSamples()), 0.0f), "nothing is left over after the host resets it"); }
 }
 
-// The picture is still, and only Size, Color, Sheen and the on dots change it.
+// The picture is still, and only Size, the vertical dials and the on dots change it.
 void still()
 {
     title ("The picture keeps still");
@@ -205,10 +227,17 @@ void still()
     for (int t = 0; t < 3; ++t)
     {
         const juce::String room (ID::roomNames[t]); p.put (ID::of (t, ID::on), 1); e.show (t); e.step(); const auto was = e.scene;
-        for (auto* what : { ID::move, ID::duck, ID::presence, ID::mix }) p.put (ID::of (t, what), 1);
+        for (auto* what : { ID::move, ID::duck, ID::presence, ID::color, ID::delay }) p.put (ID::of (t, what), 1);
         if (t == 2) p.put (ID::drone, 1);
-        e.step(); check (e.scene == was && play() == 0, room + ": nothing moves while it plays, with Move, Duck, Presence and Mix all the way up");
-        p.put (ID::of (t, ID::size), was.seconds * 0.8f); e.step(); check (e.scene.seconds < was.seconds && Plan::length (e.scene.seconds) < Plan::length (was.seconds) - 5, room + ": a smaller Size makes the shadow shorter");
+        e.step(); check (e.scene == was && play() == 0, room + ": nothing moves while it plays, with Delay, Color, Duck, Move and Presence all the way up");
+        p.put (ID::of (t, ID::mix), 1); p.put (ID::of (t, ID::width), 1); e.step(); check (! (e.scene == was) && e.scene.seconds == was.seconds && play() == 0, "   Mix and Width move their own dials and nothing else");
+        // Over the whole turn of Size, step by step, every shadow gets longer.
+        auto* size = p.apvts.getParameter (ID::of (t, ID::size)); Plan::Lengths before { 0, 0 }; bool grows = true; float big[2] {}, small[2] {};
+        for (int i = 0; i <= 50; ++i) { size->setValueNotifyingHost ((float) i / 50); e.step(); const auto l = Plan::lengths (t, e.scene.seconds); grows = grows && l.big > before.big + 1 && l.small > before.small + 0.5f; before = l; const int end = i == 50; if (i == 0 || end) { big[end] = l.big; small[end] = l.small; } }
+        // Turning only redraws what changed. It has to come out the same as drawing everything.
+        bool alike = true; Light turning; auto scene = e.scene; for (float at : { 0.0f, 1.0f, 0.4f, 0.45f, 0.1f }) { scene.seconds = size->convertFrom0to1 (at); Light whole; const juce::Image::BitmapData a (turning.render (scene, 0.6f), juce::Image::BitmapData::readOnly), b (whole.render (scene, 0.6f), juce::Image::BitmapData::readOnly); for (int y = 0; y < a.height; ++y) alike = alike && std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) == 0; }
+        check (alike, "   and the picture is the same as one drawn from scratch");
+        check (grows, "   Size makes every shadow longer all the way: the big one " + n1 (big[0]) + " to " + n1 (big[1]) + ", the small ones " + n1 (small[0]) + " to " + n1 (small[1]));
     }
 }
 
@@ -218,15 +247,15 @@ void opening()
     ShReverbProcessor made; const auto isOn = [] (ShReverbProcessor& p, int t) { return p.value (ID::of (t, ID::on)) > 0.5f; };
     check (made.tab == 1 && ! isOn (made, 0) && isOn (made, 1) && ! isOn (made, 2), "a new one opens on Shade, with only Shade on");
     const auto is = [&] (const char* id, float v) { return std::abs (made.value (id) - v) < 0.001f; }; bool plain = is ("shadeSize", 3) && is ("shadeMix", 0.4f) && is ("shadowMix", 0) && is ("sheenMix", 0) && is (ID::sheen, 0) && is (ID::drone, 0) && is (ID::dry, 1);
-    for (int t = 0; t < 3; ++t) plain = plain && is (ID::of (t, ID::color).toRawUTF8(), 0.5f) && is (ID::of (t, ID::duck).toRawUTF8(), 0) && is (ID::of (t, ID::move).toRawUTF8(), 0) && is (ID::of (t, ID::presence).toRawUTF8(), 0) && ! made.presetIsChanged (t);
+    for (int t = 0; t < 3; ++t) plain = plain && is (ID::of (t, ID::color).toRawUTF8(), 0.5f) && is (ID::of (t, ID::duck).toRawUTF8(), 0) && is (ID::of (t, ID::move).toRawUTF8(), 0) && is (ID::of (t, ID::presence).toRawUTF8(), 0) && is (ID::of (t, ID::delay).toRawUTF8(), 0) && is (ID::of (t, ID::width).toRawUTF8(), 0) && ! made.presetIsChanged (t);
     check (plain, "Shade at 3 seconds and 40%, the rest at 0, Color in the middle");
     juce::MemoryBlock song; made.getStateInformation (song); const auto saved = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); int kept = 0; for (auto* one : saved->getChildIterator()) kept += one->hasAttribute ("value");
     check (kept == made.getParameters().size(), "a song keeps every setting, also the untouched ones");
     // What 1.0 saved for a new one: on Shadow, with only Shadow on.
-    made.tab = 0; made.put ("shadowOn", 1); made.put ("shadeOn", 0); made.getStateInformation (song);
-    { auto xml = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); xml->setAttribute ("side", true); song.reset(); juce::AudioProcessor::copyXmlToBinary (*xml, song); }     // it had a sidechain too
-    ShReverbProcessor old; old.setStateInformation (song.getData(), (int) song.getSize());
-    check (old.tab == 0 && isOn (old, 0) && ! isOn (old, 1), "a song from before keeps its own tab and reverbs");
+    int gone = 0; made.tab = 0; made.put ("shadowOn", 1); made.put ("shadeOn", 0); made.getStateInformation (song);
+    { auto xml = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); xml->setAttribute ("side", true); for (int i = xml->getNumChildElements(); --i >= 0;) if (auto* one = xml->getChildElement (i); one->getStringAttribute ("id").endsWith ("Delay") || one->getStringAttribute ("id").endsWith ("Width")) { xml->removeChildElement (one, true); ++gone; } song.reset(); juce::AudioProcessor::copyXmlToBinary (*xml, song); }     // it had a sidechain too
+    check (gone == 6, "(a song from before Delay and Width)"); ShReverbProcessor old; old.setStateInformation (song.getData(), (int) song.getSize());
+    check (old.tab == 0 && isOn (old, 0) && ! isOn (old, 1) && old.value ("shadowWidth") < 0.001f && old.value ("shadowDelay") < 0.001f, "a song from before keeps its own tab and reverbs");
 }
 
 // Several copies at once: windows opened and closed over and over while they play, and a song that opens with the window showing.
@@ -281,9 +310,9 @@ void pictures (const juce::File& folder, bool inLog)
         double sum = 0; for (int i = 0; i < 20; ++i) { e.scene.seconds *= 0.99f; e.light.render (e.scene, 1.5f); sum += e.light.lastWork; } std::cout << "     " << ID::roomNames[t] << ": a new picture takes " << n1 (sum / 20) << " ms at a sharp screen's size" << std::endl;
     }
     ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p);
-    e.show (0); save (e, "Shadow off"); p.put ("shadowOn", 1); p.put ("shadowSize", 0.1f); p.put ("shadowColor", 0); save (e, "Shadow shortest, warm"); p.put ("shadowSize", 1.2f); p.put ("shadowColor", 1); save (e, "Shadow longest, cold");
-    p.choosePreset (1, 0); e.show (1); p.put ("shadeSize", 6); p.put ("shadeMix", 1); save (e, "Shade longest"); p.choosePreset (2, 12); e.show (2); p.put (ID::drone, 1); save (e, "Sheen drone");
-    p.put ("sheenSize", 20); p.put ("sheenColor", 0); e.setSize (ShReverbEditor::narrowest, ShReverbEditor::narrowest * 940 / 1500); save (e, "Sheen smallest", 2);
+    e.show (0); save (e, "Shadow off"); p.put ("shadowOn", 1); p.put ("shadowSize", 0.1f); p.put ("shadowColor", 0); save (e, "Shadow shortest, warm"); p.put ("shadowSize", 1.8f); p.put ("shadowColor", 1); save (e, "Shadow longest, cold");
+    p.choosePreset (1, 0); e.show (1); p.put ("shadeSize", 15); p.put ("shadeMix", 1); save (e, "Shade longest"); p.choosePreset (2, 12); e.show (2); p.put (ID::drone, 1); save (e, "Sheen drone");
+    p.put ("sheenSize", 30); p.put ("sheenColor", 0); e.setSize (ShReverbEditor::narrowest, ShReverbEditor::narrowest * 940 / 1500); save (e, "Sheen smallest", 2);
 }
 }
 
@@ -292,7 +321,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
     else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
-    else { dry(); lengths(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
+    else { dry(); lengths(); delayAndWidth(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;
 }

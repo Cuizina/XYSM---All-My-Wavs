@@ -27,7 +27,7 @@ private:
 
 struct Settings
 {
-    struct Room { bool on = false; double seconds = 1; float color = 0.5f, duck = 0, move = 0.4f, presence = 0, mix = 0.4f, delay = 0, width = 1; } room[3];
+    struct Room { bool on = false; double seconds = 1; float color = 0.5f, duck = 0, move = 0.4f, presence = 0, mix = 0.4f, delay = 0, width = 0; } room[3];
     float sheen = 0.5f; bool drone = false, duckDry = true, duckReverbs = false, dry = true;
 };
 
@@ -76,7 +76,10 @@ public:
                 if ((in < 1e-6f && std::max (std::fabs (a), std::fabs (b)) < 1e-6f) || (s.mix.target == 0 && s.mix.now < 1e-5f)) { if (++s.quiet > calm) { rest (k); continue; } } else s.quiet = 0;
                 s.presence.process (a, b);
                 const float v = s.mix.next() * down, wide = s.width.next();
-                if (wide != 1) { const float mid = 0.5f * (a + b) * (wide > 1 ? 1 - 0.22f * (wide - 1) : 1), side = 0.5f * wide * (a - b); a = mid + side; b = mid - side; }
+                if (wide > 1e-4f)        // the middle gives way to the sides, so it gets wider and not louder
+                {
+                    const float turn = 0.7853982f + 0.44f * wide, mid = 0.7071068f * std::cos (turn) * (a + b), side = 0.7071068f * std::sin (turn) * (a - b); a = mid + side; b = mid - side;
+                }
                 outL += v * a; outR += v * b;
             }
             const float d = dry.next(); left[i] = (dry.target == 1 && d > 0.9999f ? dryL : d * dryL) + outL; right[i] = (dry.target == 1 && d > 0.9999f ? dryR : d * dryR) + outR;

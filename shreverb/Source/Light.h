@@ -29,7 +29,9 @@ namespace Plan          // of the window, 1500 by 940
     constexpr float dialX (int tab, int i) { return first + across + 65 - 130.0f * (float) (dials (tab) - 1 - i); }
     constexpr float dialHalf = 119, capWide = 37, capHigh = 19, dialReach = dialHalf - capHigh - 3;      // half the cap, and how far it goes up and down
     constexpr float dialY (float v) { return sizeY + dialReach * (1 - 2 * v); }
-    float length (float seconds);           // of the Size knob's shadow. The same scale on all three tabs
+    // How long the shadows are: they grow over the whole turn of Size, the big knob's and the small ones' alike.
+    struct Lengths { float big, small; };
+    Lengths lengths (int tab, float seconds);
     juce::Colour ink (int tab);             // for words on white
 }
 
@@ -64,7 +66,7 @@ private:
     std::vector<float> sun, sky, strip;             // how much of each light every pixel sends back
     std::vector<float> dapple;                      // what the leaves let through, on a coarse grid
     int gw = 0, gh = 0;
-    std::vector<float> beams; int bw = 0, bh = 0; juce::Rectangle<int> beamArea; std::vector<float> gloss;
+    std::vector<float> beams, ribbon; int bw = 0, bh = 0; juce::Rectangle<int> beamArea; std::vector<float> gloss;
     Shape shapes[12]; float dialAt[3] { -1, -1, -1 }; std::vector<uint16_t> film;
     std::vector<int> leafAt; std::vector<float> leafPart;
     float dirX = 1, dirY = 0, soft = 0.01f;

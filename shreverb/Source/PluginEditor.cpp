@@ -139,7 +139,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         row.push_back (&add (i, ID::of (i, ID::presence), "Presence", i == 0 ? "Brings the reverb closer: evens it out, a little more clarity, a little less mud, and stronger first bounces." : "Brings the reverb closer: evens it out, a little more clarity and a little less mud."));
         int d = 0; const auto dial = [&] (const juce::String& id, const char* name, const char* hint) { auto& k = add (i, id, name, hint, 0); k.place (Plan::dialX (i, d), Plan::sizeY); dials[i][d++] = &k; };
         if (i == 2) dial (ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over.");
-        dial (ID::of (i, ID::width), "Width", "How wide the reverb is. 0% is mono, 100% is its natural width, above that is wider.");
+        dial (ID::of (i, ID::width), "Width", "Spreads the reverb wider. 0% is its normal width, 100% is as wide as it goes.");
         dial (ID::of (i, ID::mix), "Mix", "From only your sound to only reverb. With more than one reverb on, your sound follows the highest Mix.");
         for (int n = 0; n < (int) row.size(); ++n) if (row[(size_t) n] != nullptr) row[(size_t) n]->place (Plan::knobX (i, n), Plan::rowY);
     }

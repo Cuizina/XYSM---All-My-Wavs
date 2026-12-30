@@ -5,22 +5,24 @@ and Ableton Live.
 
 | Tab | What it is | Size |
 | --- | --- | --- |
-| Shadow | A short plate that stays right beside the sound. Vocals and drums. | 0.1 to 1.2 s |
-| Shade | A lush, slowly moving hall. Almost anything. | 0.6 to 6 s |
-| Sheen | A very long reverb that glows an octave higher. Pads, guitars, big moments. | 2 to 20 s |
+| Shadow | A short plate that stays right beside the sound. Vocals and drums. | 0.1 to 1.8 s |
+| Shade | A lush, slowly moving hall. Almost anything. | 0.6 to 15 s |
+| Sheen | A very long reverb that glows an octave higher. Pads, guitars, big moments. | 2 to 30 s |
 
 The dot on a tab turns that reverb on. All three can play at once, side by side.
 
 | Control | What it does | What you see |
 | --- | --- | --- |
-| Size | How long the reverb lasts | How long the shadow is, on the same scale on every tab |
-| Sheen (Sheen only) | How much climbs an octave higher, over and over | The colored light inside the shadow |
-| Color | Warm is darker and fuller, cold is brighter and thinner | The background goes from warm to cold |
+| Size | How long the reverb lasts | How long the shadows are, the small knobs' too, over the whole turn |
+| Delay | How long the reverb waits before it starts, up to 500 ms | |
+| Sheen (Sheen only) | How much climbs an octave higher, over and over | |
+| Color | Warm is darker and fuller, cold is brighter and thinner | |
 | Duck Dry | Turns the reverb down while the dry sound plays. Sheen can also duck under the other two reverbs. | |
 | Move | How much the reverb drifts and swirls | |
 | Drone (Sheen only) | Holds what is ringing until it's clicked again | |
 | Presence | Brings the reverb closer: evens it out, adds clarity, takes out mud, and on Shadow makes the first bounces stronger | |
-| Mix | How loud this reverb is. The dry sound never changes. | |
+| Width | Spreads the reverb. 0% is its normal width, 100% is as wide as it goes. | |
+| Mix | From dry to reverb: 80% leaves 20% of the dry sound, 100% leaves none. With several reverbs on, the highest Mix decides. | |
 | Dry | Turns the dry sound off, for use on a send | |
 
 Each tab has its own 13 presets, and picking one leaves the other tabs alone.
@@ -35,9 +37,13 @@ There is no sidechain: Duck follows the dry sound, and on Sheen the other two re
 - **Sheen feeds itself.** The tail goes through an octave-up made of short overlapping grains and back into the start of the
   reverb. Each trip climbs another octave and gets softer and more blurred, which is where the sparkle comes from.
 - **The length on the knob is the real one**, to 60 dB down, at every sample rate.
-- **Duck is quick**: down in about 4 ms, back within a few hundredths of a second, 30 dB at most.
+- **Duck makes room for new sounds, not for everything**: a word or a hit pushes the reverb down 24 dB within a few
+  milliseconds and it's back about a tenth of a second later. Under a sound that just keeps going it only sits 7 dB lower,
+  so at 100% you still hear it.
 - **Presence comes before Duck**, so evening the tail out never fights with it, and the loudness stays about the same.
-- **The dry sound is never touched.** With every reverb off, what goes in comes out bit for bit. There is no delay.
+- **Every reverb hears only the dry sound**, never another reverb.
+- **The dry sound is only turned down, never colored.** With every reverb off, what goes in comes out bit for bit, with no
+  latency.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

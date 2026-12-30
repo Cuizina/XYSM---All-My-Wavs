@@ -40,12 +40,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
     all.add (std::make_unique<Bool> (id (ID::duckReverbs), "Sheen Ducks Under Reverbs", fresh[2].duckReverbs));
     all.add (std::make_unique<Bool> (id (ID::dry), "Dry On", true));
     const auto wait = Text().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 1000)) + " ms"; }).withValueFromStringFunction ([number] (const juce::String& s) { return number (s) / 1000; });
-    const auto wide = Text().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 100)) + "%"; }).withValueFromStringFunction ([number] (const juce::String& s) { return number (s) / 100; });
     for (int i = 0; i < 3; ++i)         // new in 1.2
     {
         const juce::String name (ID::roomNames[i]); juce::NormalisableRange<float> times (0, dsp::longestWait); times.setSkewForCentre (0.1f);
         all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::delay), 2 }, name + " Delay", times, fresh[i].delay, wait));
-        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::width), 2 }, name + " Width", juce::NormalisableRange<float> (0, 2), fresh[i].width, wide));
+        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::width), 2 }, name + " Width", juce::NormalisableRange<float> (0, 1), fresh[i].width, percent));
     }
     return all;
 }

@@ -78,7 +78,7 @@ jobs:
           mkdir -p plugins
           cp -R "build/ShReverb_artefacts/Release/AU/ShReverb.component" plugins/
           cp -R "build/ShReverb_artefacts/Release/VST3/ShReverb.vst3" plugins/
-          shreverb/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.1.0
+          shreverb/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.2.0
           cp shreverb/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/ShReverb Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4

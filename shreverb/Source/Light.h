@@ -28,6 +28,13 @@ namespace Plan          // of the window, 1500 by 940
     constexpr float dialX (int tab, int i) { return first + across + 65 - 130.0f * (float) (dials (tab) - 1 - i); }
     constexpr float dialHalf = 119, capWide = 37, capHigh = 19, dialReach = dialHalf - capHigh - 3;      // half the cap, and how far it goes up and down
     constexpr float dialY (float v) { return sizeY + dialReach * (1 - 2 * v); }
+    // The two cuts: small round knobs one above the other, level with the first dial. Half as much air to it as between two dials.
+    constexpr float cutR = 35, cutApart = 68;
+    constexpr float cutX (int tab) { return dialX (tab, 0) - capWide - (130 - 2 * capWide) / 2 - cutR; }
+    constexpr float cutY (int i) { return sizeY + (i == 0 ? -cutApart : cutApart); }        // High Cut on top
+    constexpr int rounds (int tab) { return knobs (tab) + 2; }
+    struct Round { float x, y, r; bool square; };
+    constexpr Round round (int tab, int i) { const int cut = i - knobs (tab); if (cut >= 0) return { cutX (tab), cutY (cut), cutR, false }; const bool button = tab == 2 && i == droneAt; return { knobX (tab, i), rowY, button ? buttonR : knobR, button }; }
     // How long the shadows are, the big knob's and the small ones'. They never change, so turning a knob only has to draw that knob.
     struct Lengths { float big, small; };
     constexpr Lengths lengths (int tab) { return tab == 0 ? Lengths { 90, 26 } : tab == 1 ? Lengths { 259.4f, 45.5f } : Lengths { 724.5f, 74.8f }; }
@@ -70,7 +77,7 @@ private:
     std::vector<float> dapple;                      // what the leaves let through, on a coarse grid
     int gw = 0, gh = 0;
     std::vector<float> beams, ribbon; int bw = 0, bh = 0; juce::Rectangle<int> beamArea; std::vector<float> gloss;
-    Shape shapes[12]; float dialAt[3] { -1, -1, -1 }; std::vector<uint16_t> film;
+    Shape shapes[14]; float dialAt[3] { -1, -1, -1 }; std::vector<uint16_t> film;
     std::vector<int> leafAt; std::vector<float> leafPart;
     float dirX = 1, dirY = 0, soft = 0.01f;
 };

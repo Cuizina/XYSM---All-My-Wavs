@@ -118,8 +118,23 @@ void colours()
                 low[i] = band (80, 250); high[i] = band (4000, 14000); all[i] = dB (rms (b, 1, 2, 48000));
             }
             const auto bright = [&] (int i) { return high[i] - low[i]; };
-            check (bright (0) < bright (1) - 2 && bright (1) < bright (2) - 2, juce::String (ID::roomNames[room]) + (seconds > 0 ? " long: " : ": ") + "highs against lows " + n1 (bright (0)) + " dB at Warm, " + n1 (bright (1)) + " in the middle, " + n1 (bright (2)) + " at Cold (loudness " + n1 (all[0]) + ", " + n1 (all[1]) + ", " + n1 (all[2]) + ")");
+            check (bright (0) < bright (1) - 2 && bright (1) < bright (2) - 2, juce::String (ID::roomNames[room]) + (seconds > 0 ? " long: " : ": ") + "highs against lows " + n1 (bright (0)) + " dB at Cold, " + n1 (bright (1)) + " in the middle, " + n1 (bright (2)) + " at Warm (loudness " + n1 (all[0]) + ", " + n1 (all[1]) + ", " + n1 (all[2]) + ")");
         }
+}
+
+void cuts()
+{
+    title ("Low Cut and High Cut");
+    for (int room = 0; room < 3; ++room)
+    {
+        const auto play = [&] (float low, float high, bool withDry = false) { auto b = noise (3, 48000, 0.3f, 2.5); Rig r; r.only (room, withDry); for (auto* z : { ID::duck, ID::presence, ID::move }) r.put (ID::of (room, z), 0); r.put (ID::of (room, ID::mix), 0.5f); r.put (ID::sheen, 0); r.put (ID::of (room, ID::lowCut), low); r.put (ID::of (room, ID::highCut), high); r.prepareToPlay (48000, 256); r.run (b); return b; };
+        const auto open = play (20, 20000), low = play (400, 20000), high = play (20, 3000), dryOpen = play (20, 20000, true), dryLow = play (400, 20000, true);
+        const auto band = [] (const Buffer& b, double hz) { std::vector<float> x (b.getReadPointer (0) + 48000, b.getReadPointer (0) + 120000); for (int k = 0; k < 2; ++k) { juce::IIRFilter f; f.setCoefficients (juce::IIRCoefficients::makeBandPass (48000, hz, 4)); f.processSamples (x.data(), (int) x.size()); } double e = 0; for (auto v : x) e += v * v; return std::sqrt (e); };
+        const auto down = [&] (const Buffer& b, double hz) { return dB (band (b, hz) / band (open, hz)); };
+        check (std::abs (down (low, 400) + 6) < 1 && down (low, 150) < -14 && down (low, 150) > -22 && down (low, 2000) > -1, juce::String (ID::roomNames[room]) + ": Low Cut at 400 Hz: " + n1 (down (low, 150)) + " dB at 150 Hz, " + n1 (down (low, 400)) + " at 400, " + n1 (down (low, 2000)) + " at 2 kHz");
+        check (std::abs (down (high, 3000) + 6) < 1 && down (high, 8000) < -14 && down (high, 8000) > -26 && down (high, 600) > -1, "   High Cut at 3 kHz: " + n1 (down (high, 8000)) + " dB at 8 kHz, " + n1 (down (high, 3000)) + " at 3, " + n1 (down (high, 600)) + " at 600 Hz");
+        double worst = 0; for (int i = 4800; i < open.getNumSamples(); ++i) worst = std::max (worst, (double) std::abs ((dryLow.getSample (0, i) - low.getSample (0, i)) - (dryOpen.getSample (0, i) - open.getSample (0, i)))); check (worst < 1e-5, "   and the dry sound isn't cut");
+    }
 }
 
 void presetsPlay()
@@ -223,7 +238,7 @@ void hosts()
         // Every knob turned while a low note plays. Anything sudden in it would be a click.
         const double fs = 48000; double worst = 0; juce::String which;
         for (int room = 0; room < 3; ++room)
-            for (const char* what : { "Size", "Color", "Duck", "Move", "Presence", "Mix", "On", "Delay", "Width" })
+            for (const char* what : { "Size", "Color", "Duck", "Move", "Presence", "Mix", "On", "Delay", "Width", "LowCut", "HighCut" })
             {
                 const auto play = [&] (bool turn) { auto b = silence (3, fs); for (int i = 0; i < b.getNumSamples(); ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0.3f * std::sin ((float) i * 110 * 6.28318f / 48000)); Rig r; r.only (room); r.put (ID::of (room, ID::mix), 0.6f); r.prepareToPlay (fs, 256); auto* p = r.apvts.getParameter (ID::of (room, what)); const float start = p->getValue();
                                                     r.run (b, [&] (double t) { if (turn && t > 1.5) p->setValueNotifyingHost (juce::String (what) == "On" ? (std::fmod (t, 0.5) < 0.25 ? 0.0f : 1.0f) : juce::jlimit (0.0f, 1.0f, start + 0.4f * (float) std::sin ((t - 1.5) * 9))); }); return b; };
@@ -258,7 +273,7 @@ void still()
             for (int y = 0; y < a.height; ++y) for (int x = 0; x < a.width; ++x) { const auto* one = at.contains (x, y) ? top.getPixelPointer (x - at.getX(), y - at.getY()) : a.getPixelPointer (x, y); alike = alike && std::memcmp (one, b.getPixelPointer (x, y), 4) == 0; }
         }
         check (alike, "   and the picture is the same as one drawn from scratch");
-        for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* knob = dynamic_cast<Knob*> (c); knob != nullptr && knob->isVisible() && knob->getName() == "Color") check (knob->valueToProportionOfLength (0) > 0.999 && knob->getTextFromValue (0).startsWith ("Warm") && knob->proportionOfLengthToValue (0) > 0.999 && knob->getTextFromValue (1).startsWith ("Cold"), "   Color: cold on the left, warm on the right");
+        for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* knob = dynamic_cast<Knob*> (c); knob != nullptr && knob->isVisible() && knob->getName() == "Color") check (knob->valueToProportionOfLength (0) < 0.001 && knob->getTextFromValue (0).startsWith ("Cold") && knob->getTextFromValue (1).startsWith ("Warm") && std::abs (knob->getValueFromText ("Cold 40%") - 0.3) < 0.001, "   Color: cold on the left, warm on the right");
     }
 }
 
@@ -356,11 +371,12 @@ void pictures (const juce::File& folder, bool inLog)
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
+    if (argc > 1 && juce::String (argv[1]) == "cuts") { colours(); cuts(); }
+    else if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
     else if (argc > 1 && juce::String (argv[1]) == "color") colours();
     else if (argc > 1 && juce::String (argv[1]) == "turning") turning();
     else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
-    else { dry(); lengths(); delayAndWidth(); colours(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
+    else { dry(); lengths(); delayAndWidth(); colours(); cuts(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;
 }

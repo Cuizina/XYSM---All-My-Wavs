@@ -22,10 +22,6 @@ struct Knob : juce::Slider
     bool hitTest (int x, int y) override;
     void place (float centreX, float centreY);
     const float radius;
-    // The other way round: the lowest value on the right.
-    bool mirrored = false;
-    double valueToProportionOfLength (double v) override { const double p = juce::Slider::valueToProportionOfLength (v); return mirrored ? 1 - p : p; }
-    double proportionOfLengthToValue (double p) override { return juce::Slider::proportionOfLengthToValue (mirrored ? 1 - p : p); }
 };
 
 // Anything that is on or off: the three dots on the tabs, Dry, Drone and what Duck listens to.

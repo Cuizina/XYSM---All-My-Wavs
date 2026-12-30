@@ -38,6 +38,37 @@ private:
     double fs = 48000; Biquad eq[2][2]; Glide amount; float quick[2] {}, slow[2] {}, now = 0, average = 0, volume = 1, slide = 0, shaped = -1; int count = 0;
 };
 
+// Low Cut and High Cut: soft ones, on one reverb. At their far ends they're out of the way completely.
+constexpr float lowCutOff = 20, lowCutMost = 1000, highCutMost = 1000, highCutOff = 20000;     // Hz
+class Cuts
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; for (auto* c : { &low, &high }) { c->amount.prepare (fs, 0.02); c->at.prepare (fs / step, 0.03); } reset(); }
+    void reset() { for (auto* c : { &low, &high }) { c->amount.snap(); c->at.snap(); c->clear(); } count = 0; }
+    void set (float lowHz, float highHz) { low.aim (lowHz, lowHz > lowCutOff * 1.002f); high.aim (highHz, highHz < highCutOff * 0.998f); }
+    void process (float& l, float& r)
+    {
+        const bool turn = --count <= 0; if (turn) count = step;
+        low.run (l, r, turn, fs, false); high.run (l, r, turn, fs, true);
+    }
+private:
+    static constexpr int step = 16;
+    struct Cut      // two one-pole filters in a row: 6 dB down where the knob points, and a slope that builds up slowly to 12 dB an octave
+    {
+        void clear() { for (auto& s : store) s = 0; }
+        void aim (float hz, bool on) { if (on) { at.target = std::log (hz); if (amount.now < 1e-4f && amount.target == 0) at.snap(); } amount.target = on ? 1.0f : 0.0f; }
+        void run (float& l, float& r, bool turn, double fs, bool keepLow)
+        {
+            if (amount.target == 0 && amount.now < 1e-5f) { if (amount.now != 0) { amount.now = 0; clear(); } return; }
+            if (turn) { const double t = std::tan (pi * std::min ((double) std::exp (at.next()), fs * 0.45) / fs); g = (float) (t / (1 + t)); }
+            const float a = amount.next(); int k = 0;
+            for (float* x : { &l, &r }) { float y = *x; for (int i = 0; i < 2; ++i, ++k) { const float v = g * (y - store[k]), lp = v + store[k]; store[k] = lp + v; y = keepLow ? lp : y - lp; } *x += a * (y - *x); }
+        }
+        Glide amount, at; float g = 0, store[4] {};
+    } low, high;
+    double fs = 48000; int count = 0;
+};
+
 // Duck: turns a reverb down for the start of every note, word and hit, and brings it right back.
 //   While something new comes in, the reverb steps aside, up to 24 dB.
 //   While that same sound just goes on, the reverb is already coming back and stays a little under it, 7 dB at most.

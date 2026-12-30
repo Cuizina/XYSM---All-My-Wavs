@@ -3,8 +3,8 @@
 
 namespace dsp
 {
-// Color, from warm (-1) to cold (1). It changes how fast the highs die inside the room and the tone on the way
-// out, so cold is airy and lean and warm is dark and full, like a different room and not just a filter.
+// Color, from cold (-1) to warm (1). It changes how fast the highs die inside the room and the tone on the way
+// out, so warm is airy and lean and cold is dark and full, like a different room and not just a filter.
 struct Tone
 {
     void prepare (double sampleRate) { fs = sampleRate; reset(); }

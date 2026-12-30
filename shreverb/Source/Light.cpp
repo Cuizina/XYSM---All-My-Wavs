@@ -90,7 +90,7 @@ void Light::bake (int tab)
 {
     baked = tab; const bool glossy = tab == 2; const float steep = glossy ? 9.0f : 2.6f;
     std::vector<Knob> all { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false } } };
-    for (int i = 0; i < Plan::knobs (tab); ++i) { const bool button = tab == 2 && i == Plan::droneAt; const float r = button ? Plan::buttonR : Plan::knobR; all.push_back ({ Plan::knobX (tab, i), Plan::rowY, { r, r, button } }); }
+    for (int i = 0; i < Plan::rounds (tab); ++i) { const auto n = Plan::round (tab, i); all.push_back ({ n.x, n.y, { n.r, n.r, n.square } }); }
 
     const int cw = Plan::wide / 8 + 2, ch = Plan::high / 8 + 2; std::vector<float> stains ((size_t) (cw * ch));       // large, faint stains
     for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) stains[(size_t) (y * cw + x)] = cloud ((float) (x * 8) * 0.012f + 3, (float) (y * 8) * 0.012f + 3, 4) - 0.5f;
@@ -274,8 +274,8 @@ const juce::Image& Light::render (const Scene& s, float scale)
     ready = true; drawn = s;
 
     constexpr float softness[] { 0.012f, 0.075f, 0.03f }; soft = softness[s.tab]; const float angle = baseAngle; dirX = std::cos (angle); dirY = std::sin (angle);
-    const auto [length, small] = Plan::lengths (s.tab); const int knobs = Plan::knobs (s.tab);
-    std::vector<juce::Rectangle<int>> moved; std::vector<Cast> movedCasts; Cast casts[12] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const bool button = s.tab == 2 && i == Plan::droneAt; const float r = button ? Plan::buttonR : Plan::knobR; casts[i + 1] = { Plan::knobX (s.tab, i), Plan::rowY, { r, r, button }, small }; }
+    const auto [length, small] = Plan::lengths (s.tab); const int knobs = Plan::rounds (s.tab);
+    std::vector<juce::Rectangle<int>> moved; std::vector<Cast> movedCasts; Cast casts[14] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const auto n = Plan::round (s.tab, i); casts[i + 1] = { n.x, n.y, { n.r, n.r, n.square }, small * std::min (1.0f, n.r / Plan::buttonR) }; }
     const int all = knobs + Plan::dials (s.tab);
     for (int i = 0; i < Plan::dials (s.tab); ++i)
     {

@@ -8,7 +8,7 @@ ShReverbProcessor::ShReverbProcessor()
 {
     const auto raw = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
     for (int i = 0; i < 3; ++i)
-        room[i] = { raw (ID::of (i, ID::on)), raw (ID::of (i, ID::size)), raw (ID::of (i, ID::color)), raw (ID::of (i, ID::duck)), raw (ID::of (i, ID::move)), raw (ID::of (i, ID::presence)), raw (ID::of (i, ID::mix)), raw (ID::of (i, ID::delay)), raw (ID::of (i, ID::width)) };
+        room[i] = { raw (ID::of (i, ID::on)), raw (ID::of (i, ID::size)), raw (ID::of (i, ID::color)), raw (ID::of (i, ID::duck)), raw (ID::of (i, ID::move)), raw (ID::of (i, ID::presence)), raw (ID::of (i, ID::mix)), raw (ID::of (i, ID::delay)), raw (ID::of (i, ID::width)), raw (ID::of (i, ID::lowCut)), raw (ID::of (i, ID::highCut)) };
     sheen = raw (ID::sheen); drone = raw (ID::drone); duckDry = raw (ID::duckDry); duckReverbs = raw (ID::duckReverbs); dry = raw (ID::dry);
 }
 
@@ -20,8 +20,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
                                .withValueFromStringFunction ([number] (const juce::String& s) { return juce::jlimit (0.0f, 1.0f, number (s) / 100); });
     const auto time = Text().withStringFromValueFunction ([] (float v, int) { return v < 0.9995f ? juce::String (juce::roundToInt (v * 1000)) + " ms" : juce::String (v, 1) + " s"; })
                             .withValueFromStringFunction ([number] (const juce::String& s) { return s.containsIgnoreCase ("ms") ? number (s) / 1000 : number (s); });
-    const auto tint = Text().withStringFromValueFunction ([] (float v, int) { const int p = juce::roundToInt (v * 200 - 100); return p == 0 ? juce::String ("Neutral") : (p < 0 ? "Warm " : "Cold ") + juce::String (std::abs (p)) + "%"; })
-                            .withValueFromStringFunction ([number] (const juce::String& s) { const float v = number (s) / 200; return juce::jlimit (0.0f, 1.0f, s.containsIgnoreCase ("warm") || s.trimStart().startsWithChar ('-') ? 0.5f - v : 0.5f + v); });
+    const auto tint = Text().withStringFromValueFunction ([] (float v, int) { const int p = juce::roundToInt (v * 200 - 100); return p == 0 ? juce::String ("Neutral") : (p < 0 ? "Cold " : "Warm ") + juce::String (std::abs (p)) + "%"; })
+                            .withValueFromStringFunction ([number] (const juce::String& s) { const float v = number (s) / 200; return juce::jlimit (0.0f, 1.0f, s.containsIgnoreCase ("cold") || s.trimStart().startsWithChar ('-') ? 0.5f - v : 0.5f + v); });
 
     juce::AudioProcessorValueTreeState::ParameterLayout all;
     const auto id = [] (const juce::String& s) { return juce::ParameterID { s, 1 }; };
@@ -46,13 +46,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
         all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::delay), 2 }, name + " Delay", times, fresh[i].delay, wait));
         all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::width), 2 }, name + " Width", juce::NormalisableRange<float> (0, 1), fresh[i].width, percent));
     }
+    for (int i = 0; i < 3; ++i)         // new in 1.4
+    {
+        const auto hertz = [number] (float off) { return Text().withStringFromValueFunction ([off] (float v, int) { return std::abs (v / off - 1) < 0.002f ? juce::String ("Off") : v < 999.5f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000, 1) + " kHz"; })
+                                                               .withValueFromStringFunction ([number, off] (const juce::String& s) { return s.containsIgnoreCase ("off") ? off : number (s) * (s.containsIgnoreCase ("k") ? 1000.0f : 1.0f); }); };
+        const auto even = [] (float lo, float hi) { return juce::NormalisableRange<float> (lo, hi, [] (float a, float b, float t) { return a * std::pow (b / a, t); }, [] (float a, float b, float v) { return std::log (v / a) / std::log (b / a); }); };
+        const juce::String name (ID::roomNames[i]);
+        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::lowCut), 3 }, name + " Low Cut", even (dsp::lowCutOff, dsp::lowCutMost), dsp::lowCutOff, hertz (dsp::lowCutOff)));
+        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::highCut), 3 }, name + " High Cut", even (dsp::highCutMost, dsp::highCutOff), dsp::highCutOff, hertz (dsp::highCutOff)));
+    }
     return all;
 }
 
 dsp::Settings ShReverbProcessor::read() const
 {
     dsp::Settings s;
-    for (int i = 0; i < 3; ++i) { const auto& r = room[i]; s.room[i] = { *r.on > 0.5f, (double) *r.size, *r.color, *r.duck, *r.move, *r.presence, *r.mix, *r.delay, *r.width }; }
+    for (int i = 0; i < 3; ++i) { const auto& r = room[i]; s.room[i] = { *r.on > 0.5f, (double) *r.size, *r.color, *r.duck, *r.move, *r.presence, *r.mix, *r.delay, *r.width, *r.lowCut, *r.highCut }; }
     s.sheen = *sheen; s.drone = *drone > 0.5f; s.duckDry = *duckDry > 0.5f; s.duckReverbs = *duckReverbs > 0.5f; s.dry = *dry > 0.5f;
     return s;
 }
@@ -100,7 +109,7 @@ void ShReverbProcessor::put (const juce::String& id, float v)
 std::vector<std::pair<juce::String, float>> ShReverbProcessor::valuesOf (int i, int which)
 {
     const auto& p = presetNamed (i, which);
-    std::vector<std::pair<juce::String, float>> v { { ID::of (i, ID::size), p.seconds }, { ID::of (i, ID::color), p.color }, { ID::of (i, ID::duck), p.duck }, { ID::of (i, ID::move), p.move }, { ID::of (i, ID::presence), p.presence }, { ID::of (i, ID::mix), p.mix }, { ID::of (i, ID::delay), p.delay }, { ID::of (i, ID::width), p.width } };
+    std::vector<std::pair<juce::String, float>> v { { ID::of (i, ID::size), p.seconds }, { ID::of (i, ID::color), p.color }, { ID::of (i, ID::duck), p.duck }, { ID::of (i, ID::move), p.move }, { ID::of (i, ID::presence), p.presence }, { ID::of (i, ID::mix), p.mix }, { ID::of (i, ID::delay), p.delay }, { ID::of (i, ID::width), p.width }, { ID::of (i, ID::lowCut), dsp::lowCutOff }, { ID::of (i, ID::highCut), dsp::highCutOff } };
     if (i == 2) v.insert (v.end(), { { ID::sheen, p.sheen }, { ID::duckDry, 1.0f }, { ID::duckReverbs, p.duckReverbs ? 1.0f : 0.0f } });
     return v;
 }

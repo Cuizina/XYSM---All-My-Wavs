@@ -38,17 +38,21 @@ private:
     double fs = 48000; Biquad eq[2][2]; Glide amount; float quick[2] {}, slow[2] {}, now = 0, average = 0, volume = 1, slide = 0, shaped = -1; int count = 0;
 };
 
-// Duck: turns a reverb down while something else is sounding and lets it back up in the gaps. It cares about whether
-// something is playing, not how loud the track is: after something loud, room noise and breaths don't hold it down.
+// Duck: turns a reverb down for the start of every note, word and hit, and brings it right back.
+//   While something new comes in, the reverb steps aside, up to 24 dB.
+//   While that same sound just goes on, the reverb is already coming back and stays a little under it, 7 dB at most.
+//   When it stops, the reverb is all there within a few hundredths of a second.
+// It cares about how the sound moves, not how loud the track is, and room noise and breaths don't hold it down.
 class Duck
 {
 public:
     void prepare (double sampleRate)
     {
-        const double fs = sampleRate; peakUp = rate (0.0003, fs); peakDown = rate (0.012, fs); holdFor = (int) (0.012 * fs);
-        dip = rate (0.004, fs / step); back = rate (0.045, fs / step); fall = (float) (6.0 * step / fs); glide = rate (0.04, fs / step); reset();
+        const double fs = sampleRate; peakUp = rate (0.0003, fs); peakDown = rate (0.008, fs); holdFor = (int) (0.010 * fs);
+        dip = rate (0.003, fs / step); back = rate (0.032, fs / step); fall = (float) (6.0 * step / fs); glide = rate (0.04, fs / step);
+        learn = rate (0.045, fs / step); forget = rate (0.030, fs / step); reset();
     }
-    void reset() { peak = active = slide = 0; recent = -100; held = count = 0; now = target; volume = 1; }
+    void reset() { peak = active = slide = 0; recent = usual = -100; held = count = 0; now = target; volume = 1; }
     void set (float a) { target = a; }
     float next (float key)
     {
@@ -59,16 +63,18 @@ public:
         {
             count = step;
             const float dB = 20 * std::log10 (peak + 1e-6f); recent = std::max (dB, recent - fall);
-            const float full = std::max (-34.0f, recent - 12), none = std::max (-54.0f, recent - 26), t = clamp ((dB - none) / (full - none), 0, 1), on = t * t * (3 - 2 * t);
-            active += (on > active ? dip : back) * (on - active); now += glide * (target - now); if (target == 0 && now < 1e-3f) now = 0;
-            const float goal = now == 0 ? 1 : gain (-deepest * now * active);
-            slide = (goal - volume) / step;
+            const float here = smooth ((dB - std::max (-54.0f, recent - 26)) / 14), fresh = smooth ((dB - usual - 2) / 9);
+            usual += (dB > usual ? learn : forget) * (dB - usual);
+            const float goal = here * (staying + (1 - staying) * fresh);
+            active += (goal > active ? dip : back) * (goal - active); now += glide * (target - now); if (target == 0 && now < 1e-3f) now = 0;
+            slide = ((now == 0 ? 1 : gain (-deepest * now * active)) - volume) / step;
         }
         return volume += slide;
     }
     float activity() const { return active; }
 private:
-    static constexpr int step = 16; static constexpr float deepest = 30;
-    float peakUp = 0, peakDown = 0, dip = 0, back = 0, fall = 0, glide = 0, peak = 0, recent = -100, active = 0, now = 0, target = 0, volume = 1, slide = 0; int count = 0, held = 0, holdFor = 0;
+    static float smooth (float t) { t = clamp (t, 0, 1); return t * t * (3 - 2 * t); }
+    static constexpr int step = 16; static constexpr float deepest = 24, staying = 0.29f;
+    float peakUp = 0, peakDown = 0, dip = 0, back = 0, fall = 0, glide = 0, learn = 0, forget = 0, peak = 0, recent = -100, usual = -100, active = 0, now = 0, target = 0, volume = 1, slide = 0; int count = 0, held = 0, holdFor = 0;
 };
 }

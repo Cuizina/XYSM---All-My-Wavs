@@ -8,7 +8,7 @@ namespace ID
     inline constexpr const char* rooms[] = { "shadow", "shade", "sheen" };
     inline constexpr const char* roomNames[] = { "Shadow", "Shade", "Sheen" };
     inline juce::String of (int room, const char* what) { return juce::String (rooms[room]) + what; }
-    inline constexpr const char *on = "On", *size = "Size", *color = "Color", *duck = "Duck", *move = "Move", *presence = "Presence", *mix = "Mix";
+    inline constexpr const char *on = "On", *size = "Size", *color = "Color", *duck = "Duck", *move = "Move", *presence = "Presence", *mix = "Mix", *delay = "Delay", *width = "Width";
     inline constexpr const char *sheen = "sheenAmount", *drone = "sheenDrone", *duckDry = "sheenDuckDry", *duckReverbs = "sheenDuckReverbs", *dry = "dry";
 }
 
@@ -61,7 +61,7 @@ private:
     static std::vector<std::pair<juce::String, float>> valuesOf (int room, int which);
     dsp::Settings read() const;
 
-    struct Room { std::atomic<float> *on, *size, *color, *duck, *move, *presence, *mix; } room[3];
+    struct Room { std::atomic<float> *on, *size, *color, *duck, *move, *presence, *mix, *delay, *width; } room[3];
     std::atomic<float> *sheen, *drone, *duckDry, *duckReverbs, *dry;
     std::atomic<int> preset[3] { -1, -1, -1 };      // -1: as it opened
     std::vector<float> spare;

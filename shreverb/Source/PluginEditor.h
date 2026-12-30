@@ -17,7 +17,7 @@ struct Look : juce::LookAndFeel_V4
 // A knob's pointer, name and value. The knob itself is part of the picture behind it.
 struct Knob : juce::Slider
 {
-    Knob (const juce::String& name, const juce::String& hint, float radius);
+    Knob (const juce::String& name, const juce::String& hint, float radius);      // no radius: a vertical dial
     void paint (juce::Graphics&) override;
     bool hitTest (int x, int y) override;
     void place (float centreX, float centreY);
@@ -58,6 +58,7 @@ private:
 
     struct RoomKnobs { std::vector<std::unique_ptr<Knob>> all; };
     Knob& add (int room, const juce::String& id, const juce::String& name, const juce::String& hint, float radius = Plan::knobR);
+    Knob* dials[3][3] {};
     void follow (juce::Component&);
     juce::ParameterID idOf (const juce::String& s) const { return { s, 1 }; }
 

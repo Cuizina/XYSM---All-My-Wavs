@@ -8,7 +8,7 @@ ShReverbProcessor::ShReverbProcessor()
 {
     const auto raw = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
     for (int i = 0; i < 3; ++i)
-        room[i] = { raw (ID::of (i, ID::on)), raw (ID::of (i, ID::size)), raw (ID::of (i, ID::color)), raw (ID::of (i, ID::duck)), raw (ID::of (i, ID::move)), raw (ID::of (i, ID::presence)), raw (ID::of (i, ID::mix)) };
+        room[i] = { raw (ID::of (i, ID::on)), raw (ID::of (i, ID::size)), raw (ID::of (i, ID::color)), raw (ID::of (i, ID::duck)), raw (ID::of (i, ID::move)), raw (ID::of (i, ID::presence)), raw (ID::of (i, ID::mix)), raw (ID::of (i, ID::delay)), raw (ID::of (i, ID::width)) };
     sheen = raw (ID::sheen); drone = raw (ID::drone); duckDry = raw (ID::duckDry); duckReverbs = raw (ID::duckReverbs); dry = raw (ID::dry);
 }
 
@@ -39,13 +39,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
     all.add (std::make_unique<Bool> (id (ID::duckDry), "Sheen Ducks Under Dry", true));
     all.add (std::make_unique<Bool> (id (ID::duckReverbs), "Sheen Ducks Under Reverbs", fresh[2].duckReverbs));
     all.add (std::make_unique<Bool> (id (ID::dry), "Dry On", true));
+    const auto wait = Text().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 1000)) + " ms"; }).withValueFromStringFunction ([number] (const juce::String& s) { return number (s) / 1000; });
+    const auto wide = Text().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 100)) + "%"; }).withValueFromStringFunction ([number] (const juce::String& s) { return number (s) / 100; });
+    for (int i = 0; i < 3; ++i)         // new in 1.2
+    {
+        const juce::String name (ID::roomNames[i]); juce::NormalisableRange<float> times (0, dsp::longestWait); times.setSkewForCentre (0.1f);
+        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::delay), 2 }, name + " Delay", times, fresh[i].delay, wait));
+        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::width), 2 }, name + " Width", juce::NormalisableRange<float> (0, 2), fresh[i].width, wide));
+    }
     return all;
 }
 
 dsp::Settings ShReverbProcessor::read() const
 {
     dsp::Settings s;
-    for (int i = 0; i < 3; ++i) { const auto& r = room[i]; s.room[i] = { *r.on > 0.5f, (double) *r.size, *r.color, *r.duck, *r.move, *r.presence, *r.mix }; }
+    for (int i = 0; i < 3; ++i) { const auto& r = room[i]; s.room[i] = { *r.on > 0.5f, (double) *r.size, *r.color, *r.duck, *r.move, *r.presence, *r.mix, *r.delay, *r.width }; }
     s.sheen = *sheen; s.drone = *drone > 0.5f; s.duckDry = *duckDry > 0.5f; s.duckReverbs = *duckReverbs > 0.5f; s.dry = *dry > 0.5f;
     return s;
 }
@@ -93,7 +101,7 @@ void ShReverbProcessor::put (const juce::String& id, float v)
 std::vector<std::pair<juce::String, float>> ShReverbProcessor::valuesOf (int i, int which)
 {
     const auto& p = presetNamed (i, which);
-    std::vector<std::pair<juce::String, float>> v { { ID::of (i, ID::size), p.seconds }, { ID::of (i, ID::color), p.color }, { ID::of (i, ID::duck), p.duck }, { ID::of (i, ID::move), p.move }, { ID::of (i, ID::presence), p.presence }, { ID::of (i, ID::mix), p.mix } };
+    std::vector<std::pair<juce::String, float>> v { { ID::of (i, ID::size), p.seconds }, { ID::of (i, ID::color), p.color }, { ID::of (i, ID::duck), p.duck }, { ID::of (i, ID::move), p.move }, { ID::of (i, ID::presence), p.presence }, { ID::of (i, ID::mix), p.mix }, { ID::of (i, ID::delay), p.delay }, { ID::of (i, ID::width), p.width } };
     if (i == 2) v.insert (v.end(), { { ID::sheen, p.sheen }, { ID::duckDry, 1.0f }, { ID::duckReverbs, p.duckReverbs ? 1.0f : 0.0f } });
     return v;
 }

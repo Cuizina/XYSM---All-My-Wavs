@@ -3,7 +3,7 @@
 
 namespace
 {
-constexpr float baseAngle = 0.20f;
+constexpr float baseAngle = 0.20f, slot = 8, rainbowAt = 0.8f;      // the light's direction; half the width of a dial's slot; how strong the rainbow on Sheen is, always
 float part (float v) { return juce::jlimit (0.0f, 1.0f, v); }
 float mix (float a, float b, float t) { return a + (b - a) * t; }
 float step (float a, float b, float x) { const float t = part ((x - a) / (b - a)); return t * t * (3 - 2 * t); }
@@ -18,10 +18,13 @@ RGB linear (float r, float g, float b) { return { std::pow (r, 2.2f), std::pow (
 RGB rainbow (float x) { const auto c = [x] (float o) { return 0.5f + 0.5f * std::cos (6.283f * (x + o)); }; return { c (0), c (0.33f), c (0.62f) }; }
 
 struct Tints { RGB surface, sun, sky; };
-Tints tints (float color)
+Tints tints (int tab)       // clay, purple and blue. The same always: Color is only heard
 {
+    const float color = tab == 0 ? 0.12f : tab == 1 ? 0.5f : 0.86f;
     const RGB warm = linear (0.75f, 0.35f, 0.19f), middle = linear (0.49f, 0.38f, 0.48f), cold = linear (0.18f, 0.36f, 0.55f);
-    return { color < 0.5f ? mix (warm, middle, color * 2) : mix (middle, cold, color * 2 - 1), mix (RGB { 1.12f, 1, 0.84f }, RGB { 0.92f, 1, 1.12f }, color), mix (RGB { 0.62f, 0.52f, 0.66f }, RGB { 0.5f, 0.62f, 0.85f }, color) };
+    RGB surface = color < 0.5f ? mix (warm, middle, color * 2) : mix (middle, cold, color * 2 - 1);
+    const float more = tab == 1 ? 1.42f : tab == 2 ? 1.22f : 1.0f, grey = 0.2126f * surface.r + 0.7152f * surface.g + 0.0722f * surface.b; surface = { grey + (surface.r - grey) * more, grey + (surface.g - grey) * more, grey + (surface.b - grey) * more };
+    return { surface, mix (RGB { 1.12f, 1, 0.84f }, RGB { 0.92f, 1, 1.12f }, color), mix (RGB { 0.62f, 0.52f, 0.66f }, RGB { 0.5f, 0.62f, 0.85f }, color) };
 }
 
 float hash (int x, int y) { auto n = (uint32_t) x * 374761393u + (uint32_t) y * 668265263u; n = (n ^ (n >> 13)) * 1274126177u; return (float) ((n ^ (n >> 16)) & 0xffffff) / 16777216.0f; }
@@ -48,14 +51,8 @@ void blur (std::vector<float>& a, int w, int h, float sigma)        // three box
 }
 }
 
-float Plan::tint (int tab, float c)
-{
-    constexpr float ends[3][3] = { { 0, 0.12f, 0.8f }, { 0.08f, 0.5f, 0.9f }, { 0.22f, 0.86f, 1 } };
-    const auto* e = ends[tab]; return c < 0.5f ? mix (e[0], e[1], c * 2) : mix (e[1], e[2], c * 2 - 1);
-}
-
-float Plan::length (float seconds) { return 1180 * std::sqrt (seconds / 20); }
-juce::Colour Plan::ink (float color) { return juce::Colour (0xff6b3423).interpolatedWith (color < 0.5f ? juce::Colour (0xff4b3a50) : juce::Colour (0xff1e3c58), color < 0.5f ? color * 2 : 1.0f).interpolatedWith (juce::Colour (0xff4b3a50), color < 0.5f ? 0.0f : 2 - color * 2); }
+float Plan::length (float seconds) { return 1180 * std::sqrt (seconds / 30); }
+juce::Colour Plan::ink (int tab) { return juce::Colour (tab == 0 ? 0xff6b3423 : tab == 1 ? 0xff4b3a50 : 0xff1e3c58); }
 
 Light::Light()
 {
@@ -65,10 +62,10 @@ Light::Light()
     leaves();
 }
 
-float Light::distance (bool square, float r, float x, float y)
+float Light::distance (const Form& f, float x, float y)
 {
-    if (! square) return std::sqrt (x * x + y * y) - r;
-    const float a = std::abs (x) - r + 16, b = std::abs (y) - r + 16, c = std::max (a, 0.0f), d = std::max (b, 0.0f); return std::sqrt (c * c + d * d) + std::min (std::max (a, b), 0.0f) - 16;
+    if (! f.square) return std::sqrt (x * x + y * y) - f.wide;
+    const float a = std::abs (x) - f.wide + 16, b = std::abs (y) - f.high + 16, c = std::max (a, 0.0f), d = std::max (b, 0.0f); return std::sqrt (c * c + d * d) + std::min (std::max (a, b), 0.0f) - 16;
 }
 
 //============================================================================== what stays the same until the window changes size
@@ -93,8 +90,8 @@ void Light::layOut (float scale)
 void Light::bake (int tab)
 {
     baked = tab; const bool glossy = tab == 2; const float steep = glossy ? 9.0f : 2.6f;
-    std::vector<Knob> all { { Plan::sizeX, Plan::sizeY, Plan::sizeR, 1, false } };
-    for (int i = 0; i < Plan::knobs (tab); ++i) { const bool button = tab == 2 && i == Plan::droneAt; all.push_back ({ Plan::knobX (tab, i), Plan::rowY, button ? Plan::buttonR : Plan::knobR, 0, button }); }
+    std::vector<Knob> all { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false } } };
+    for (int i = 0; i < Plan::knobs (tab); ++i) { const bool button = tab == 2 && i == Plan::droneAt; const float r = button ? Plan::buttonR : Plan::knobR; all.push_back ({ Plan::knobX (tab, i), Plan::rowY, { r, r, button } }); }
 
     const int cw = Plan::wide / 8 + 2, ch = Plan::high / 8 + 2; std::vector<float> stains ((size_t) (cw * ch));       // large, faint stains
     for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) stains[(size_t) (y * cw + x)] = cloud ((float) (x * 8) * 0.012f + 3, (float) (y * 8) * 0.012f + 3, 4) - 0.5f;
@@ -106,10 +103,17 @@ void Light::bake (int tab)
             for (int px = 0; px < w; ++px)
             {
                 const float x = ((float) px + 0.5f) / k; float ao = 1;
-                for (const auto& n : all) if (std::abs (y - n.y) < n.r * 2.2f && std::abs (x - n.x) < n.r * 2.2f) ao *= 1 - 0.42f * std::exp (-std::max (0.0f, distance (n.square, n.r, x - n.x, y - n.y)) / (n.r * 0.16f));
+                for (const auto& n : all) if (std::abs (y - n.y) < n.form.wide * 2.2f && std::abs (x - n.x) < n.form.wide * 2.2f) ao *= 1 - 0.42f * std::exp (-std::max (0.0f, distance (n.form, x - n.x, y - n.y)) / (n.form.wide * 0.16f));
                 const int cx = (int) (x / 8); const float tx = x / 8 - (float) cx; const auto* c = &stains[(size_t) (cy * cw + cx)]; const float stain = mix (mix (c[0], c[1], tx), mix (c[cw], c[cw + 1], tx), ty);
                 const float body = (1 + g[px & (grainSize - 1)] * (glossy ? 0.03f : 0.13f) + stain * 0.16f) * mix (1, ao, 0.55f) * vignette (x, y);
-                sun[(size_t) (py * w + px)] = body * fallOff (x, y) * std::max (0.0f, 1 + s[px & (grainSize - 1)] / steep * 1.05f) * 1.02f;
+                float open = 1, lip = 0;        // the slots the vertical dials run in: dark on the side the light comes from, a bright edge on the other
+                if (std::abs (y - Plan::sizeY) < Plan::dialHalf + 8) for (int i = 0; i < Plan::dials (tab); ++i)
+                {
+                    const float sx = x - Plan::dialX (tab, i), sy = std::max (0.0f, std::abs (y - Plan::sizeY) - (Plan::dialHalf - slot)), d = std::sqrt (sx * sx + sy * sy) - slot; if (d > 5) continue;
+                    const float in = part (0.5f - d * k); open = 1 - in * (glossy ? 0.55f : 0.66f) * (0.55f + 0.45f * step (slot, -slot * 0.6f, sx)); lip = step (2.4f, 0, std::abs (d - 0.8f)) * step (0, 1, sx / slot) * 0.32f;
+                    ao *= mix (1, 0.72f, in);
+                }
+                sun[(size_t) (py * w + px)] = (open + lip) * body * fallOff (x, y) * std::max (0.0f, 1 + s[px & (grainSize - 1)] / steep * 1.05f) * 1.02f;
                 sky[(size_t) (py * w + px)] = body * 0.30f * ao * 0.8f;
             }
         }
@@ -125,29 +129,30 @@ void Light::bake (int tab)
         auto* o = &strip[(size_t) ((py * w + px) * 3)]; o[0] = step (-0.7f, 0.7f, front); o[1] = back * vignette (x, y); o[2] = front > -0.7f ? 0.35f * step (2.2f, 0.4f, std::abs (front - 1.2f)) * vignette (x, y) : 0;
     }
     for (size_t i = 0; i < all.size(); ++i) bakeKnob (shapes[i], all[i]);
+    for (float& at : dialAt) at = -1;
 }
 
 // How one knob catches the light. A pixel: coverage, sun, sky, shine, and for glass its body, white and three of rainbow, plus the grain's place.
 void Light::bakeKnob (Shape& shape, const Knob& n) const
 {
-    const bool glossy = baked == 2; const float reach = n.r + 2;
-    shape.area = juce::Rectangle<float> ((n.x - reach) * k, (n.y - reach) * k, 2 * reach * k, 2 * reach * k).getSmallestIntegerContainer().getIntersection ({ 0, 0, w, h });
+    const bool glossy = baked == 2; const float reachX = n.form.wide + 2, reachY = n.form.high + 2;
+    shape.area = juce::Rectangle<float> ((n.x - reachX) * k, (n.y - reachY) * k, 2 * reachX * k, 2 * reachY * k).getSmallestIntegerContainer().getIntersection ({ 0, 0, w, h });
     shape.part.assign ((size_t) (shape.area.getWidth() * shape.area.getHeight() * parts), 0); auto* o = shape.part.data();
     const float cs = std::cos (baseAngle), sn = std::sin (baseAngle), ll = 1 / std::sqrt (1 + 0.95f * 0.95f), lx = -cs * ll, ly = -sn * ll, lz = 0.95f * ll, hn = 1 / std::sqrt (lx * lx + ly * ly + sq (lz + 1));
     for (int py = shape.area.getY(); py < shape.area.getBottom(); ++py) for (int px = shape.area.getX(); px < shape.area.getRight(); ++px, o += parts)
     {
-        const float x = ((float) px + 0.5f) / k - n.x, y = ((float) py + 0.5f) / k - n.y, d = distance (n.square, n.r, x, y), cover = part (0.5f - d * k); if (cover <= 0) continue;
-        float gx = x + 0.001f, gy = y + 0.001f; if (n.square) { gx = distance (true, n.r, x + 1, y) - distance (true, n.r, x - 1, y) + 1e-5f; gy = distance (true, n.r, x, y + 1) - distance (true, n.r, x, y - 1) + 1e-5f; }
+        const float x = ((float) px + 0.5f) / k - n.x, y = ((float) py + 0.5f) / k - n.y, d = distance (n.form, x, y), cover = part (0.5f - d * k); if (cover <= 0) continue;
+        float gx = x + 0.001f, gy = y + 0.001f; if (n.form.square) { gx = distance (n.form, x + 1, y) - distance (n.form, x - 1, y) + 1e-5f; gy = distance (n.form, x, y + 1) - distance (n.form, x, y - 1) + 1e-5f; }
         const float gl = 1 / std::sqrt (gx * gx + gy * gy); gx *= gl; gy *= gl;
-        const float rim = n.r > 90 ? 15.0f : 8.0f, r = std::sqrt (x * x + y * y) / n.r, b = step (rim, 0, -std::min (d, 0.0f)), out = std::sin (b * 1.35f) - (n.square ? 0.0f : 0.10f * r * (1 - b)), up = std::cos (b * 1.35f), nl = 1 / std::sqrt (out * out + up * up);
+        const float rim = n.form.wide > 90 ? 15.0f : 8.0f, r = std::sqrt (x * x + y * y) / n.form.wide, b = step (rim, 0, -std::min (d, 0.0f)), out = std::sin (b * 1.35f) - (n.form.square ? 0.0f : 0.10f * r * (1 - b)), up = std::cos (b * 1.35f), nl = 1 / std::sqrt (out * out + up * up);
         const float nx = gx * out * nl, ny = gy * out * nl, nz = up * nl, lam = std::max (0.0f, nx * lx + ny * ly + nz * lz) / lz, half = std::max (0.0f, (nx * lx + ny * ly + nz * (lz + 1)) * hn);
         const float all = vignette (n.x + x, n.y + y), fall = fallOff (n.x + x, n.y + y), edge = step (0, -1.4f, d), body = 1.13f * (1 + grain[(size_t) ((py & (grainSize - 1)) * grainSize + (px & (grainSize - 1)))] * 0.04f) * all, keep = glossy ? 1 - 0.5f * edge : 1.0f;
-        o[0] = cover; o[1] = body * fall * lam * 1.02f * keep; o[2] = body * (0.20f + 0.10f * nz) * 0.8f * keep; o[3] = std::pow (half, glossy ? 70.0f : 26.0f) * (glossy ? 0.5f : 0.10f) * all * keep;
+        o[0] = cover * (n.clear ? 0.42f + 0.5f * step (-7, 0, d) : 1.0f); o[1] = body * fall * lam * 1.02f * keep; o[2] = body * (0.20f + 0.10f * nz) * 0.8f * keep; o[3] = std::pow (half, glossy ? 70.0f : 26.0f) * (glossy ? 0.5f : 0.10f) * all * keep;
         if (glossy)
         {
-            const float s = (x * cs + y * sn) / n.r, t = step (-0.9f, 1, s), line = 0.16f * step (3.2f, 0, std::abs (-d - 4)) * all, moon = n.square ? 0.0f : step (0.55f, 0.93f, r) * step (0.1f, 0.95f, s) * (1 - step (0.93f, 1, r)) * all;
+            const float s = (x * cs + y * sn) / n.form.wide, t = step (-0.9f, 1, s), line = 0.16f * step (3.2f, 0, std::abs (-d - 4)) * all, moon = n.clear ? step (-11, -2, d) * step (0.0f, 0.9f, s) * all * 1.1f : n.form.square ? 0.0f : step (0.55f, 0.93f, r) * step (0.1f, 0.95f, s) * (1 - step (0.93f, 1, r)) * all;
             o[4] = 0.5f * edge * fall * all * (0.55f + 0.95f * t); o[5] = 0.5f * edge * fall * all * 0.05f * t + 0.95f * line;
-            const auto tint = mix (RGB { 0.9f, 0.9f, 0.9f }, rainbow (y / n.r * 0.45f + 0.55f), 0.55f) * moon; o[6] = tint.r; o[7] = tint.g; o[8] = tint.b;
+            const auto tint = mix (RGB { 0.9f, 0.9f, 0.9f }, rainbow ((n.clear ? (x + y) / n.form.wide * 0.4f : y / n.form.wide * 0.45f) + 0.55f), 0.55f) * moon; o[6] = tint.r; o[7] = tint.g; o[8] = tint.b;
         }
     }
 }
@@ -185,12 +190,12 @@ void Light::leaves()        // two branches between the light and Shade: one nea
 }
 
 // Sheen: light bent by the glass knob, running down the inside of its shadow in thin coloured lines that cross and part.
-void Light::glow (float amount, float length)
+void Light::glow (float length)
 {
     constexpr int lines = 13, stops = 512; struct Line { float y, sharp; RGB c; }; std::vector<Line> table (lines * stops); std::array<float, stops> fade {};
     for (int i = 0; i < stops; ++i)
     {
-        const float u = (float) i / (stops - 1), width = 0.016f + 0.10f * u; fade[(size_t) i] = step (0, 0.05f, u) * std::exp (-1.9f * u) * step (1.02f, 0.8f, u) * amount;
+        const float u = (float) i / (stops - 1), width = 0.016f + 0.10f * u; fade[(size_t) i] = step (0, 0.05f, u) * std::exp (-1.9f * u) * step (1.02f, 0.8f, u) * rainbowAt;
         for (int n = 0; n < lines; ++n)
         {
             const float f = (float) n / 6 - 1, y = f * (0.88f - u * 2.3f) + 0.16f * u * std::sin (u * 9 + f * 5);
@@ -216,7 +221,7 @@ void Light::glow (float amount, float length)
 
 Light::Reach Light::reach (const Cast& n, float y, float dx, float dy) const
 {
-    const float end = n.length * soft * 2.2f + 0.8f, spread = n.r * 1.05f + end, qy = y - n.y; if (n.length < 1 || qy < std::min (0.0f, dy * n.length) - spread || qy > std::max (0.0f, dy * n.length) + spread) return { w, 0 };
+    const float end = n.length * soft * 2.2f + 0.8f, spread = n.form.wide * 1.05f + end, qy = y - n.y; if (n.length < 1 || qy < std::min (0.0f, dy * n.length) - spread || qy > std::max (0.0f, dy * n.length) + spread) return { w, 0 };
     // Only near the line the shadow runs along: a long, slanted one leaves most of its box alone.
     float lo = std::min (0.0f, dx * n.length), hi = std::max (0.0f, dx * n.length); if (dy > 0.02f) { lo = std::max (lo, (qy - spread) / dy * dx); hi = std::min (hi, (qy + spread) / dy * dx); }
     return { juce::jmax (0, (int) ((n.x + lo - spread) * k)), juce::jmin (w, (int) ((n.x + hi + spread) * k) + 2) };
@@ -231,8 +236,8 @@ void Light::shade (std::vector<float>& mask, int row, const Cast* casts, int cou
         const auto& n = casts[c]; const float end = n.length * soft * 2.2f + 0.8f, qy = y - n.y; const auto span = reach (n, y, dirX, dirY); const int a = juce::jmax (from, span.from), b = juce::jmin (to, span.to);
         for (int px = a; px < b; ++px)
         {
-            const float qx = ((float) px + 0.5f) / k - n.x, along = qx * dirX + qy * dirY, e = juce::jlimit (0.0f, n.length, along), d = distance (n.square, n.r, qx - dirX * e, qy - dirY * e), past = part ((along - n.length) / n.r), wide = mix (0.8f + e * soft, end, past * past * (3 - 2 * past));
-            if (d < wide) { const float m = d <= -wide ? 1.0f : step (wide, -wide, d); if (m > mask[(size_t) px]) mask[(size_t) px] = m; }
+            const float qx = ((float) px + 0.5f) / k - n.x, along = qx * dirX + qy * dirY, e = juce::jlimit (0.0f, n.length, along), d = distance (n.form, qx - dirX * e, qy - dirY * e), past = part ((along - n.length) / n.form.wide), wide = mix (0.8f + e * soft, end, past * past * (3 - 2 * past));
+            if (d < wide) { const float m = n.dark * (d <= -wide ? 1.0f : step (wide, -wide, d)); if (m > mask[(size_t) px]) mask[(size_t) px] = m; }
         }
     }
 }
@@ -247,15 +252,21 @@ const juce::Image& Light::render (const Scene& s, float scale)
 
     constexpr float softness[] { 0.012f, 0.075f, 0.03f }; soft = softness[s.tab]; const float angle = baseAngle; dirX = std::cos (angle); dirY = std::sin (angle);
     const float length = Plan::length (s.seconds), low = std::min (0.4f, 60 / length); const int knobs = Plan::knobs (s.tab);
-    Cast casts[8] { { Plan::sizeX, Plan::sizeY, Plan::sizeR, length, false } }; for (int i = 0; i < knobs; ++i) { const bool button = s.tab == 2 && i == Plan::droneAt; casts[i + 1] = { Plan::knobX (s.tab, i), Plan::rowY, button ? Plan::buttonR : Plan::knobR, length * low, button }; }
+    Cast casts[12] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const bool button = s.tab == 2 && i == Plan::droneAt; const float r = button ? Plan::buttonR : Plan::knobR; casts[i + 1] = { Plan::knobX (s.tab, i), Plan::rowY, { r, r, button }, length * low }; }
+    const int all = knobs + Plan::dials (s.tab);
+    for (int i = 0; i < Plan::dials (s.tab); ++i)
+    {
+        const Knob cap { Plan::dialX (s.tab, i), Plan::dialY (s.dial[i]), { Plan::capWide, Plan::capHigh, true }, s.tab == 2 }; casts[knobs + 1 + i] = { cap.x, cap.y, cap.form, length * low * 0.6f, cap.clear ? 0.55f : 1.0f };
+        if (dialAt[i] != s.dial[i]) { dialAt[i] = s.dial[i]; bakeKnob (shapes[knobs + 1 + i], cap); }
+    }
     Cast onto = casts[0]; onto.length = length * (1 - low);         // the Size knob's shadow, on top of the other knobs
     if (s.tab == 2)
     {
-        glow (s.glow, length); gloss.resize (1900);
+        glow (length); gloss.resize (1900);
         for (size_t i = 0; i < gloss.size(); ++i) gloss[i] = 0.085f * (std::exp (-sq (((float) i - 430) / 170)) + 0.45f * std::exp (-sq (((float) i - 1210) / 70)));
     }
 
-    const auto t = tints (s.color); const RGB lit = t.surface * t.sun, shadowed = t.surface * t.sky, shine = mix (t.sun, RGB { 0.6f, 0.85f, 1 }, 0.5f);
+    const auto t = tints (s.tab); const RGB lit = t.surface * t.sun, shadowed = t.surface * t.sky, shine = mix (t.sun, RGB { 0.6f, 0.85f, 1 }, 0.5f);
     const juce::Image::BitmapData out (picture, juce::Image::BitmapData::writeOnly);
     {
         std::vector<float> mask ((size_t) w), extra ((size_t) w * 3), leaf ((size_t) w, 1.0f), upper ((size_t) w), coarse ((size_t) gw), red ((size_t) w), green ((size_t) w), blue ((size_t) w);
@@ -268,7 +279,7 @@ const juce::Image& Light::render (const Scene& s, float scale)
         for (int py = 0; py < h; ++py)
         {
             constexpr int x0 = 0; const int x1 = w;
-            const float y = ((float) py + 0.5f) / k; std::fill (mask.begin() + x0, mask.begin() + x1, 0.0f); shade (mask, py, casts, knobs + 1, x0, x1);
+            const float y = ((float) py + 0.5f) / k; std::fill (mask.begin() + x0, mask.begin() + x1, 0.0f); shade (mask, py, casts, all + 1, x0, x1);
             if (s.tab == 1)
             {
                 const float gy = (y + margin) / cell; const int j = (int) gy; const float v = gy - (float) j; const auto* a = &dapple[(size_t) (j * gw)];
@@ -300,11 +311,11 @@ const juce::Image& Light::render (const Scene& s, float scale)
                 for (int px = x0; px < x1; ++px, ++p) { const int d = dots[px & (grainSize - 1)]; p->setARGB (255, look (cr[px], d), look (cg[px], d), look (cb[px], d)); }
             }
 
-            for (int n = 0; n <= knobs; ++n)            // and the knobs on top
+            for (int n = 0; n <= all; ++n)              // and the knobs on top
             {
                 const auto& area = shapes[n].area; if (py < area.getY() || py >= area.getBottom() || x1 <= area.getX() || x0 >= area.getRight()) continue;
                 if (n > 0) { std::fill (upper.begin() + area.getX(), upper.begin() + area.getRight(), 0.0f); shade (upper, py, &onto, 1, area.getX(), area.getRight()); }
-                const auto* o = &shapes[n].part[(size_t) ((py - area.getY()) * area.getWidth() * parts)]; const float rim = 0.12f + 0.5f * s.glow;
+                const auto* o = &shapes[n].part[(size_t) ((py - area.getY()) * area.getWidth() * parts)]; const float rim = 0.12f + 0.5f * rainbowAt;
                 for (int px = area.getX(); px < area.getRight(); ++px, o += parts)
                 {
                     if (o[0] <= 0 || px < x0 || px >= x1) continue;

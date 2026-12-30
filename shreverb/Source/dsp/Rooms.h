@@ -42,7 +42,7 @@ struct Smears
 class Shadow
 {
 public:
-    static constexpr double shortest = 0.1, longest = 1.2;
+    static constexpr double shortest = 0.1, longest = 1.8;
 
     void prepare (double sampleRate)
     {
@@ -58,7 +58,7 @@ public:
 
     void set (double seconds, double color, float move, float presence)
     {
-        const double room = std::pow (std::min (1.0, seconds / longest), 0.32);
+        const double room = std::pow (std::min (1.0, seconds / 1.2), 0.32);
         tank.size.target = (float) room; tank.move.target = move;
         tank.decay (seconds, 0.9, std::min (1.0, 0.52 * Tone::highs (color)), 250, 5200 * std::pow (2.0, color * 0.5));
         tone.set (color, 14000);
@@ -93,7 +93,7 @@ private:
 class Shade
 {
 public:
-    static constexpr double shortest = 0.6, longest = 6.0;
+    static constexpr double shortest = 0.6, longest = 15.0;
 
     void prepare (double sampleRate)
     {
@@ -107,7 +107,7 @@ public:
 
     void set (double seconds, double color, float move, float)
     {
-        const double part = std::log (seconds / shortest) / std::log (longest / shortest);
+        const double part = std::min (1.0, std::log (seconds / shortest) / std::log (6.0 / shortest));      // the room itself is full size from 6 seconds on
         tank.size.target = (float) (0.62 + 0.38 * part); tank.move.target = move; wait.target = (float) ((0.004 + 0.016 * part) * fs);
         tank.decay (seconds, 1.22 - 0.15 * color, std::min (1.0, 0.4 * Tone::highs (color)), 320, 4300 * std::pow (2.0, color * 0.5));
         tone.set (color, 11000);
@@ -168,7 +168,7 @@ private:
 class Sheen
 {
 public:
-    static constexpr double shortest = 2.0, longest = 20.0;
+    static constexpr double shortest = 2.0, longest = 30.0;
 
     void prepare (double sampleRate)
     {
@@ -182,7 +182,7 @@ public:
 
     void set (double seconds, double color, float move, float sheen, bool drone)
     {
-        const double part = std::log (seconds / shortest) / std::log (longest / shortest);
+        const double part = std::min (1.0, std::log (seconds / shortest) / std::log (20.0 / shortest));     // full size from 20 seconds on
         tank.size.target = (float) (0.7 + 0.3 * part); tank.move.target = move; tank.hold.target = drone ? 1.0f : 0.0f; open.target = drone ? 0.0f : 1.0f;
         tank.decay (seconds, 1.0, std::min (1.0, 0.5 * Tone::highs (color)), 300, 5600 * std::pow (2.0, color * 0.5));
         tone.set (color, 13500);

@@ -60,13 +60,15 @@ Knob::Knob (const juce::String& name, const juce::String& hint, float r) : juce:
 {
     setName (name); setTitle (name); setTooltip (hint); setMouseDragSensitivity (260); setVelocityBasedMode (false); setMouseCursor (juce::MouseCursor::PointingHandCursor);
     setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true); setPopupMenuEnabled (false);
+    if (radius == 0) { setSliderStyle (juce::Slider::RotaryVerticalDrag); setMouseDragSensitivity ((int) (2 * Plan::dialReach)); }        // it follows the mouse one to one
 }
 
-void Knob::place (float x, float y) { const float side = radius > 90 ? 160.0f : 75.0f, below = radius > 90 ? 130.0f : 78.0f; setBounds (Rectangle<float> (x - side, y - radius - 4, 2 * side, 2 * radius + below).toNearestInt()); }
-bool Knob::hitTest (int x, int y) { const float cx = (float) getWidth() / 2, cy = radius + 4; return std::hypot ((float) x - cx, (float) y - cy) < radius + 4 || (std::abs ((float) x - cx) < radius && (float) y > cy); }
+void Knob::place (float x, float y) { if (radius == 0) { setBounds (Rectangle<float> (x - 63, y - Plan::sizeR - 6, 126, 2 * Plan::sizeR + 92).toNearestInt()); return; } const float side = radius > 90 ? 160.0f : 75.0f, below = radius > 90 ? 130.0f : 78.0f; setBounds (Rectangle<float> (x - side, y - radius - 4, 2 * side, 2 * radius + below).toNearestInt()); }
+bool Knob::hitTest (int x, int y) { if (radius == 0) return std::abs (x - getWidth() / 2) < 52; const float cx = (float) getWidth() / 2, cy = radius + 4; return std::hypot ((float) x - cx, (float) y - cy) < radius + 4 || (std::abs ((float) x - cx) < radius && (float) y > cy); }
 
 void Knob::paint (juce::Graphics& g)
 {
+    if (radius == 0) { const float x = (float) getWidth() / 2, y = 2 * Plan::sizeR + 6 + 38, see = isEnabled() ? 1.0f : 0.45f; words (g, getName(), 21, x, y, see); words (g, getTextFromValue (getValue()), 17, x, y + 28, see * 0.92f); return; }        // the cap itself is in the picture
     const bool large = radius > 90; const float x = (float) getWidth() / 2, y = radius + 4, a = juce::degreesToRadians (-135.0f + 270.0f * (float) valueToProportionOfLength (getValue())), s = std::sin (a), c = -std::cos (a), see = isEnabled() ? 1.0f : 0.45f;
     juce::Path pointer; pointer.startNewSubPath (x + s * radius * 0.52f, y + c * radius * 0.52f); pointer.lineTo (x + s * radius * 0.8f, y + c * radius * 0.8f);
     g.setColour (Colours::white.withAlpha (0.93f)); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -120,7 +122,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     setLookAndFeel (&look); addAndMakeVisible (page); page.setSize (Plan::wide, Plan::high);
 
     const char* what[] = { "Shadow: a short plate that stays right beside the sound. For vocals and drums.", "Shade: a lush, slowly moving hall. For almost anything.", "Sheen: a very long reverb that glows an octave higher. For pads, guitars and big moments." };
-    const char* sizes[] = { "How long the reverb lasts, from 0.1 to 1.2 seconds. The shadow gets longer with it.", "How long the reverb lasts, from 0.6 to 6 seconds. The shadow gets longer with it.", "How long the reverb lasts, from 2 to 20 seconds. The shadow gets longer with it." };
+    const char* sizes[] = { "How long the reverb lasts, from 0.1 to 1.8 seconds. The shadow gets longer with it.", "How long the reverb lasts, from 0.6 to 15 seconds. The shadow gets longer with it.", "How long the reverb lasts, from 2 to 30 seconds. The shadow gets longer with it." };
     for (int i = 0; i < 3; ++i)
     {
         auto& t = tabs[i]; t.name = ID::roomNames[i]; t.setTitle (t.name); t.setTooltip (what[i]); t.setMouseCursor (juce::MouseCursor::PointingHandCursor); t.pick = [this, i] { show (i); }; page.addAndMakeVisible (t); t.setBounds ((int) (Plan::tabX (i) - Plan::tabHalf), 28, 2 * (int) Plan::tabHalf, 56);
@@ -129,19 +131,22 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
 
         add (i, ID::of (i, ID::size), "Size", sizes[i], Plan::sizeR).place (Plan::sizeX, Plan::sizeY);
         std::vector<Knob*> row;
-        if (i == 2) row.push_back (&add (i, ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over. That's the glow in the shadow."));
+        row.push_back (&add (i, ID::of (i, ID::delay), "Delay", "How long the reverb waits before it starts."));
         row.push_back (&add (i, ID::of (i, ID::color), "Color", "Warm is darker and fuller. Cold is brighter and thinner."));
         row.push_back (&add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps."));
         row.push_back (&add (i, ID::of (i, ID::move), "Move", "How much the reverb drifts and swirls."));
         if (i == 2) row.push_back (nullptr);
         row.push_back (&add (i, ID::of (i, ID::presence), "Presence", i == 0 ? "Brings the reverb closer: evens it out, a little more clarity, a little less mud, and stronger first bounces." : "Brings the reverb closer: evens it out, a little more clarity and a little less mud."));
-        row.push_back (&add (i, ID::of (i, ID::mix), "Mix", "How loud this reverb is. Your dry sound stays the same."));
+        int d = 0; const auto dial = [&] (const juce::String& id, const char* name, const char* hint) { auto& k = add (i, id, name, hint, 0); k.place (Plan::dialX (i, d), Plan::sizeY); dials[i][d++] = &k; };
+        if (i == 2) dial (ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over.");
+        dial (ID::of (i, ID::width), "Width", "How wide the reverb is. 0% is mono, 100% is its natural width, above that is wider.");
+        dial (ID::of (i, ID::mix), "Mix", "From only your sound to only reverb. With more than one reverb on, your sound follows the highest Mix.");
         for (int n = 0; n < (int) row.size(); ++n) if (row[(size_t) n] != nullptr) row[(size_t) n]->place (Plan::knobX (i, n), Plan::rowY);
     }
 
     const auto button = [this] (std::unique_ptr<Switch>& b, Switch::Kind k, const char* id, const char* name, const char* hint, Rectangle<int> at) { b = std::make_unique<Switch> (k, name, hint); page.addAndMakeVisible (*b); b->setBounds (at); clicks.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, id, *b)); };
     const int dx = juce::roundToInt (Plan::knobX (2, Plan::droneAt)), cx = juce::roundToInt (Plan::knobX (2, 2));
-    button (dry, Switch::pill, ID::dry, "Dry", "Your sound without reverb. Turn it off when the plug-in is on a send.", { 878, 38, 96, 36 });
+    button (dry, Switch::pill, ID::dry, "Dry", "Lets your own sound through. How much is up to Mix. Turn it off when the plug-in is on a send.", { 878, 38, 96, 36 });
     button (drone, Switch::big, ID::drone, "Drone", "Holds the sound that's ringing right now until you click it again.", { dx - 42, (int) Plan::rowY - 42, 84, 84 });
     button (duckDry, Switch::chip, ID::duckDry, "Dry", "Sheen gets out of the way of the dry sound.", { cx - 76, 846, 54, 32 });
     button (duckReverbs, Switch::chip, ID::duckReverbs, "Reverbs", "Sheen gets out of the way of Shadow and Shade.", { cx - 16, 846, 92, 32 });
@@ -183,15 +188,15 @@ void ShReverbEditor::step()
     const int t = proc.tab; if (! tabs[t].front) show (t);
     const auto get = [&] (const char* what) { return proc.value (ID::of (t, what)); };
 
-    // The shadow's length is Size and nothing else. Move, Duck, Mix and Presence are only heard.
+    // The shadow's length is Size and nothing else. The vertical dials are part of the picture, the rest is only heard.
     const bool isOn = get (ID::on) > 0.5f; Scene next;
-    next.tab = t; next.seconds = get (ID::size); next.color = Plan::tint (t, get (ID::color)); next.solid = isOn ? 0.68f : 0.0f; next.glow = t == 2 ? std::pow (proc.value (ID::sheen), 0.7f) : 0;
+    next.tab = t; next.seconds = get (ID::size); next.solid = isOn ? 0.68f : 0.0f; for (int i = 0; i < Plan::dials (t); ++i) next.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
     if (! (next == scene)) { scene = next; page.repaint(); }
 
     for (auto& k : rooms[t].all) k->setAlpha (isOn ? 1.0f : 0.55f);
     if (isOn != wasOn) { wasOn = isOn; page.repaint(); }
     if (const bool d = drone->getToggleState(); d != droneWas) { droneWas = d; page.repaint(); }
-    const auto ink = Plan::ink (scene.color); for (auto* b : { duckDry.get(), duckReverbs.get() }) if (b->ink != ink) { b->ink = ink; b->repaint(); }
+    const auto ink = Plan::ink (scene.tab); for (auto* b : { duckDry.get(), duckReverbs.get() }) if (b->ink != ink) { b->ink = ink; b->repaint(); }
     const auto name = juce::String (proc.presetNamed (t, proc.presetOf (t)).name) + (proc.presetIsChanged (t) ? " *" : ""); if (name != presetBar.shown) { presetBar.shown = name; presetBar.repaint(); }
 }
 
@@ -207,5 +212,6 @@ void ShReverbEditor::Page::paint (juce::Graphics& g)
     static const auto mark = [] { auto p = juce::Drawable::parseSVGPath (AllMyWavs::outline); p.setUsingNonZeroWinding (false); return p; }();
     const float s = 17.0f / 242; g.setColour (Colours::white.withAlpha (0.75f)); g.fillPath (mark, juce::AffineTransform::scale (s).translated (1460 - 2190 * s, 897));
     if (owner.scene.tab == 2) { const float x = Plan::knobX (2, Plan::droneAt), see = owner.wasOn ? 1.0f : 0.55f; words (g, "Drone", 21, x, 796, see); words (g, owner.drone->getToggleState() ? "On" : "Off", 17, x, 824, see * 0.92f); }
-    if (! owner.wasOn) words (g, juce::String (ID::roomNames[owner.scene.tab]) + " is off. Click its dot to turn it on.", 19, 900, Plan::sizeY, 0.85f);
+    for (int i = 0; i < Plan::dials (owner.scene.tab); ++i) { const float x = Plan::dialX (owner.scene.tab, i), y = Plan::dialY (owner.scene.dial[i]); g.setColour (Colours::white.withAlpha (owner.wasOn ? 0.93f : 0.5f)); g.fillRoundedRectangle (x - 15, y - 2.4f, 30, 4.8f, 2.4f); }
+    if (! owner.wasOn) words (g, juce::String (ID::roomNames[owner.scene.tab]) + " is off. Click its dot to turn it on.", 19, 700, Plan::sizeY, 0.85f);
 }

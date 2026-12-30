@@ -9,13 +9,12 @@ using Align = juce::Justification; using Rect = juce::Rectangle<float>; using Te
 namespace Look
 {
 const juce::Colour well { 0xff011a22 }, line { 0xff2f7488 }, quiet { 0xffcfe6ee }, words { 0xfff4fcfe }, bright { 0xfff2ffff }, off { 0xff7fa3b3 }, ink { 0xff02161c },
-    name { 0xffbdf4f1 }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 }, light { 0xff7ff29a }, medium { 0xffffd074 }, heavy { 0xffff8f9e };
+    name { 0xffbdf4f1 }, edge { 0xff8fdde6 }, mint { 0xff36e2c8 }, light { 0xff7ff29a }, medium { 0xffffd93d }, heavy { 0xffff9a3d }, avoid { 0xffff5a5f };
 juce::Colour rgb (juce::uint32 c) { return juce::Colour (0xff000000 | c); }
 juce::Font font (float h) { static const auto face = juce::Typeface::createSystemTypefaceFor (BinaryData::MontserratSemiBold_ttf, BinaryData::MontserratSemiBold_ttfSize); return juce::Font (juce::FontOptions (face).withPointHeight (h)); }
 void write (juce::Graphics& g, Rect r, float size, const Text& t, juce::Colour c, Align a = Align::centredLeft) { g.setColour (c); g.setFont (font (size)); g.drawText (t, r, a, true); }
 juce::ColourGradient fade (Rect r, juce::Colour a, juce::Colour b, juce::Colour c) { juce::ColourGradient g (a, 0, r.getY(), c, 0, r.getBottom(), false); g.addColour (0.5, b); return g; }
 void card (juce::Graphics& g, Rect r) { g.setGradientFill (fade (r, rgb (0x032d38), rgb (0x011e27), rgb (0x001c23))); g.fillRoundedRectangle (r, 13); g.setGradientFill (fade (r, rgb (0x4fbfc0).withAlpha (0.38f), rgb (0x4fbfc0).withAlpha (0.6f), rgb (0x5ff0de))); g.drawRoundedRectangle (r.reduced (0.7f), 13, 1.4f); }
-juce::Colour weight (double percent) { return percent < 2 ? light : percent < 8 ? medium : heavy; }
 Text percent (double v) { return Text (v, v < 9.995 ? 2 : 1) + "%"; }
 }
 
@@ -69,15 +68,34 @@ struct Choice : juce::Component, Explained
 };
 
 //==============================================================================
+// The rating out of 10. The steps are fixed, so a score means the same every time, whatever else is on the list.
+// Simple EQs and compressors measured 0.05 to 0.5% of a core, most reverbs 0.2 to 3%, a modeled tube amp 7%. The line is where
+// about six of a plug-in fill a whole core, and a DAW runs everything on one track on the same core.
+namespace Rating
+{
+constexpr double upTo[] = { 0.5, 1, 2, 3.5, 5, 8, 11, 15, 25 }; constexpr int line = 8;      // from 9 on it's better avoided
+int of (double percent) { int n = 1; for (double u : upTo) if (percent >= u) ++n; return n; }
+juce::Colour colour (int n) { return n <= 3 ? Look::light : n <= 6 ? Look::medium : n <= line ? Look::heavy : Look::avoid; }
+Text word (int n) { return n <= 3 ? "Light" : n <= 6 ? "Medium" : n <= line ? "Heavy" : "Very heavy"; }
+// Ten blocks, lit up to n, with the line in front of the red ones.
+void draw (juce::Graphics& g, Rect r, int n)
+{
+    const float gap = 3, step = (r.getWidth() + gap) / 10;
+    for (int i = 1; i <= 10; ++i) { g.setColour (colour (i).withAlpha (i <= n ? 1.0f : 0.14f)); g.fillRoundedRectangle (r.getX() + step * (float) (i - 1), r.getY(), step - gap, r.getHeight(), 2.5f); }
+    g.setColour (Look::bright); g.fillRect (Rect (r.getX() + step * (float) line - gap / 2 - 0.75f, r.getY() - 4, 1.5f, r.getHeight() + 8));
+}
+}
+
+//==============================================================================
 struct Entry
 {
     Installed plugin; Text state; int copy = 1;
     enum { waiting, testing, tested, failed } now = waiting; Result result; double before = -1;       // before: the last test with the same settings
-    Text title() const { return plugin.name + (copy > 1 ? " (" + Text (copy) + ")" : ""); }
+    Text title() const { return (plugin.format == "VST3" && result.name.isNotEmpty() ? result.name : plugin.name) + (copy > 1 ? " (" + Text (copy) + ")" : ""); }
 };
 
 // Where the columns are, for the headings and the rows.
-namespace Column { constexpr float bar = 214, barWidth = 150, sound = 364, worst = 438, drawing = 512, silent = 586, copies = 652, width = 62; }
+namespace Column { constexpr float bar = 214, barWidth = 140, rating = 358, sound = 434, worst = 506, drawing = 582, silent = 656, copies = 716, width = 62; }
 
 struct Row : juce::Component
 {
@@ -85,7 +103,7 @@ struct Row : juce::Component
     {
         for (auto* b : { &knobs, &twin, &cut }) addAndMakeVisible (b);
     }
-    void resized() override { knobs.setBounds (14, 37, 52, 19); twin.setBounds (70, 37, 64, 19); cut.setBounds (getWidth() - 28, 17, 24, 24); }
+    void resized() override { knobs.setBounds (14, 37, 52, 19); twin.setBounds (70, 37, 64, 19); cut.setBounds (getWidth() - 25, 17, 24, 24); }
     void paint (juce::Graphics& g) override
     {
         const auto& e = *entry; const float h = (float) getHeight(), middle = h / 2 - 11; g.setColour (Look::rgb (0x0b3239)); g.fillRect (Rect (14, h - 1, (float) getWidth() - 28, 1));
@@ -94,28 +112,28 @@ struct Row : juce::Component
         Look::write (g, { 14, 21, 194, 14 }, 9, maker + (maker.isNotEmpty() && version.isNotEmpty() ? "  " : "") + version, Look::off);
         if (e.state.isNotEmpty()) Look::write (g, { 140, 38, 74, 17 }, 9, "your settings", Look::mint);
         const Rect track (Column::bar, middle + 4, Column::barWidth, 14);
-        if (e.now == Entry::failed) { g.setColour (Look::heavy); g.setFont (Look::font (10.5f)); g.drawFittedText (e.result.error, juce::Rectangle<int> ((int) Column::bar, 6, getWidth() - (int) Column::bar - 40, getHeight() - 12), Align::centredLeft, 3); return; }
-        g.setColour (Look::rgb (0x052a36)); g.fillRoundedRectangle (track, 4);
-        if (e.now == Entry::waiting) { Look::write (g, { Column::sound + 12, middle, 200, 22 }, 11, "Ready to test", Look::off); return; }
-        if (e.now == Entry::testing) { g.setColour (Look::mint.withAlpha (0.4f)); const auto p = (float) (juce::Time::getMillisecondCounter() % 1500) / 1500; g.saveState(); g.reduceClipRegion (track.toNearestInt()); g.fillRoundedRectangle (track.withWidth (50).translated (p * (track.getWidth() + 50) - 50, 0), 4); g.restoreState(); Look::write (g, { Column::sound + 12, middle, 200, 22 }, 11, "Testing...", Look::mint); return; }
-        const auto& r = e.result; const auto c = Look::weight (r.sound);
-        g.setColour (c); g.fillRoundedRectangle (track.withWidth (juce::jmax (4.0f, track.getWidth() * (float) (r.sound / juce::jmax (0.01, most)))), 4);
+        if (e.now == Entry::failed) { g.setColour (Look::avoid); g.setFont (Look::font (10.5f)); g.drawFittedText (e.result.error, juce::Rectangle<int> ((int) Column::bar, 6, getWidth() - (int) Column::bar - 40, getHeight() - 12), Align::centredLeft, 3); return; }
+        if (e.now != Entry::tested) { g.setColour (Look::rgb (0x052a36)); g.fillRoundedRectangle (track, 4); }
+        if (e.now == Entry::waiting) { Look::write (g, { Column::rating + 8, middle, 200, 22 }, 11, "Ready to test", Look::off); return; }
+        if (e.now == Entry::testing) { g.setColour (Look::mint.withAlpha (0.4f)); const auto p = (float) (juce::Time::getMillisecondCounter() % 1500) / 1500; g.saveState(); g.reduceClipRegion (track.toNearestInt()); g.fillRoundedRectangle (track.withWidth (50).translated (p * (track.getWidth() + 50) - 50, 0), 4); g.restoreState(); Look::write (g, { Column::rating + 8, middle, 200, 22 }, 11, "Testing...", Look::mint); return; }
+        const auto& r = e.result; const int score = Rating::of (r.sound); const auto c = Rating::colour (score); Rating::draw (g, track, score);
+        juce::AttributedString big; big.append (Text (score), Look::font (21), c); big.append ("/10", Look::font (10), Look::off); big.setJustification (Align::centred); big.draw (g, { Column::rating, middle - 7, Column::width + 12, 26 });
+        Look::write (g, { Column::rating - 6, middle + 20, Column::width + 24, 15 }, 10, Rating::word (score), c, Align::centred);
         const auto cell = [&] (float x, const Text& t, juce::Colour ink, float size) { Look::write (g, { x, middle, Column::width + 12, 22 }, size, t, ink, Align::centred); };
-        cell (Column::sound, Look::percent (r.sound), c, 14.5f); cell (Column::worst, Look::percent (r.worst), Look::quiet, 11.5f);
+        cell (Column::sound, Look::percent (r.sound), Look::words, 11.5f); cell (Column::worst, Look::percent (r.worst), Look::quiet, 11.5f);
         cell (Column::drawing, r.drawing < 0 ? Text ("-") : "+" + Look::percent (r.drawing), Look::quiet, 11.5f); cell (Column::silent, Look::percent (r.silent), Look::quiet, 11.5f);
         const int fit = (int) (0.8 * juce::SystemStats::getNumPhysicalCpus() * 100 / juce::jmax (0.01, r.sound, r.live)); cell (Column::copies, fit > 999 ? Text ("999+") : Text (fit), Look::quiet, 11.5f);
-        juce::StringArray notes; if (least > 0 && r.sound > least * 1.05) notes.add (Text (r.sound / least, 1) + "x the lightest"); if (e.before >= 0) notes.add ("last time " + Look::percent (e.before));
-        notes.add (r.delay == 0 ? Text ("no delay") : "delay " + Text (r.delay) + " samples");
-        Look::write (g, { Column::bar, middle + 21, 400, 14 }, 9, notes.joinIntoString ("   |   "), Look::off);
+        const Text note = e.before >= 0 ? "last time " + Look::percent (e.before) : least > 0 && r.sound > least * 1.05 ? Text (r.sound / least, 1) + "x the lightest" : r.delay == 0 ? Text ("no delay") : "delay " + Text (r.delay) + " samples";
+        Look::write (g, { Column::bar - 1, middle + 22, 152, 14 }, 9, note, Look::off);
     }
-    std::shared_ptr<Entry> entry; double most = 1, least = 0;
+    std::shared_ptr<Entry> entry; double least = 0;
     Button knobs { "Knobs", Button::plain, "Opens the plugin so you can set it how you'd really use it. Close its window and the test uses those settings." }, twin { "Duplicate", Button::plain, "Adds this plugin a second time, so you can compare two settings." }, cut { "Remove", Button::cross, "Takes this plugin off the list." };
 };
 
 //==============================================================================
 struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
 {
-    static constexpr int width = 1120, height = 720;
+    static constexpr int width = 1180, height = 720;
     struct Face : juce::Component { Checker& c; Face (Checker& o) : c (o) {} void paint (juce::Graphics& g) override { c.draw (g); } } face { *this };
 
     Checker (bool example = false) : practice (example)
@@ -125,9 +143,9 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         search.setBounds (36, 116, 268, 32); search.setFont (Look::font (12)); search.setIndents (11, 8); search.setTextToShowWhenEmpty ("Search plugins or makers", Look::off); search.onTextChange = [this] { filter(); };
         kind.setBounds (36, 156, 196, 28); kind.changed = [this] { filter(); }; again.setBounds (238, 156, 66, 28); again.onClick = [this] { look_up(); };
         list.setModel (this); list.setRowHeight (38); list.setBounds (26, 192, 288, 446); list.setOutlineThickness (0); list.getViewport()->setScrollBarThickness (10);
-        rate.setBounds (490, 38, 180, 28); block.setBounds (690, 38, 240, 28); window.setBounds (950, 38, 146, 28); window.setClickingTogglesState (true); window.setToggleState (true, juce::dontSendNotification);
+        rate.setBounds (550, 38, 180, 28); block.setBounds (750, 38, 240, 28); window.setBounds (1010, 38, 146, 28); window.setClickingTogglesState (true); window.setToggleState (true, juce::dontSendNotification);
         rate.changed = block.changed = [this] { settingsChanged(); }; window.onClick = [this] { settingsChanged(); };
-        rows.setBounds (338, 134, 756, 504); rows.setViewedComponent (&column, false); rows.setScrollBarsShown (true, false); rows.setScrollBarThickness (10); column.setSize (746, 10);
+        rows.setBounds (338, 134, 816, 432); rows.setViewedComponent (&column, false); rows.setScrollBarsShown (true, false); rows.setScrollBarThickness (10); column.setSize (806, 10);
         go.setBounds (330, 658, 170, 38); go.onClick = [this] { busy() ? stop() : start(); };
         copy.setBounds (510, 658, 104, 38); clear.setBounds (624, 658, 70, 38); clear.onClick = [this] { entries.clear(); rebuild(); save(); };
         copy.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (report()); say ("Copied. Paste it anywhere with Command + V."); };
@@ -144,24 +162,29 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         const Rect all (0, 0, width, height); juce::ColourGradient deep (Look::rgb (0x07263c), 0, 0, Look::rgb (0x043042), 0, all.getBottom(), false);
         deep.addColour (0.06, Look::rgb (0x041a2d)); deep.addColour (0.3, Look::rgb (0x031625)); deep.addColour (0.8, Look::rgb (0x031424)); deep.addColour (0.93, Look::rgb (0x031d30)); g.setGradientFill (deep); g.fillAll();
         Look::write (g, { 28, 26, 320, 30 }, 23, "Plugin CPU Checker", Look::name); Look::write (g, { 28, 55, 320, 16 }, 10, "Lower is lighter on your computer", Look::off);
-        Look::write (g, { 492, 20, 180, 14 }, 10, "Sample rate", Look::quiet); Look::write (g, { 692, 20, 240, 14 }, 10, "Buffer size", Look::quiet); Look::write (g, { 952, 20, 144, 14 }, 10, "Also test with", Look::quiet);
-        Look::card (g, { 24, 88, 292, 556 }); Look::card (g, { 330, 88, 766, 556 });
+        Look::write (g, { 552, 20, 180, 14 }, 10, "Sample rate", Look::quiet); Look::write (g, { 752, 20, 240, 14 }, 10, "Buffer size", Look::quiet); Look::write (g, { 1012, 20, 144, 14 }, 10, "Also test with", Look::quiet);
+        Look::card (g, { 24, 88, 292, 556 }); Look::card (g, { 330, 88, 826, 556 });
         Look::write (g, { 38, 94, 200, 20 }, 11, "Pick plugins", Look::name);
         const auto head = [&] (float x, float w, const Text& t, Align a) { Look::write (g, { 338 + x, 98, w, 26 }, 10, t, Look::name, a); };
-        head (14, 190, "Plugin", Align::centredLeft); head (Column::sound, 74, "CPU", Align::centred); head (Column::worst - 4, 82, "Worst spike", Align::centred); head (Column::drawing - 4, 82, "Window open", Align::centred); head (Column::silent - 4, 82, "No sound", Align::centred); head (Column::copies - 4, 82, "Would fit", Align::centred);
-        g.setColour (Look::line.withAlpha (0.6f)); g.fillRect (Rect (345, 129, 737, 1));
-        if (entries.empty()) { Look::write (g, { 338, 330, 756, 26 }, 16, "Click plugins on the left, then press Test", Look::quiet, Align::centred); Look::write (g, { 338, 358, 756, 18 }, 11, "Each one takes about 15 seconds. The lightest ends up on top.", Look::off, Align::centred); }
+        head (14, 190, "Plugin", Align::centredLeft); head (Column::rating, 74, "Rating", Align::centred); head (Column::sound, 74, "CPU", Align::centred); head (Column::worst - 4, 82, "Worst spike", Align::centred); head (Column::drawing - 4, 82, "Window open", Align::centred); head (Column::silent - 4, 82, "No sound", Align::centred); head (Column::copies - 4, 82, "Would fit", Align::centred);
+        g.setColour (Look::line.withAlpha (0.6f)); g.fillRect (Rect (345, 129, 797, 1));
+        // What the rating and the percentage mean, always in view.
+        g.fillRect (Rect (345, 570, 797, 1)); Rating::draw (g, { 352, 586, 300, 14 }, 10);
+        const auto under = [&] (int from, int to, juce::Colour c) { Look::write (g, { 352 + 30.3f * (float) (from - 1) - 8, 607, 30.3f * (float) (to - from + 1) + 13, 14 }, 9.5f, Rating::word (from), c, Align::centred); }; under (1, 3, Look::light); under (4, 6, Look::medium); under (7, 8, Look::heavy); under (9, 10, Look::avoid);
+        g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText ("Try to stay left of the line. Past it, a few on one track can make your music crackle.\nCPU % is how busy the plugin keeps one of your computer's " + Text (juce::SystemStats::getNumPhysicalCpus()) + " cores. At 10%, about ten of them would fill that core.", { 690, 576, 452, 60 }, Align::centredLeft, 4, 1.0f);
+        if (entries.empty()) { Look::write (g, { 338, 300, 816, 26 }, 16, "Click plugins on the left, then press Test", Look::quiet, Align::centred); Look::write (g, { 338, 328, 816, 18 }, 11, "Each one takes about 15 seconds. The lightest ends up on top.", Look::off, Align::centred); }
         if (! practice && found.empty()) Look::write (g, { 24, 380, 292, 20 }, 11, looked ? "No plugins found" : "Looking for plugins...", Look::off, Align::centred);
-        g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText (line, { 708, 652, 270, 50 }, Align::centredLeft, 4, 1.0f);
-        auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false); g.setColour (Look::rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (985, 668, 111, 20, true, Align::centredRight));
+        g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText (line, { 708, 652, 320, 50 }, Align::centredLeft, 4, 1.0f);
+        auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false); g.setColour (Look::rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1045, 668, 111, 20, true, Align::centredRight));
         g.setColour (Look::off); g.setFont (Look::font (10)); g.drawText (Text (entries.size()) + (entries.size() == 1 ? " plugin picked" : " plugins picked"), Rect (38, 660, 270, 30), Align::centredLeft, false);
     }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
         for (auto* c = e.eventComponent; c != nullptr; c = c->getParentComponent()) if (auto* x = dynamic_cast<Explained*> (c)) return say (x->about);
-        const auto p = e.getEventRelativeTo (&face).position.translated (-338, 0); if (p.y < 98 || p.y > 640 || p.x < Column::bar || busy()) return say (usual());
-        say (p.x < Column::worst ? "CPU: how much of one core it uses while music plays with its window closed. 100% is one full core."
+        const auto p = e.getEventRelativeTo (&face).position.translated (-338, 0); if (p.y < 98 || p.y > 566 || p.x < Column::bar || busy()) return say (usual());
+        say (p.x < Column::sound ? "Rating: 1 is the lightest, 10 the heaviest. The steps never change, so you can compare scores from different days."
+           : p.x < Column::worst ? "CPU: how much of one core it uses while music plays with its window closed. 100% is one full core."
            : p.x < Column::drawing ? "Worst spike: the hardest single buffer. A plugin that spikes can crackle even when its CPU is low."
            : p.x < Column::silent ? "Window open: how much more it uses while you're looking at it."
            : p.x < Column::copies ? "No sound: what it still uses once everything has gone quiet."
@@ -173,7 +196,7 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         if (busy()) return settingUp ? "Set the plugin how you like it, then close its window." : "Testing. Plugin windows open for a few seconds. For the best result, leave the computer alone until it's done.";
         return "Loads plugins the way Logic and Ableton do. Their own meters count differently, so compare plugins here, not the exact numbers.";
     }
-    void say (const Text& t) { if (t != line) { line = t; face.repaint (700, 645, 285, 65); } }
+    void say (const Text& t) { if (t != line) { line = t; face.repaint (700, 645, 335, 65); } }
 
     //============================================================================== the list on the left
     void look_up() { found = findInstalled(); looked = true; const bool some = std::any_of (found.begin(), found.end(), [] (auto& p) { return p.format == "AudioUnit"; }); if (! some && ! found.empty()) { kind.picked = 1; kind.repaint(); } filter(); face.repaint(); }
@@ -202,11 +225,11 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     //============================================================================== the results
     void rebuild()
     {
-        views.clear(); double most = 0, least = 0; for (auto& e : entries) if (e->now == Entry::tested) { most = juce::jmax (most, e->result.sound); least = least <= 0 ? e->result.sound : juce::jmin (least, e->result.sound); }
+        views.clear(); double least = 0; for (auto& e : entries) if (e->now == Entry::tested) { least = least <= 0 ? e->result.sound : juce::jmin (least, e->result.sound); }
         int y = 0;
         for (auto& e : entries)
         {
-            auto* r = views.add (new Row (e)); r->most = most; r->least = least; column.addAndMakeVisible (r); r->setBounds (0, y, column.getWidth(), 62); y += 62;
+            auto* r = views.add (new Row (e)); r->least = least; column.addAndMakeVisible (r); r->setBounds (0, y, column.getWidth(), 62); y += 62;
             for (auto* b : { &r->knobs, &r->twin, &r->cut }) b->setEnabled (! busy());
             // Later, because all of these remake the rows, and with them the button that was clicked.
             const auto later = [this] (std::function<void()> f) { return [safe = juce::Component::SafePointer (this), f] { juce::MessageManager::callAsync ([safe, f] { if (safe != nullptr && ! safe->busy()) f(); }); }; };
@@ -262,7 +285,7 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     Text report() const
     {
         const auto s = setup(); Text t; t << "Plugin CPU Checker " << JUCE_APPLICATION_VERSION_STRING << "\n" << juce::SystemStats::getCpuModel().trim() << ", " << juce::SystemStats::getNumPhysicalCpus() << " cores, " << juce::SystemStats::getOperatingSystemName() << "\n" << Text (s.rate / 1000, 1) << " kHz, buffer " << s.block << ". Percent of one core.\n\n";
-        for (auto& e : entries) if (e->now == Entry::tested) { const auto& r = e->result; t << e->title() << " " << r.version << " (" << e->plugin.format << (e->state.isNotEmpty() ? ", own settings" : ", as it opens") << "): CPU " << Look::percent (r.sound) << ", worst spike " << Look::percent (r.worst) << (r.drawing >= 0 ? ", window open +" + Look::percent (r.drawing) : Text()) << ", no sound " << Look::percent (r.silent) << ", at playing speed " << Look::percent (r.live) << ", delay " << r.delay << "\n"; }
+        for (auto& e : entries) if (e->now == Entry::tested) { const auto& r = e->result; t << e->title() << " " << r.version << " (" << e->plugin.format << (e->state.isNotEmpty() ? ", own settings" : ", as it opens") << "): " << Rating::of (r.sound) << "/10 " << Rating::word (Rating::of (r.sound)) << ", CPU " << Look::percent (r.sound) << ", worst spike " << Look::percent (r.worst) << (r.drawing >= 0 ? ", window open +" + Look::percent (r.drawing) : Text()) << ", no sound " << Look::percent (r.silent) << ", at playing speed " << Look::percent (r.live) << ", delay " << r.delay << "\n"; }
             else if (e->now == Entry::failed) t << e->title() << ": " << e->result.error << "\n";
         return t;
     }
@@ -309,7 +332,7 @@ bool drawExample (const juce::File& file, bool filled)
     for (auto& n : names) c.found.push_back ({ "AudioUnit", n[0], n[0], n[1], n[2] }); c.looked = true; c.filter();
     if (filled)
     {
-        const double sounds[] = { 1.24, 2.8, 4.41, 11.6 };
+        const double sounds[] = { 1.24, 4.41, 11.6, 27.3 };
         for (int i = 0; i < 4; ++i) { c.add (c.found[(size_t) i], i == 2 ? "x" : ""); auto& e = *c.entries.back(); e.now = Entry::tested; e.result.sound = sounds[i]; e.result.worst = sounds[i] * 1.7; e.result.drawing = i == 1 ? 0.31 : 1.9; e.result.silent = sounds[i] * 0.4; e.result.delay = i * 64; if (i == 0) e.before = 1.61; }
         c.add (c.found[5]); c.entries.back()->now = Entry::failed; c.entries.back()->result.error = "It crashed during the test. The checker is fine, and the others carry on."; c.add (c.found[4]); c.entries.back()->now = Entry::testing;
     }

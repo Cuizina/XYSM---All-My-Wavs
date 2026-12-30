@@ -1,0 +1,23 @@
+SH'REVERB - INSTALL ON WINDOWS (VST3)
+
+1. Put the plug-in in place
+   a. In File Explorer open this "ShReverb Windows" folder (it's in Downloads).
+   b. Right-click "ShReverb.vst3" and click Copy (or the copy icon).
+   c. Click the address bar at the top of File Explorer, type
+      C:\Program Files\Common Files\VST3  and press Enter.
+   d. Right-click an empty spot and click Paste. Click Continue if Windows
+      asks for permission.
+
+2. Ableton Live
+   a. Click Options > Settings... (or Preferences...) and open the Plug-Ins tab.
+   b. Turn on "Use VST3 Plug-in System Folders".
+   c. Click Rescan.
+   d. In the browser on the left click Plug-Ins > All My Wavs, then drag
+      Sh'Reverb onto a track.
+
+Tips: each tab is its own reverb. Click the dot on a tab to turn it on or off. All three can
+play at once.
+The presets at the top right belong to the tab you're on. Picking one leaves the others alone.
+Mix goes from dry to reverb. At 100% you hear only the reverb.
+On a send, click Dry to turn it off, so only the reverb comes back.
+Double-click a knob to reset it. Drag the bottom-right corner of the window to make it bigger.

@@ -4,7 +4,7 @@
 // Opens the app's window, or, when the app starts a second copy of itself, does one job:
 //   --measure <job file> <result file>    measures one plug-in
 //   --adjust  <job file> <result file>    shows a plug-in so its knobs can be set
-// For checks:  --list,  --picture <file> [empty],  --try <part of a name>,  --knobs <job file>
+// For checks:  --list,  --picture <file> [empty],  --try <part of a name>
 class CheckerApp : public juce::JUCEApplication
 {
 public:
@@ -29,7 +29,6 @@ public:
             { auto* o = new juce::DynamicObject(); o->setProperty ("state", state); o->setProperty ("error", error); out.replaceWithText (juce::JSON::toString (juce::var (o))); quit(); });
         }
         else if (how == "--list") { for (auto& p : findInstalled()) std::cout << p.format << " | " << p.maker << " | " << p.name << " | " << p.version << " | " << p.id << std::endl; quit(); }
-        else if (how == "--knobs") { std::cout << knobsOf (Job::fromVar (juce::JSON::parse (file (1)))) << std::endl; quit(); }
         else if (how == "--picture") { if (drawExample (file (1), args[2] != "empty")) quit(); else fail (1); }
         else if (how == "--try")
         {

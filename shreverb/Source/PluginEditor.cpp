@@ -155,6 +155,8 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     hints = std::make_unique<juce::TooltipWindow> (this, 700); hints->setLookAndFeel (&look);
 
     show (proc.tab); step();
+    // A dial is part of the picture, so it's drawn the moment it moves and not when the timer gets to it.
+    for (auto& room : dials) for (auto* d : room) if (d != nullptr) d->onValueChange = [this] { if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > 7) step(); };
     setResizable (true, true); if (auto* c = getConstrainer()) { c->setFixedAspectRatio ((double) Plan::wide / Plan::high); c->setSizeLimits (narrowest, narrowest * Plan::high / Plan::wide, widest, widest * Plan::high / Plan::wide); }
     setSize (usual, usual * Plan::high / Plan::wide);
     startTimerHz (60);

@@ -51,11 +51,6 @@ void blur (std::vector<float>& a, int w, int h, float sigma)        // three box
 }
 }
 
-Plan::Lengths Plan::lengths (int tab, float seconds)
-{
-    constexpr struct { float from, to, big[2], small[2]; } all[3] { { 0.1f, 1.8f, { 60, 300 }, { 14, 62 } }, { 0.6f, 15, { 130, 720 }, { 18, 86 } }, { 2, 30, { 220, 1020 }, { 22, 90 } } };
-    const auto& a = all[tab]; const float turn = std::log (seconds / a.from) / std::log (a.to / a.from); return { a.big[0] * std::pow (a.big[1] / a.big[0], turn), a.small[0] + (a.small[1] - a.small[0]) * turn };
-}
 juce::Colour Plan::ink (int tab) { return juce::Colour (tab == 0 ? 0xff6b3423 : tab == 1 ? 0xff4b3a50 : 0xff1e3c58); }
 
 Light::Light()
@@ -248,6 +243,17 @@ void Light::shade (std::vector<float>& mask, int row, const Cast* casts, int cou
     for (int c = 0; c < count; ++c)
     {
         const auto& n = casts[c]; const float end = n.length * soft * 2.2f + 0.8f, qy = y - n.y; const auto span = reach (n, y, dirX, dirY); const int a = juce::jmax (from, span.from), b = juce::jmin (to, span.to);
+        if (! n.form.square)        // the same as below without a branch, so the compiler does several pixels at once
+        {
+            auto* m = mask.data(); const float dx = dirX, dy = dirY, sharp = soft, r = n.form.wide, len = n.length, dark = n.dark, each = 1 / k, x0 = 0.5f / k - n.x, over = 1 / r;
+            for (int px = a; px < b; ++px)
+            {
+                const float qx = x0 + (float) px * each, along = qx * dx + qy * dy, e = std::min (std::max (along, 0.0f), len), ux = qx - dx * e, uy = qy - dy * e, d = std::sqrt (ux * ux + uy * uy) - r;
+                const float past = std::min (std::max ((along - len) * over, 0.0f), 1.0f), near = 0.8f + e * sharp, wide = near + (end - near) * past * past * (3 - 2 * past), t = std::min (std::max ((wide - d) / (2 * wide), 0.0f), 1.0f);
+                m[px] = std::max (m[px], dark * t * t * (3 - 2 * t));
+            }
+            continue;
+        }
         for (int px = a; px < b; ++px)
         {
             const float qx = ((float) px + 0.5f) / k - n.x, along = qx * dirX + qy * dirY, e = juce::jlimit (0.0f, n.length, along), d = distance (n.form, qx - dirX * e, qy - dirY * e), past = part ((along - n.length) / n.form.wide), wide = mix (0.8f + e * soft, end, past * past * (3 - 2 * past));
@@ -259,46 +265,55 @@ void Light::shade (std::vector<float>& mask, int row, const Cast* casts, int cou
 const juce::Image& Light::render (const Scene& s, float scale)
 {
     if (scale == k && ready && s == drawn) return picture;
+    changed.clear();
     const double start = juce::Time::getMillisecondCounterHiRes();
-    // While Size turns, only the places its shadows leave or reach are drawn again.
-    auto turned = drawn; turned.seconds = s.seconds; const bool some = ready && scale == k && baked == s.tab && turned == s; const auto old = drawn;
+    // While a vertical dial moves, only the places it and its shadow leave or reach are drawn again.
+    const bool some = ready && scale == k && baked == s.tab && drawn.solid == s.solid; const auto old = drawn;
     if (scale != k) layOut (scale);
     if (baked != s.tab) bake (s.tab);
     ready = true; drawn = s;
 
     constexpr float softness[] { 0.012f, 0.075f, 0.03f }; soft = softness[s.tab]; const float angle = baseAngle; dirX = std::cos (angle); dirY = std::sin (angle);
-    const auto [length, small] = Plan::lengths (s.tab, s.seconds); const int knobs = Plan::knobs (s.tab);
-    Cast casts[12] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const bool button = s.tab == 2 && i == Plan::droneAt; const float r = button ? Plan::buttonR : Plan::knobR; casts[i + 1] = { Plan::knobX (s.tab, i), Plan::rowY, { r, r, button }, small }; }
+    const auto [length, small] = Plan::lengths (s.tab); const int knobs = Plan::knobs (s.tab);
+    std::vector<juce::Rectangle<int>> moved; std::vector<Cast> movedCasts; Cast casts[12] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const bool button = s.tab == 2 && i == Plan::droneAt; const float r = button ? Plan::buttonR : Plan::knobR; casts[i + 1] = { Plan::knobX (s.tab, i), Plan::rowY, { r, r, button }, small }; }
     const int all = knobs + Plan::dials (s.tab);
     for (int i = 0; i < Plan::dials (s.tab); ++i)
     {
         const Knob cap { Plan::dialX (s.tab, i), Plan::dialY (s.dial[i]), { Plan::capWide, Plan::capHigh, true }, s.tab == 2 }; casts[knobs + 1 + i] = { cap.x, cap.y, cap.form, small * 0.6f, cap.clear ? 0.55f : 1.0f };
-        if (dialAt[i] != s.dial[i]) { dialAt[i] = s.dial[i]; bakeKnob (shapes[knobs + 1 + i], cap); }
+        if (some && old.dial[i] != s.dial[i]) { moved.push_back (shapes[knobs + 1 + i].area); auto before = casts[knobs + 1 + i]; before.y = Plan::dialY (old.dial[i]); movedCasts.push_back (before); movedCasts.push_back (casts[knobs + 1 + i]); }
+        if (dialAt[i] != s.dial[i]) { dialAt[i] = s.dial[i]; bakeKnob (shapes[knobs + 1 + i], cap); if (some) moved.push_back (shapes[knobs + 1 + i].area); }
     }
-    Cast before[12]; const auto was = Plan::lengths (old.tab, old.seconds); for (int i = 0; i <= all; ++i) { before[i] = casts[i]; before[i].length = i == 0 ? was.big : i <= knobs ? was.small : was.small * 0.6f; }
     Cast onto = casts[0]; onto.length = length - small;         // the Size knob's shadow, on top of the other knobs
+    std::vector<juce::Rectangle<int>> touched (moved.size() + movedCasts.size());
     if (s.tab == 2)
     {
-        glow (length); gloss.resize (1900);
+        if (! some) glow (length); gloss.resize (1900);
         for (size_t i = 0; i < gloss.size(); ++i) gloss[i] = 0.085f * (std::exp (-sq (((float) i - 430) / 170)) + 0.45f * std::exp (-sq (((float) i - 1210) / 70)));
     }
 
     const auto t = tints (s.tab); const RGB lit = t.surface * t.sun, shadowed = t.surface * t.sky, shine = mix (t.sun, RGB { 0.6f, 0.85f, 1 }, 0.5f);
-    const juce::Image::BitmapData out (picture, juce::Image::BitmapData::readWrite);
+    {
+    const juce::Image::BitmapData out (some ? dials : picture, juce::Image::BitmapData::readWrite); const int left = some ? dialArea.getX() : 0, top = some ? dialArea.getY() : 0;
     {
         std::vector<float> mask ((size_t) w), extra ((size_t) w * 3), leaf ((size_t) w, 1.0f), upper ((size_t) w), coarse ((size_t) gw), red ((size_t) w), green ((size_t) w), blue ((size_t) w);
         const auto put = [&] (int px, int py, RGB c)
         {
-            const int dither = dust[(size_t) ((py & (grainSize - 1)) * grainSize + (px & (grainSize - 1)))]; auto* p = out.getPixelPointer (px, py);
+            const int dither = dust[(size_t) ((py & (grainSize - 1)) * grainSize + (px & (grainSize - 1)))]; auto* p = out.getPixelPointer (px - left, py - top);
             const auto tone = [&] (float v) { return (juce::uint8) ((film[(size_t) std::min (8191.0f, v * 4096)] + dither) >> 8); };
             reinterpret_cast<juce::PixelARGB*> (p)->setARGB (255, tone (c.r), tone (c.g), tone (c.b));
         };
-        for (int py = 0; py < h; ++py)
+        for (int py = top; py < (some ? dialArea.getBottom() : h); ++py)
         {
-            Reach places[24] { { 0, w } }; int count = 1;
+            Reach places[16] { { 0, w } }; int count = 1;
             if (some)
             {
-                count = 0; const float y = ((float) py + 0.5f) / k; for (int i = 0; i <= all; ++i) for (auto* c : { before, casts }) if (auto a = reach (c[i], y, dirX, dirY); a.from < a.to) places[count++] = a;
+                count = 0; const float y = ((float) py + 0.5f) / k;
+                for (size_t i = 0; i < touched.size(); ++i)
+                {
+                    Reach a { 0, 0 }; if (i >= moved.size()) a = reach (movedCasts[i - moved.size()], y, dirX, dirY); else if (py >= moved[i].getY() && py < moved[i].getBottom()) a = { moved[i].getX(), moved[i].getRight() };
+                    a = { std::max (a.from, dialArea.getX()), std::min (a.to, dialArea.getRight()) }; if (a.from >= a.to) continue;
+                    places[count++] = a; const juce::Rectangle<int> spot (a.from, py, a.to - a.from, 1); touched[i] = touched[i].isEmpty() ? spot : touched[i].getUnion (spot);
+                }
                 std::sort (places, places + count, [] (const Reach& a, const Reach& b) { return a.from < b.from; }); int kept = 0;
                 for (int i = 1; i < count; ++i) if (places[i].from <= places[kept].to + 8) places[kept].to = std::max (places[kept].to, places[i].to); else places[++kept] = places[i];
                 if (count > 0) count = kept + 1;
@@ -333,7 +348,7 @@ const juce::Image& Light::render (const Scene& s, float scale)
             if (s.tab == 2) for (int px = x0; px < x1; ++px) { const auto* e = &extra[(size_t) px * 3]; cr[px] += e[0]; cg[px] += e[1]; cb[px] += e[2]; }
             if (py < stripRows) for (int px = x0; px < x1; ++px) { const auto* q = &strip[(size_t) ((py * w + px) * 3)]; const float e = (1 - q[0]) * q[1] + q[2]; cr[px] = t.surface.r * e + cr[px] * q[0]; cg[px] = t.surface.g * e + cg[px] * q[0]; cb[px] = t.surface.b * e + cb[px] * q[0]; }
             {
-                const auto* table = film.data(); const auto* dots = &dust[(size_t) ((py & (grainSize - 1)) * grainSize)]; auto* p = reinterpret_cast<juce::PixelARGB*> (out.getPixelPointer (x0, py));
+                const auto* table = film.data(); const auto* dots = &dust[(size_t) ((py & (grainSize - 1)) * grainSize)]; auto* p = reinterpret_cast<juce::PixelARGB*> (out.getPixelPointer (x0 - left, py - top));
                 const auto look = [table] (float v, int d) { return (juce::uint8) ((table[(int) std::min (8191.0f, v * 4096)] + d) >> 8); };
                 for (int px = x0; px < x1; ++px, ++p) { const int d = dots[px & (grainSize - 1)]; p->setARGB (255, look (cr[px], d), look (cg[px], d), look (cb[px], d)); }
             }
@@ -341,11 +356,12 @@ const juce::Image& Light::render (const Scene& s, float scale)
             for (int n = 0; n <= all; ++n)              // and the knobs on top
             {
                 const auto& area = shapes[n].area; if (py < area.getY() || py >= area.getBottom() || x1 <= area.getX() || x0 >= area.getRight()) continue;
-                if (n > 0) { std::fill (upper.begin() + area.getX(), upper.begin() + area.getRight(), 0.0f); shade (upper, py, &onto, 1, area.getX(), area.getRight()); }
-                const auto* o = &shapes[n].part[(size_t) ((py - area.getY()) * area.getWidth() * parts)]; const float rim = 0.12f + 0.5f * rainbowAt;
-                for (int px = area.getX(); px < area.getRight(); ++px, o += parts)
+                const int from = std::max (x0, area.getX()), to = std::min (x1, area.getRight());
+                if (n > 0) { std::fill (upper.begin() + from, upper.begin() + to, 0.0f); shade (upper, py, &onto, 1, from, to); }
+                const auto* o = &shapes[n].part[(size_t) (((py - area.getY()) * area.getWidth() + from - area.getX()) * parts)]; const float rim = 0.12f + 0.5f * rainbowAt;
+                for (int px = from; px < to; ++px, o += parts)
                 {
-                    if (o[0] <= 0 || px < x0 || px >= x1) continue;
+                    if (o[0] <= 0) continue;
                     const float d = n > 0 ? upper[(size_t) px] * s.solid : 0.0f, li = leaf[(size_t) px], l = o[1] * (1 - 0.97f * d) * li, m = o[2] * (1 - 0.35f * d), h2 = o[3] * (1 - d) * li;
                     RGB c = lit * l + shadowed * m + t.sun * h2 + t.surface * o[4] + RGB { o[5] + o[6] * rim, o[5] * 1.04f + o[7] * rim, o[5] * 1.07f + o[8] * rim };
                     if (o[0] < 1)       // the very edge: mixed with the surface behind it
@@ -358,6 +374,15 @@ const juce::Image& Light::render (const Scene& s, float scale)
             }
         }
     }
+    }
+    if (! some)
+    {
+        const float x = Plan::dialX (s.tab, 0) - Plan::capWide - 4, right = Plan::dialX (s.tab, Plan::dials (s.tab) - 1) + Plan::capWide + small * 0.6f + 12, up = Plan::dialHalf + 8;
+        dialArea = juce::Rectangle<float> (x * k, (Plan::sizeY - up) * k, (right - x) * k, (2 * up + small * 0.2f + 8) * k).getSmallestIntegerContainer().getIntersection ({ 0, 0, w, h });
+        dials = juce::Image (juce::Image::ARGB, dialArea.getWidth(), dialArea.getHeight(), false); const juce::Image::BitmapData from (picture, juce::Image::BitmapData::readOnly), to (dials, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < to.height; ++y) std::memcpy (to.getLinePointer (y), from.getPixelPointer (dialArea.getX(), dialArea.getY() + y), (size_t) (to.width * to.pixelStride));
+    }
+    if (! some) changed.push_back ({ 0, 0, (float) Plan::wide, (float) Plan::high }); else for (auto& t : touched) if (! t.isEmpty()) changed.push_back (t.toFloat() / k);
     lastWork = (float) (juce::Time::getMillisecondCounterHiRes() - start);
     return picture;
 }

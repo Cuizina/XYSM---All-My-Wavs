@@ -1,7 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// The picture: one surface, round knobs and one light from the left. It is still: only turning something changes it.
+// The picture: one surface, round knobs and one light from the left. It is still: only the vertical dials move in it.
 //
 // Every pixel is worked out here, right where the window is drawn. No threads: 1.0 shared the work between a few, and
 // that took Logic down. What never changes (the grain of the surface, how each knob catches the light) is kept, so a
@@ -9,10 +9,9 @@
 struct Scene
 {
     int tab = 0;
-    float seconds = 0.5f;       // Size: how long the shadows are
     float solid = 0.5f;         // the shadows: 0 is gone, 1 is dark
     float dial[3] = { 0, 0, 0 };        // where the vertical dials stand, 0 at the bottom and 1 at the top
-    bool operator== (const Scene& o) const { return tab == o.tab && seconds == o.seconds && solid == o.solid && dial[0] == o.dial[0] && dial[1] == o.dial[1] && dial[2] == o.dial[2]; }
+    bool operator== (const Scene& o) const { return tab == o.tab && solid == o.solid && dial[0] == o.dial[0] && dial[1] == o.dial[1] && dial[2] == o.dial[2]; }
 };
 
 namespace Plan          // of the window, 1500 by 940
@@ -29,9 +28,9 @@ namespace Plan          // of the window, 1500 by 940
     constexpr float dialX (int tab, int i) { return first + across + 65 - 130.0f * (float) (dials (tab) - 1 - i); }
     constexpr float dialHalf = 119, capWide = 37, capHigh = 19, dialReach = dialHalf - capHigh - 3;      // half the cap, and how far it goes up and down
     constexpr float dialY (float v) { return sizeY + dialReach * (1 - 2 * v); }
-    // How long the shadows are: they grow over the whole turn of Size, the big knob's and the small ones' alike.
+    // How long the shadows are, the big knob's and the small ones'. They never change, so turning a knob only has to draw that knob.
     struct Lengths { float big, small; };
-    Lengths lengths (int tab, float seconds);
+    constexpr Lengths lengths (int tab) { return tab == 0 ? Lengths { 90, 26 } : tab == 1 ? Lengths { 259.4f, 45.5f } : Lengths { 724.5f, 74.8f }; }
     juce::Colour ink (int tab);             // for words on white
 }
 
@@ -39,9 +38,13 @@ class Light
 {
 public:
     Light();
-    // The picture at this many pixels per unit of the plan. Only redone when something changed.
+    // The picture at this many pixels per unit of the plan. Only redone when something else is shown. A vertical dial that moves only
+    // changes the small picture that lies on top, at `dialArea`: a system that keeps its own copy then has little to copy again.
     const juce::Image& render (const Scene&, float scale);
+    juce::Image dials; juce::Rectangle<int> dialArea;
     float lastWork = 0;         // ms
+    float scaleNow() const { return ready ? k : 0; }
+    std::vector<juce::Rectangle<float>> changed;      // what the last new picture changed, in units of the plan
 
 private:
     struct Form { float wide, high; bool square; };            // half its size

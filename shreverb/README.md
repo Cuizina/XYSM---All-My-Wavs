@@ -11,19 +11,19 @@ and Ableton Live.
 
 The dot on a tab turns that reverb on. All three can play at once, side by side.
 
-| Control | What it does | What you see |
-| --- | --- | --- |
-| Size | How long the reverb lasts | How long the shadows are, the small knobs' too, over the whole turn |
-| Delay | How long the reverb waits before it starts, up to 500 ms | |
-| Sheen (Sheen only) | How much climbs an octave higher, over and over | |
-| Color | Warm is darker and fuller, cold is brighter and thinner | |
-| Duck Dry | Turns the reverb down while the dry sound plays. Sheen can also duck under the other two reverbs. | |
-| Move | How much the reverb drifts and swirls | |
-| Drone (Sheen only) | Holds what is ringing until it's clicked again | |
-| Presence | Brings the reverb closer: evens it out, adds clarity, takes out mud, and on Shadow makes the first bounces stronger | |
-| Width | Spreads the reverb. 0% is its normal width, 100% is as wide as it goes. | |
-| Mix | From dry to reverb: 80% leaves 20% of the dry sound, 100% leaves none. With several reverbs on, the highest Mix decides. | |
-| Dry | Turns the dry sound off, for use on a send | |
+| Control | What it does |
+| --- | --- |
+| Size | How long the reverb lasts |
+| Delay | How long the reverb waits before it starts, up to 500 ms |
+| Sheen (Sheen only) | How much climbs an octave higher, over and over |
+| Color | Left is cold: brighter and thinner. Right is warm: darker and fuller |
+| Duck Dry | Turns the reverb down while the dry sound plays. Sheen can also duck under the other two reverbs. |
+| Move | How much the reverb drifts and swirls |
+| Drone (Sheen only) | Holds what is ringing until it's clicked again |
+| Presence | Brings the reverb closer: evens it out, adds clarity, takes out mud, and on Shadow makes the first bounces stronger |
+| Width | Spreads the reverb. 0% is its normal width, 100% is as wide as it goes. |
+| Mix | From dry to reverb: 80% leaves 20% of the dry sound, 100% leaves none. With several reverbs on, the highest Mix decides. |
+| Dry | Turns the dry sound off, for use on a send |
 
 Each tab has its own 13 presets, and picking one leaves the other tabs alone.
 

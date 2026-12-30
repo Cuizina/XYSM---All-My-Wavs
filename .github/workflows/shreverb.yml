@@ -78,7 +78,7 @@ jobs:
           mkdir -p plugins
           cp -R "build/ShReverb_artefacts/Release/AU/ShReverb.component" plugins/
           cp -R "build/ShReverb_artefacts/Release/VST3/ShReverb.vst3" plugins/
-          shreverb/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.2.0
+          shreverb/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.3.0
           cp shreverb/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/ShReverb Installer.pkg" | head -20
       - uses: actions/upload-artifact@v4
@@ -101,6 +101,9 @@ jobs:
         run: |
           build/ShReverbTests_artefacts/Release/ShReverbTests
           build/ShReverbTests_artefacts/Release/ShReverbTests mac-pictures log
+      - name: Measure how smoothly knobs turn (needs a screen, so it may not count)
+        continue-on-error: true
+        run: build/ShReverbTests_artefacts/Release/ShReverbTests turning
       - if: always()
         uses: actions/upload-artifact@v4
         with:

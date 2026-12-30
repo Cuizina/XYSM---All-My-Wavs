@@ -22,6 +22,10 @@ struct Knob : juce::Slider
     bool hitTest (int x, int y) override;
     void place (float centreX, float centreY);
     const float radius;
+    // The other way round: the lowest value on the right.
+    bool mirrored = false;
+    double valueToProportionOfLength (double v) override { const double p = juce::Slider::valueToProportionOfLength (v); return mirrored ? 1 - p : p; }
+    double proportionOfLengthToValue (double p) override { return juce::Slider::proportionOfLengthToValue (mirrored ? 1 - p : p); }
 };
 
 // Anything that is on or off: the three dots on the tabs, Dry, Drone and what Duck listens to.
@@ -40,7 +44,8 @@ public:
 
     explicit ShReverbEditor (ShReverbProcessor&);
     ~ShReverbEditor() override;
-    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); }
+    void paint (juce::Graphics& g) override { seen.start = juce::Time::getMillisecondCounterHiRes(); g.fillAll (juce::Colours::black); }
+    void paintOverChildren (juce::Graphics&) override { seen.work += juce::Time::getMillisecondCounterHiRes() - seen.start; ++seen.paints; }
     void resized() override;
 
     void show (int tab);
@@ -50,6 +55,7 @@ public:
     Look look;
     Light light;
     Scene scene;
+    struct { int paints = 0, pictures = 0; double work = 0, start = 0; } seen;      // how often the window was drawn and how long that took, in ms. For the tests
 
 private:
     struct Page : juce::Component { explicit Page (ShReverbEditor& e) : owner (e) { setOpaque (true); } void paint (juce::Graphics&) override; ShReverbEditor& owner; } page { *this };
@@ -68,6 +74,6 @@ private:
     std::unique_ptr<Switch> on[3], dry, drone, duckDry, duckReverbs;
     std::unique_ptr<juce::TooltipWindow> hints;
     void timerCallback() override;
-    double drawnAt = 0; bool wasOn = true, droneWas = false;
+    double drawnAt = 0, resizedAt = 0; bool wasOn = true, droneWas = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbEditor)
 };

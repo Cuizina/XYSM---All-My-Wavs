@@ -104,6 +104,24 @@ void delayAndWidth()
     }
 }
 
+void colours()
+{
+    title ("Color");
+    for (int room = 0; room < 3; ++room)
+        for (float seconds : { 0.0f, 1.0f })
+        {
+            double low[3], high[3], all[3]; const float at[] { 0, 0.5f, 1 };
+            for (int i = 0; i < 3; ++i)
+            {
+                auto b = pink (4, 48000, 0.25f, 2); Rig r; r.only (room); r.put (ID::of (room, ID::color), at[i]); for (auto* z : { ID::duck, ID::presence, ID::move }) r.put (ID::of (room, z), 0); r.put (ID::of (room, ID::mix), 1); r.put (ID::of (room, ID::size), room == 0 ? 0.4f + seconds : 2.0f + 3 * seconds); r.put (ID::sheen, 0); r.prepareToPlay (48000, 256); r.run (b);
+                const auto band = [&] (double a, double z) { std::vector<float> x (b.getReadPointer (0) + 48000, b.getReadPointer (0) + 130000); for (int k = 0; k < 2; ++k) { juce::IIRFilter f, g; f.setCoefficients (juce::IIRCoefficients::makeHighPass (48000, a)); g.setCoefficients (juce::IIRCoefficients::makeLowPass (48000, z)); f.processSamples (x.data(), (int) x.size()); g.processSamples (x.data(), (int) x.size()); } double s = 0; for (auto v : x) s += v * v; return dB (std::sqrt (s / (double) x.size())); };
+                low[i] = band (80, 250); high[i] = band (4000, 14000); all[i] = dB (rms (b, 1, 2, 48000));
+            }
+            const auto bright = [&] (int i) { return high[i] - low[i]; };
+            check (bright (0) < bright (1) - 2 && bright (1) < bright (2) - 2, juce::String (ID::roomNames[room]) + (seconds > 0 ? " long: " : ": ") + "highs against lows " + n1 (bright (0)) + " dB at Warm, " + n1 (bright (1)) + " in the middle, " + n1 (bright (2)) + " at Cold (loudness " + n1 (all[0]) + ", " + n1 (all[1]) + ", " + n1 (all[2]) + ")");
+        }
+}
+
 void presetsPlay()
 {
     title ("Presets");
@@ -217,7 +235,7 @@ void hosts()
     { Rig r; r.only (0, true).with ("shadeOn", 1).with ("sheenOn", 1); auto b = noise (0.2, 48000, 0.5f); r.run (b); r.reset(); auto after = silence (1, 48000); r.run (after); check (juce::exactlyEqual (after.getMagnitude (0, after.getNumSamples()), 0.0f), "nothing is left over after the host resets it"); }
 }
 
-// The picture is still, and only Size, the vertical dials and the on dots change it.
+// The picture is still, and only the vertical dials and the on dots change it.
 void still()
 {
     title ("The picture keeps still");
@@ -227,17 +245,20 @@ void still()
     for (int t = 0; t < 3; ++t)
     {
         const juce::String room (ID::roomNames[t]); p.put (ID::of (t, ID::on), 1); e.show (t); e.step(); const auto was = e.scene;
-        for (auto* what : { ID::move, ID::duck, ID::presence, ID::color, ID::delay }) p.put (ID::of (t, what), 1);
+        for (auto* what : { ID::size, ID::move, ID::duck, ID::presence, ID::color, ID::delay }) p.put (ID::of (t, what), 1);
         if (t == 2) p.put (ID::drone, 1);
-        e.step(); check (e.scene == was && play() == 0, room + ": nothing moves while it plays, with Delay, Color, Duck, Move and Presence all the way up");
-        p.put (ID::of (t, ID::mix), 1); p.put (ID::of (t, ID::width), 1); e.step(); check (! (e.scene == was) && e.scene.seconds == was.seconds && play() == 0, "   Mix and Width move their own dials and nothing else");
-        // Over the whole turn of Size, step by step, every shadow gets longer.
-        auto* size = p.apvts.getParameter (ID::of (t, ID::size)); Plan::Lengths before { 0, 0 }; bool grows = true; float big[2] {}, small[2] {};
-        for (int i = 0; i <= 50; ++i) { size->setValueNotifyingHost ((float) i / 50); e.step(); const auto l = Plan::lengths (t, e.scene.seconds); grows = grows && l.big > before.big + 1 && l.small > before.small + 0.5f; before = l; const int end = i == 50; if (i == 0 || end) { big[end] = l.big; small[end] = l.small; } }
-        // Turning only redraws what changed. It has to come out the same as drawing everything.
-        bool alike = true; Light turning; auto scene = e.scene; for (float at : { 0.0f, 1.0f, 0.4f, 0.45f, 0.1f }) { scene.seconds = size->convertFrom0to1 (at); Light whole; const juce::Image::BitmapData a (turning.render (scene, 0.6f), juce::Image::BitmapData::readOnly), b (whole.render (scene, 0.6f), juce::Image::BitmapData::readOnly); for (int y = 0; y < a.height; ++y) alike = alike && std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) == 0; }
+        e.step(); check (e.scene == was && play() == 0, room + ": nothing moves while it plays, with Size, Delay, Color, Duck, Move and Presence all the way up");
+        p.put (ID::of (t, ID::mix), 1); p.put (ID::of (t, ID::width), 1); e.step(); check (! (e.scene == was) && play() == 0, "   Mix and Width move their own dials");
+        // Moving a dial only redraws what changed. It has to come out the same as drawing everything.
+        bool alike = true; Light moving; auto scene = e.scene; juce::Random dice (4); moving.render (scene, 0.6f);
+        for (int n = 0; n < 60; ++n)
+        {
+            auto& dial = scene.dial[dice.nextInt (Plan::dials (t))]; dial = n % 3 == 0 ? dice.nextFloat() : juce::jlimit (0.0f, 1.0f, dial + 0.1f * (dice.nextFloat() - 0.5f)); Light whole; const auto soft = moving.render (scene, 0.6f).createCopy(); const auto at = moving.dialArea;
+            const juce::Image::BitmapData a (soft, juce::Image::BitmapData::readOnly), top (moving.dials, juce::Image::BitmapData::readOnly), b (whole.render (scene, 0.6f), juce::Image::BitmapData::readOnly);
+            for (int y = 0; y < a.height; ++y) for (int x = 0; x < a.width; ++x) { const auto* one = at.contains (x, y) ? top.getPixelPointer (x - at.getX(), y - at.getY()) : a.getPixelPointer (x, y); alike = alike && std::memcmp (one, b.getPixelPointer (x, y), 4) == 0; }
+        }
         check (alike, "   and the picture is the same as one drawn from scratch");
-        check (grows, "   Size makes every shadow longer all the way: the big one " + n1 (big[0]) + " to " + n1 (big[1]) + ", the small ones " + n1 (small[0]) + " to " + n1 (small[1]));
+        for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* knob = dynamic_cast<Knob*> (c); knob != nullptr && knob->isVisible() && knob->getName() == "Color") check (knob->valueToProportionOfLength (0) > 0.999 && knob->getTextFromValue (0).startsWith ("Warm") && knob->proportionOfLengthToValue (0) > 0.999 && knob->getTextFromValue (1).startsWith ("Cold"), "   Color: cold on the left, warm on the right");
     }
 }
 
@@ -289,6 +310,22 @@ void load()
     cost ("Shadow alone", { 0 }, false); cost ("Shade alone", { 1 }, false); cost ("Sheen alone", { 2 }, false); const double all = cost ("all three", { 0, 1, 2 }, false), off = cost ("all three turned off again", {}, true); check (off < all / 15, "a tab that's off takes next to nothing");
 }
 
+// How smooth the window is while something is turned: a real window on the screen, turned 120 times a second for a while.
+void turning()
+{
+    title ("Turning");
+    auto* loop = juce::MessageManager::getInstance(); const auto now = [] { return juce::Time::getMillisecondCounterHiRes(); };
+    for (int width : { ShReverbEditor::usual, 1700 })
+        for (int t = 0; t < 3; ++t)
+            for (const char* what : { "Size", "Mix", "Move" })
+            {
+                ShReverbProcessor p; p.prepareToPlay (48000, 512); p.choosePreset (t, 0); p.put (ID::of (t, ID::on), 1); p.tab = t; ShReverbEditor e (p); e.setSize (width, width * Plan::high / Plan::wide); e.addToDesktop (0); e.setVisible (true); loop->runDispatchLoopUntil (300);
+                auto* turned = p.apvts.getParameter (ID::of (t, what)); e.seen = {}; const double start = now(); double last = start, longest = 0; int rounds = 0;
+                while (now() - start < 1500) { turned->setValueNotifyingHost (0.5f + 0.45f * (float) std::sin ((now() - start) * 0.003)); loop->runDispatchLoopUntil (1); const double at = now(); longest = std::max (longest, at - last); last = at; ++rounds; }
+                check ((e.seen.pictures > 20) == (juce::String (what) == "Mix") && e.seen.paints > 20, "the knob keeps moving, over a picture that stands still"); std::cout << "     " << ID::roomNames[t] << " " << what << ", " << width << " wide: " << n1 (e.seen.pictures / 1.5) << " pictures and " << n1 (e.seen.paints / 1.5) << " paints a second, " << n1 (e.seen.work / std::max (1, e.seen.paints)) << " ms each, busy " << n1 (e.seen.work / 15) << "%, longest wait " << n1 (longest) << " ms, screen scale " << (e.getPeer() != nullptr ? e.getPeer()->getPlatformScaleFactor() : 0) << std::endl;
+            }
+}
+
 void pictures (const juce::File& folder, bool inLog)
 {
     title ("The window");
@@ -307,7 +344,7 @@ void pictures (const juce::File& folder, bool inLog)
             int same = 0, all = 0; float least = 1, most = 0; for (int y = 160; y < shown.getHeight(); y += 40) for (int x = 20; x < shown.getWidth(); x += 40) { const auto a = shown.getPixelAt (x, y), b = drawn.getPixelAt (x, y); ++all; same += std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()) < 40; least = std::min (least, a.getBrightness()); most = std::max (most, a.getBrightness()); }
             check (same > all * 9 / 10 && most - least > 0.15f, juce::String (ID::roomNames[t]) + ": the window shows the picture (" + juce::String (same) + " of " + juce::String (all) + " places, brightness " + juce::String (least, 2) + " to " + juce::String (most, 2) + ")");
         }
-        double sum = 0; for (int i = 0; i < 20; ++i) { e.scene.seconds *= 0.99f; e.light.render (e.scene, 1.5f); sum += e.light.lastWork; } std::cout << "     " << ID::roomNames[t] << ": a new picture takes " << n1 (sum / 20) << " ms at a sharp screen's size" << std::endl;
+        double sum = 0; for (int i = 0; i < 20; ++i) { e.scene.solid *= 0.99f; e.light.render (e.scene, 1.5f); sum += e.light.lastWork; } std::cout << "     " << ID::roomNames[t] << ": a new picture takes " << n1 (sum / 20) << " ms at a sharp screen's size" << std::endl;
     }
     ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p);
     e.show (0); save (e, "Shadow off"); p.put ("shadowOn", 1); p.put ("shadowSize", 0.1f); p.put ("shadowColor", 0); save (e, "Shadow shortest, warm"); p.put ("shadowSize", 1.8f); p.put ("shadowColor", 1); save (e, "Shadow longest, cold");
@@ -320,8 +357,10 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
+    else if (argc > 1 && juce::String (argv[1]) == "color") colours();
+    else if (argc > 1 && juce::String (argv[1]) == "turning") turning();
     else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
-    else { dry(); lengths(); delayAndWidth(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
+    else { dry(); lengths(); delayAndWidth(); colours(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;
 }

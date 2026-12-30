@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(ShReverb VERSION 1.2.0 LANGUAGES C CXX)
+project(ShReverb VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -83,10 +83,15 @@ if(SHREVERB_TESTS)
         Source/Light.cpp)
     target_include_directories(ShReverbTests PRIVATE Source)
     target_compile_definitions(ShReverbTests PRIVATE
-        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 SHREVERB_TEST_BUILD=1)
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 SHREVERB_TEST_BUILD=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(ShReverbTests PRIVATE
         ShReverbAssets
         juce::juce_audio_utils
         juce::juce_dsp
         juce::juce_recommended_config_flags)
+endif()
+
+# The picture's loops: lets the compiler do several pixels at once. None of these change what comes out.
+if(NOT MSVC)
+    set_source_files_properties(Source/Light.cpp PROPERTIES COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math;-ffinite-math-only;-fno-signed-zeros")
 endif()

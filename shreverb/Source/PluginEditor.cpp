@@ -122,7 +122,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     setLookAndFeel (&look); addAndMakeVisible (page); page.setSize (Plan::wide, Plan::high);
 
     const char* what[] = { "Shadow: a short plate that stays right beside the sound. For vocals and drums.", "Shade: a lush, slowly moving hall. For almost anything.", "Sheen: a very long reverb that glows an octave higher. For pads, guitars and big moments." };
-    const char* sizes[] = { "How long the reverb lasts, from 0.1 to 1.8 seconds. The shadow gets longer with it.", "How long the reverb lasts, from 0.6 to 15 seconds. The shadow gets longer with it.", "How long the reverb lasts, from 2 to 30 seconds. The shadow gets longer with it." };
+    const char* sizes[] = { "How long the reverb lasts, from 0.1 to 1.8 seconds.", "How long the reverb lasts, from 0.6 to 15 seconds.", "How long the reverb lasts, from 2 to 30 seconds." };
     for (int i = 0; i < 3; ++i)
     {
         auto& t = tabs[i]; t.name = ID::roomNames[i]; t.setTitle (t.name); t.setTooltip (what[i]); t.setMouseCursor (juce::MouseCursor::PointingHandCursor); t.pick = [this, i] { show (i); }; page.addAndMakeVisible (t); t.setBounds ((int) (Plan::tabX (i) - Plan::tabHalf), 28, 2 * (int) Plan::tabHalf, 56);
@@ -132,7 +132,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         add (i, ID::of (i, ID::size), "Size", sizes[i], Plan::sizeR).place (Plan::sizeX, Plan::sizeY);
         std::vector<Knob*> row;
         row.push_back (&add (i, ID::of (i, ID::delay), "Delay", "How long the reverb waits before it starts."));
-        row.push_back (&add (i, ID::of (i, ID::color), "Color", "Warm is darker and fuller. Cold is brighter and thinner."));
+        row.push_back (&add (i, ID::of (i, ID::color), "Color", "Left is cold: brighter and thinner. Right is warm: darker and fuller.")); row.back()->mirrored = true;
         row.push_back (&add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps."));
         row.push_back (&add (i, ID::of (i, ID::move), "Move", "How much the reverb drifts and swirls."));
         if (i == 2) row.push_back (nullptr);
@@ -157,7 +157,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     show (proc.tab); step();
     setResizable (true, true); if (auto* c = getConstrainer()) { c->setFixedAspectRatio ((double) Plan::wide / Plan::high); c->setSizeLimits (narrowest, narrowest * Plan::high / Plan::wide, widest, widest * Plan::high / Plan::wide); }
     setSize (usual, usual * Plan::high / Plan::wide);
-    startTimerHz (30);
+    startTimerHz (60);
 }
 
 ShReverbEditor::~ShReverbEditor() { stopTimer(); hints = nullptr; turns.clear(); clicks.clear(); setLookAndFeel (nullptr); }
@@ -170,7 +170,7 @@ Knob& ShReverbEditor::add (int room, const juce::String& id, const juce::String&
     rooms[room].all.push_back (std::move (k)); return r;
 }
 
-void ShReverbEditor::resized() { page.setTransform (juce::AffineTransform::scale ((float) getWidth() / Plan::wide)); }
+void ShReverbEditor::resized() { if (light.scaleNow() > 0) resizedAt = juce::Time::getMillisecondCounterHiRes(); page.setTransform (juce::AffineTransform::scale ((float) getWidth() / Plan::wide)); }
 
 void ShReverbEditor::show (int t)
 {
@@ -181,17 +181,26 @@ void ShReverbEditor::show (int t)
 
 // Nothing moves by itself, so this only looks for what was turned, by hand or by the song. After a picture it leaves
 // at least as much time free as the picture took.
-void ShReverbEditor::timerCallback() { if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > light.lastWork) step(); }
+void ShReverbEditor::timerCallback()
+{
+    if (resizedAt > 0 && juce::Time::getMillisecondCounterHiRes() - resizedAt > 150) { resizedAt = 0; page.repaint(); }
+    if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > light.lastWork) step();
+}
 
 void ShReverbEditor::step()
 {
     const int t = proc.tab; if (! tabs[t].front) show (t);
     const auto get = [&] (const char* what) { return proc.value (ID::of (t, what)); };
 
-    // The shadow's length is Size and nothing else. The vertical dials are part of the picture, the rest is only heard.
+    // The vertical dials are part of the picture. The round knobs only turn their own pointer and number.
     const bool isOn = get (ID::on) > 0.5f; Scene next;
-    next.tab = t; next.seconds = get (ID::size); next.solid = isOn ? 0.68f : 0.0f; for (int i = 0; i < Plan::dials (t); ++i) next.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
-    if (! (next == scene)) { scene = next; page.repaint(); }
+    next.tab = t; next.solid = isOn ? 0.68f : 0.0f; for (int i = 0; i < Plan::dials (t); ++i) next.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
+    if (! (next == scene)) 
+    {
+        // Drawn right here, so only what changed has to go to the screen. What the window's scale is only shows once it has been painted.
+        const bool alike = scene.solid == next.solid && scene.tab == next.tab; scene = next; ++seen.pictures; const float scale = light.scaleNow(); if (scale == 0 || ! alike) page.repaint();
+        else { light.render (scene, scale); drawnAt = juce::Time::getMillisecondCounterHiRes(); seen.work += light.lastWork; for (const auto& c : light.changed) page.repaint (c.expanded (2).getSmallestIntegerContainer()); }
+    }
 
     for (auto& k : rooms[t].all) k->setAlpha (isOn ? 1.0f : 0.55f);
     if (isOn != wasOn) { wasOn = isOn; page.repaint(); }
@@ -204,13 +213,18 @@ void ShReverbEditor::Page::paint (juce::Graphics& g)
 {
     // One dot of the picture for one dot of the screen, up to about 4 million.
     const float real = (float) g.getInternalContext().getPhysicalPixelScaleFactor(), scale = std::min (real, 1.7f);
-    const auto& picture = owner.light.render (owner.scene, scale); owner.drawnAt = juce::Time::getMillisecondCounterHiRes();
-    g.setImageResamplingQuality (std::abs (scale - real) < 0.001f ? juce::Graphics::lowResamplingQuality : juce::Graphics::highResamplingQuality);
-    g.drawImageTransformed (picture, juce::AffineTransform::scale ((float) Plan::wide / (float) picture.getWidth(), (float) Plan::high / (float) picture.getHeight()));
+    // While the window is being resized the picture it had is stretched, and drawn sharp again once it holds still.
+    const float drawn = owner.resizedAt > 0 ? owner.light.scaleNow() : scale; auto& light = owner.light; const auto& picture = light.render (owner.scene, drawn);
+    g.setImageResamplingQuality (std::abs (drawn - real) < 0.001f ? juce::Graphics::lowResamplingQuality : juce::Graphics::highResamplingQuality);
+    const auto fit = juce::AffineTransform::scale ((float) Plan::wide / (float) picture.getWidth(), (float) Plan::high / (float) picture.getHeight()); g.drawImageTransformed (picture, fit);
+    const auto needed = g.getClipBounds(); if (needed.intersects (light.dialArea.toFloat().transformedBy (fit).getSmallestIntegerContainer())) g.drawImageTransformed (light.dials, juce::AffineTransform::translation (light.dialArea.getPosition()).followedBy (fit));
 
-    g.setFont (Look::font (34)); g.setColour (Colours::white); g.drawText (apostrophe ("Sh'Reverb"), Rectangle<float> (40, 18, 320, 54), Justification::centredLeft, false);
-    static const auto mark = [] { auto p = juce::Drawable::parseSVGPath (AllMyWavs::outline); p.setUsingNonZeroWinding (false); return p; }();
-    const float s = 17.0f / 242; g.setColour (Colours::white.withAlpha (0.75f)); g.fillPath (mark, juce::AffineTransform::scale (s).translated (1460 - 2190 * s, 897));
+    if (needed.getY() < 84) { g.setFont (Look::font (34)); g.setColour (Colours::white); g.drawText (apostrophe ("Sh'Reverb"), Rectangle<float> (40, 18, 320, 54), Justification::centredLeft, false); }
+    if (needed.getBottom() > 890)
+    {
+        static const auto mark = [] { auto p = juce::Drawable::parseSVGPath (AllMyWavs::outline); p.setUsingNonZeroWinding (false); return p; }();
+        const float s = 17.0f / 242; g.setColour (Colours::white.withAlpha (0.75f)); g.fillPath (mark, juce::AffineTransform::scale (s).translated (1460 - 2190 * s, 897));
+    }
     if (owner.scene.tab == 2) { const float x = Plan::knobX (2, Plan::droneAt), see = owner.wasOn ? 1.0f : 0.55f; words (g, "Drone", 21, x, 796, see); words (g, owner.drone->getToggleState() ? "On" : "Off", 17, x, 824, see * 0.92f); }
     for (int i = 0; i < Plan::dials (owner.scene.tab); ++i) { const float x = Plan::dialX (owner.scene.tab, i), y = Plan::dialY (owner.scene.dial[i]); g.setColour (Colours::white.withAlpha (owner.wasOn ? 0.93f : 0.5f)); g.fillRoundedRectangle (x - 15, y - 2.4f, 30, 4.8f, 2.4f); }
     if (! owner.wasOn) words (g, juce::String (ID::roomNames[owner.scene.tab]) + " is off. Click its dot to turn it on.", 19, 700, Plan::sizeY, 0.85f);

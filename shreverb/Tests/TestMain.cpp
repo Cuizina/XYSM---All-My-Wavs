@@ -366,6 +366,32 @@ void pictures (const juce::File& folder, bool inLog)
     p.choosePreset (1, 0); e.show (1); p.put ("shadeSize", 15); p.put ("shadeMix", 1); save (e, "Shade longest"); p.choosePreset (2, 12); e.show (2); p.put (ID::drone, 1); save (e, "Sheen drone");
     p.put ("sheenSize", 30); p.put ("sheenColor", 0); e.setSize (ShReverbEditor::narrowest, ShReverbEditor::narrowest * 940 / 1500); save (e, "Sheen smallest", 2);
 }
+
+// The secret scene, picture by picture: the last Mix goes up, then what was hidden comes out of the surface over four seconds.
+void film (const juce::File& folder)
+{
+    folder.createDirectory(); const auto ease = [] (float a, float b, float x) { const float t = juce::jlimit (0.0f, 1.0f, (x - a) / (b - a)); return t * t * (3 - 2 * t); };
+    const auto save = [&] (ShReverbEditor& e, const juce::String& name, float scale, juce::Point<float> mouse, float seen, bool png)
+    {
+        e.step(); juce::Image im (juce::Image::ARGB, juce::roundToInt ((float) e.getWidth() * scale), juce::roundToInt ((float) e.getHeight() * scale), true, juce::SoftwareImageType());
+        { juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (scale)); e.paintEntireComponent (g, true);
+          if (seen > 0) { juce::Path p; for (auto q : { juce::Point<float> { 0, 0 }, { 0, 17 }, { 4, 13.2f }, { 6.8f, 19.4f }, { 9.6f, 18.2f }, { 6.9f, 12.2f }, { 12.2f, 12.2f } }) if (p.isEmpty()) p.startNewSubPath (q); else p.lineTo (q); p.closeSubPath(); p.applyTransform (juce::AffineTransform::scale (1.25f).translated (mouse.x * 0.75f, mouse.y * 0.75f)); g.setColour (juce::Colours::black.withAlpha (seen)); g.fillPath (p); g.setColour (juce::Colours::white.withAlpha (seen)); g.strokePath (p, juce::PathStrokeType (1.4f)); } }
+        auto f = folder.getChildFile (name + (png ? ".png" : ".jpg")); f.deleteFile(); juce::FileOutputStream s (f); if (png) juce::PNGImageFormat().writeImageToStream (im, s); else { juce::JPEGImageFormat j; j.setQuality (0.97f); j.writeImageToStream (im, s); }
+    };
+    for (int t = 0; t < 3; ++t)
+    {
+        ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); e.setRise (0, 0, 0); save (e, juce::String (ID::roomNames[t]) + " before", 1.3333f, {}, 0, true); if (t == 0) continue;
+        auto *size = p.apvts.getParameter (ID::of (t, ID::size)), *mix = p.apvts.getParameter (ID::of (t, ID::mix)); const float size0 = size->getValue(), mix0 = mix->getValue(); const int fps = 60; const float turn = 0.5f, up = 1.6f, start = 2.1f;
+        for (int n = 0; n < (int) ((start + 4 + 1.9f) * fps); ++n)
+        {
+            const float s = (float) n / fps, in = s - start, back = ease (0.0f, 1.5f, in), m = juce::jmap (ease (turn, up, s), mix0, 1.0f);
+            size->setValueNotifyingHost (juce::jmap (back, 1.0f, size0)); mix->setValueNotifyingHost (in > 0 ? juce::jmap (back, 1.0f, mix0) : m);
+            const auto rise = [in] (float from, float to) { const float x = juce::jlimit (0.0f, 1.0f, (in - from) / (to - from)); return x * x * x * (x * (x * 6 - 15) + 10); };
+            if (t == 2) e.setRise (rise (0.6f, 3.0f), rise (0, 2.4f), rise (1.2f, 3.95f)); else e.setRise (rise (0.9f, 3.95f), rise (0, 3.0f), 0);
+            save (e, juce::String (ID::roomNames[t]) + juce::String (n).paddedLeft ('0', 4), 1.3333f, { Plan::dialX (t, t == 2 ? 2 : 1) + 6, Plan::dialY (in > 0 ? 1.0f : m) + 4 }, ease (0, 0.2f, s) * (1 - ease (0, 0.4f, in)), false);
+        }
+    }
+}
 }
 
 int main (int argc, char** argv)
@@ -375,6 +401,7 @@ int main (int argc, char** argv)
     else if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
     else if (argc > 1 && juce::String (argv[1]) == "color") colours();
     else if (argc > 1 && juce::String (argv[1]) == "turning") turning();
+    else if (argc > 2 && juce::String (argv[1]) == "film") film (juce::File (argv[2]));
     else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
     else { dry(); lengths(); delayAndWidth(); colours(); cuts(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;

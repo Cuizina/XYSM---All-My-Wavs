@@ -11,7 +11,8 @@ struct Scene
     int tab = 0;
     float solid = 0.5f;         // the shadows: 0 is gone, 1 is dark
     float dial[3] = { 0, 0, 0 };        // where the vertical dials stand, 0 at the bottom and 1 at the top
-    bool operator== (const Scene& o) const { return tab == o.tab && solid == o.solid && dial[0] == o.dial[0] && dial[1] == o.dial[1] && dial[2] == o.dial[2]; }
+    float rise[3] = { 1, 1, 1 };         // High Cut, Low Cut and Drone: 0 is level with the surface and not to be seen, 1 is as tall as the others
+    bool operator== (const Scene& o) const { return rise[0] == o.rise[0] && rise[1] == o.rise[1] && rise[2] == o.rise[2] && tab == o.tab && solid == o.solid && dial[0] == o.dial[0] && dial[1] == o.dial[1] && dial[2] == o.dial[2]; }
 };
 
 namespace Plan          // of the window, 1500 by 940
@@ -34,6 +35,7 @@ namespace Plan          // of the window, 1500 by 940
     constexpr float cutX (int tab) { return tab == 2 ? 1012.25f : 1085.25f; }
     constexpr float cutY (int i) { return sizeY + (i == 0 ? -cutApart : cutApart); }        // High Cut on top
     constexpr int rounds (int tab) { return knobs (tab) + 2; }
+    constexpr int riser (int tab, int i) { return i >= knobs (tab) ? i - knobs (tab) : tab == 2 && i == droneAt ? 2 : -1; }        // which of the scene's `rise`, or none
     struct Round { float x, y, r; bool square; };
     constexpr Round round (int tab, int i) { const int cut = i - knobs (tab); if (cut >= 0) return { cutX (tab), cutY (cut), cutR, false }; const bool button = tab == 2 && i == droneAt; return { knobX (tab, i), rowY, button ? buttonR : knobR, button }; }
     // How long the shadows are, the big knob's and the small ones'. They never change, so turning a knob only has to draw that knob.
@@ -64,6 +66,7 @@ private:
     void layOut (float scale);
     void bake (int tab);
     void bakeKnob (Shape&, const Knob&) const;
+    struct Foot { juce::Rectangle<int> area; std::vector<float> part; } feet[3]; float riseAt[3] { -1, -1, -1 };      // the dim ring where a riser meets the surface
     void leaves();
     void glow (float length);
     struct Reach { int from, to; };

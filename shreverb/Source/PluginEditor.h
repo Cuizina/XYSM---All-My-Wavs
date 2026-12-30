@@ -21,7 +21,7 @@ struct Knob : juce::Slider
     void paint (juce::Graphics&) override;
     bool hitTest (int x, int y) override;
     void place (float centreX, float centreY);
-    const float radius;
+    const float radius; float rise = 1;         // how far it has come out of the surface
 };
 
 // Anything that is on or off: the three dots on the tabs, Dry, Drone and what Duck listens to.
@@ -45,6 +45,7 @@ public:
     void resized() override;
 
     void show (int tab);
+    void setRise (float highCut, float lowCut, float drone);      // the hidden ones, 0 to 1 each
     void step();        // brings the picture up to date. Public for the tests
 
     ShReverbProcessor& proc;
@@ -60,7 +61,7 @@ private:
 
     struct RoomKnobs { std::vector<std::unique_ptr<Knob>> all; };
     Knob& add (int room, const juce::String& id, const juce::String& name, const juce::String& hint, float radius = Plan::knobR);
-    Knob* dials[3][3] {};
+    Knob* dials[3][3] {}; Knob* cuts[3][2] {}; float rise[3] { 1, 1, 1 };
     void follow (juce::Component&);
     juce::ParameterID idOf (const juce::String& s) const { return { s, 1 }; }
 

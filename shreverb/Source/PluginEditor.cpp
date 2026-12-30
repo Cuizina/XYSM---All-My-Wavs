@@ -63,15 +63,20 @@ Knob::Knob (const juce::String& name, const juce::String& hint, float r) : juce:
     if (radius == 0) { setSliderStyle (juce::Slider::RotaryVerticalDrag); setMouseDragSensitivity ((int) (2 * Plan::dialReach)); }        // it follows the mouse one to one
 }
 
+// What's written on a knob that comes up shows once it stands free, its name as it lands.
+static float ease (float a, float b, float x) { const float t = juce::jlimit (0.0f, 1.0f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
+static float markSeen (float rise) { return ease (0.4f, 0.9f, rise); }
+static float nameSeen (float rise) { return ease (0.86f, 1.0f, rise); }
+
 void Knob::place (float x, float y) { if (radius == 0) { setBounds (Rectangle<float> (x - 63, y - Plan::sizeR - 6, 126, 2 * Plan::sizeR + 92).toNearestInt()); return; } const float side = radius > 90 ? 160.0f : radius < 40 ? 60.0f : 75.0f, below = radius > 90 ? 130.0f : radius < 40 ? 50.0f : 78.0f; setBounds (Rectangle<float> (x - side, y - radius - 4, 2 * side, 2 * radius + below).toNearestInt()); }
 bool Knob::hitTest (int x, int y) { if (radius == 0) return std::abs (x - getWidth() / 2) < 52; const float cx = (float) getWidth() / 2, cy = radius + 4; return std::hypot ((float) x - cx, (float) y - cy) < radius + 4 || (std::abs ((float) x - cx) < radius && (float) y > cy); }
 
 void Knob::paint (juce::Graphics& g)
 {
     if (radius == 0) { const float x = (float) getWidth() / 2, y = 2 * Plan::sizeR + 6 + 38, see = isEnabled() ? 1.0f : 0.45f; words (g, getName(), 21, x, y, see); words (g, getTextFromValue (getValue()), 17, x, y + 28, see * 0.92f); return; }        // the cap itself is in the picture
-    const bool large = radius > 90, little = radius < 40; const float x = (float) getWidth() / 2, y = radius + 4, a = juce::degreesToRadians (-135.0f + 270.0f * (float) valueToProportionOfLength (getValue())), s = std::sin (a), c = -std::cos (a), see = isEnabled() ? 1.0f : 0.45f;
+    const bool large = radius > 90, little = radius < 40; const float x = (float) getWidth() / 2, y = radius + 4, a = juce::degreesToRadians (-135.0f + 270.0f * (float) valueToProportionOfLength (getValue())), s = std::sin (a), c = -std::cos (a), see = (isEnabled() ? 1.0f : 0.45f) * nameSeen (rise);
     juce::Path pointer; pointer.startNewSubPath (x + s * radius * 0.52f, y + c * radius * 0.52f); pointer.lineTo (x + s * radius * 0.8f, y + c * radius * 0.8f);
-    g.setColour (Colours::white.withAlpha (0.93f)); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : little ? 4.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (Colours::white.withAlpha (0.93f * markSeen (rise))); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : little ? 4.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     const float name = y + radius + (large ? 38.0f : little ? 18.0f : 30.0f), value = name + (large ? 36.0f : little ? 19.0f : 28.0f);
     const auto number = getTextFromValue (getValue());        // nothing under a cut that cuts nothing
     words (g, getName(), large ? 27.0f : little ? 17.0f : 21.0f, x, name, see); if (number != "Off") words (g, number, large ? 22.0f : little ? 15.0f : 17.0f, x, value, see * 0.92f);
@@ -139,8 +144,8 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         row.push_back (&add (i, ID::of (i, ID::presence), "Presence", i == 0 ? "Brings the reverb closer: evens it out, a little more clarity, a little less mud, and stronger first bounces." : "Brings the reverb closer: evens it out, a little more clarity and a little less mud."));
         if (i == 2) row.push_back (nullptr);        // Drone
         // The two cuts, small, one above the other beside the first dial.
-        add (i, ID::of (i, ID::highCut), "High Cut", "Gently takes the highs out of this reverb, from here up. All the way right cuts nothing.", Plan::cutR).place (Plan::cutX (i), Plan::cutY (0));
-        add (i, ID::of (i, ID::lowCut), "Low Cut", "Gently takes the lows out of this reverb, from here down. All the way left cuts nothing.", Plan::cutR).place (Plan::cutX (i), Plan::cutY (1));
+        cuts[i][0] = &add (i, ID::of (i, ID::highCut), "High Cut", "Gently takes the highs out of this reverb, from here up. All the way right cuts nothing.", Plan::cutR); cuts[i][0]->place (Plan::cutX (i), Plan::cutY (0));
+        cuts[i][1] = &add (i, ID::of (i, ID::lowCut), "Low Cut", "Gently takes the lows out of this reverb, from here down. All the way left cuts nothing.", Plan::cutR); cuts[i][1]->place (Plan::cutX (i), Plan::cutY (1));
         int d = 0; const auto dial = [&] (const juce::String& id, const char* name, const char* hint) { auto& k = add (i, id, name, hint, 0); k.place (Plan::dialX (i, d), Plan::sizeY); dials[i][d++] = &k; };
         if (i == 2) dial (ID::sheen, "Sheen", "How much of the reverb climbs an octave higher, over and over.");
         dial (ID::of (i, ID::width), "Width", "Spreads the reverb wider. 0% is its normal width, 100% is as wide as it goes.");
@@ -183,6 +188,14 @@ void ShReverbEditor::show (int t)
     proc.tab = t;
     for (int i = 0; i < 3; ++i) { tabs[i].front = i == t; tabs[i].repaint(); for (auto& k : rooms[i].all) k->setVisible (i == t); }
     for (auto* b : { drone.get(), duckDry.get(), duckReverbs.get() }) if (b != nullptr) b->setVisible (t == 2);
+    for (auto* c : cuts[t]) if (c != nullptr && c->rise <= 0) c->setVisible (false);
+    if (drone != nullptr) { if (rise[2] <= 0) drone->setVisible (false); drone->setAlpha (markSeen (rise[2])); }
+}
+
+void ShReverbEditor::setRise (float highCut, float lowCut, float droneUp)
+{
+    rise[0] = highCut; rise[1] = lowCut; rise[2] = droneUp; for (auto& c : cuts) for (int i = 0; i < 2; ++i) if (c[i]->rise != rise[i]) { c[i]->rise = rise[i]; c[i]->repaint(); }
+    show (proc.tab); page.repaint();
 }
 
 // Nothing moves by itself, so this only looks for what was turned, by hand or by the song. After a picture it leaves
@@ -200,11 +213,11 @@ void ShReverbEditor::step()
 
     // The vertical dials are part of the picture. The round knobs only turn their own pointer and number.
     const bool isOn = get (ID::on) > 0.5f; Scene next;
-    next.tab = t; next.solid = isOn ? 0.68f : 0.0f; for (int i = 0; i < Plan::dials (t); ++i) next.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
+    next.tab = t; for (int i = 0; i < 3; ++i) next.rise[i] = rise[i]; next.solid = isOn ? 0.68f : 0.0f; for (int i = 0; i < Plan::dials (t); ++i) next.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
     if (! (next == scene)) 
     {
         // Drawn right here, so only what changed has to go to the screen. What the window's scale is only shows once it has been painted.
-        const bool alike = scene.solid == next.solid && scene.tab == next.tab; scene = next; ++seen.pictures; const float scale = light.scaleNow(); if (scale == 0 || ! alike) page.repaint();
+        const bool alike = scene.solid == next.solid && scene.tab == next.tab && scene.rise[0] == next.rise[0] && scene.rise[1] == next.rise[1] && scene.rise[2] == next.rise[2]; scene = next; ++seen.pictures; const float scale = light.scaleNow(); if (scale == 0 || ! alike) page.repaint();
         else { light.render (scene, scale); drawnAt = juce::Time::getMillisecondCounterHiRes(); seen.work += light.lastWork; for (const auto& c : light.changed) page.repaint (c.expanded (2).getSmallestIntegerContainer()); }
     }
 
@@ -231,7 +244,7 @@ void ShReverbEditor::Page::paint (juce::Graphics& g)
         static const auto mark = [] { auto p = juce::Drawable::parseSVGPath (AllMyWavs::outline); p.setUsingNonZeroWinding (false); return p; }();
         const float s = 17.0f / 242; g.setColour (Colours::white.withAlpha (0.75f)); g.fillPath (mark, juce::AffineTransform::scale (s).translated (1460 - 2190 * s, 897));
     }
-    if (owner.scene.tab == 2) { const float x = Plan::knobX (2, Plan::droneAt), see = owner.wasOn ? 1.0f : 0.55f; words (g, "Drone", 21, x, 796, see); words (g, owner.drone->getToggleState() ? "On" : "Off", 17, x, 824, see * 0.92f); }
+    if (owner.scene.tab == 2) { const float x = Plan::knobX (2, Plan::droneAt), see = (owner.wasOn ? 1.0f : 0.55f) * nameSeen (owner.rise[2]); words (g, "Drone", 21, x, 796, see); words (g, owner.drone->getToggleState() ? "On" : "Off", 17, x, 824, see * 0.92f); }
     for (int i = 0; i < Plan::dials (owner.scene.tab); ++i) { const float x = Plan::dialX (owner.scene.tab, i), y = Plan::dialY (owner.scene.dial[i]); g.setColour (Colours::white.withAlpha (owner.wasOn ? 0.93f : 0.5f)); g.fillRoundedRectangle (x - 15, y - 2.4f, 30, 4.8f, 2.4f); }
     if (! owner.wasOn) words (g, juce::String (ID::roomNames[owner.scene.tab]) + " is off. Click its dot to turn it on.", 19, 700, Plan::sizeY, 0.85f);
 }

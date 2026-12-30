@@ -102,7 +102,7 @@ void Light::bake (int tab)
             for (int px = 0; px < w; ++px)
             {
                 const float x = ((float) px + 0.5f) / k; float ao = 1;
-                for (const auto& n : all) if (std::abs (y - n.y) < n.form.wide * 2.2f && std::abs (x - n.x) < n.form.wide * 2.2f) ao *= 1 - 0.42f * std::exp (-std::max (0.0f, distance (n.form, x - n.x, y - n.y)) / (n.form.wide * 0.16f));
+                for (size_t q = 0; q < all.size(); ++q) if (const auto& n = all[q]; (q == 0 || Plan::riser (tab, (int) q - 1) < 0) && std::abs (y - n.y) < n.form.wide * 2.2f && std::abs (x - n.x) < n.form.wide * 2.2f) ao *= 1 - 0.42f * std::exp (-std::max (0.0f, distance (n.form, x - n.x, y - n.y)) / (n.form.wide * 0.16f));
                 const int cx = (int) (x / 8); const float tx = x / 8 - (float) cx; const auto* c = &stains[(size_t) (cy * cw + cx)]; const float stain = mix (mix (c[0], c[1], tx), mix (c[cw], c[cw + 1], tx), ty);
                 const float body = (1 + g[px & (grainSize - 1)] * (glossy ? 0.03f : 0.13f) + stain * 0.16f) * mix (1, ao, 0.55f) * vignette (x, y);
                 float open = 1, lip = 0;        // the slots the vertical dials run in: dark on the side the light comes from, a bright edge on the other
@@ -129,6 +129,14 @@ void Light::bake (int tab)
     }
     for (size_t i = 0; i < all.size(); ++i) bakeKnob (shapes[i], all[i]);
     for (float& at : dialAt) at = -1;
+    for (float& at : riseAt) at = -1;
+    for (auto& f : feet) f.area = {};
+    for (size_t q = 1; q < all.size(); ++q) if (const int r = Plan::riser (tab, (int) q - 1); r >= 0)
+    {
+        const auto& n = all[q]; const float far = n.form.wide * 2.2f; auto& f = feet[r];
+        f.area = juce::Rectangle<float> ((n.x - far) * k, (n.y - far) * k, 2 * far * k, 2 * far * k).getSmallestIntegerContainer().getIntersection ({ 0, 0, w, h }); f.part.resize ((size_t) (f.area.getWidth() * f.area.getHeight())); auto* o = f.part.data();
+        for (int py = f.area.getY(); py < f.area.getBottom(); ++py) for (int px = f.area.getX(); px < f.area.getRight(); ++px) *o++ = 0.42f * std::exp (-std::max (0.0f, distance (n.form, ((float) px + 0.5f) / k - n.x, ((float) py + 0.5f) / k - n.y)) / (n.form.wide * 0.16f));
+    }
 }
 
 // How one knob catches the light. A pixel: coverage, sun, sky, shine, and for glass its body, white and three of rainbow, plus the grain's place.
@@ -268,18 +276,20 @@ const juce::Image& Light::render (const Scene& s, float scale)
     changed.clear();
     const double start = juce::Time::getMillisecondCounterHiRes();
     // While a vertical dial moves, only the places it and its shadow leave or reach are drawn again.
-    const bool some = ready && scale == k && baked == s.tab && drawn.solid == s.solid; const auto old = drawn;
+    const bool some = ready && scale == k && baked == s.tab && drawn.solid == s.solid && drawn.rise[0] == s.rise[0] && drawn.rise[1] == s.rise[1] && drawn.rise[2] == s.rise[2]; const auto old = drawn;
     if (scale != k) layOut (scale);
     if (baked != s.tab) bake (s.tab);
     ready = true; drawn = s;
 
     constexpr float softness[] { 0.012f, 0.075f, 0.03f }; soft = softness[s.tab]; const float angle = baseAngle; dirX = std::cos (angle); dirY = std::sin (angle);
     const auto [length, small] = Plan::lengths (s.tab); const int knobs = Plan::rounds (s.tab);
-    std::vector<juce::Rectangle<int>> moved; std::vector<Cast> movedCasts; Cast casts[14] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const auto n = Plan::round (s.tab, i); casts[i + 1] = { n.x, n.y, { n.r, n.r, n.square }, small * std::min (1.0f, n.r / Plan::buttonR) }; }
+    std::vector<juce::Rectangle<int>> moved; std::vector<Cast> movedCasts; Cast casts[14] { { Plan::sizeX, Plan::sizeY, { Plan::sizeR, Plan::sizeR, false }, length } }; for (int i = 0; i < knobs; ++i) { const auto n = Plan::round (s.tab, i); casts[i + 1] = { n.x, n.y, { n.r, n.r, n.square }, small * std::min (1.0f, n.r / Plan::buttonR) };
+        // Coming up out of the surface: closer to the eye the taller it stands, so a touch larger, with a longer shadow.
+        if (const int r = Plan::riser (s.tab, i); r >= 0) { const float up = s.rise[r], size = n.r * (0.92f + 0.08f * up); auto& c = casts[i + 1]; c.form = { size, size, n.square }; c.length *= up; c.dark = step (0, 0.12f, up); if (riseAt[r] != up) { riseAt[r] = up; bakeKnob (shapes[i + 1], { n.x, n.y, c.form }); } } }
     const int all = knobs + Plan::dials (s.tab);
     for (int i = 0; i < Plan::dials (s.tab); ++i)
     {
-        const Knob cap { Plan::dialX (s.tab, i), Plan::dialY (s.dial[i]), { Plan::capWide, Plan::capHigh, true }, s.tab == 2 }; casts[knobs + 1 + i] = { cap.x, cap.y, cap.form, small * 0.6f, cap.clear ? 0.55f : 1.0f };
+        const Knob cap { Plan::dialX (s.tab, i), Plan::dialY (s.dial[i]), { Plan::capWide, Plan::capHigh, true }, s.tab == 2 }; casts[knobs + 1 + i] = { cap.x, cap.y, cap.form, small * 0.6f };
         if (some && old.dial[i] != s.dial[i]) { moved.push_back (shapes[knobs + 1 + i].area); auto before = casts[knobs + 1 + i]; before.y = Plan::dialY (old.dial[i]); movedCasts.push_back (before); movedCasts.push_back (casts[knobs + 1 + i]); }
         if (dialAt[i] != s.dial[i]) { dialAt[i] = s.dial[i]; bakeKnob (shapes[knobs + 1 + i], cap); if (some) moved.push_back (shapes[knobs + 1 + i].area); }
     }
@@ -295,7 +305,7 @@ const juce::Image& Light::render (const Scene& s, float scale)
     {
     const juce::Image::BitmapData out (some ? dials : picture, juce::Image::BitmapData::readWrite); const int left = some ? dialArea.getX() : 0, top = some ? dialArea.getY() : 0;
     {
-        std::vector<float> mask ((size_t) w), extra ((size_t) w * 3), leaf ((size_t) w, 1.0f), upper ((size_t) w), coarse ((size_t) gw), red ((size_t) w), green ((size_t) w), blue ((size_t) w);
+        std::vector<float> mask ((size_t) w), extra ((size_t) w * 3), leaf ((size_t) w, 1.0f), upper ((size_t) w), coarse ((size_t) gw), red ((size_t) w), green ((size_t) w), blue ((size_t) w), sunRow ((size_t) w), skyRow ((size_t) w);
         const auto put = [&] (int px, int py, RGB c)
         {
             const int dither = dust[(size_t) ((py & (grainSize - 1)) * grainSize + (px & (grainSize - 1)))]; auto* p = out.getPixelPointer (px - left, py - top);
@@ -338,7 +348,14 @@ const juce::Image& Light::render (const Scene& s, float scale)
                     const float fx = bx - (float) i, fy = by - (float) j; const auto *a = &beams[(size_t) ((j * bw + i) * 3)], *b = a + bw * 3; for (int c = 0; c < 3; ++c) e[c] += m * mix (mix (a[c], a[c + 3], fx), mix (b[c], b[c + 3], fx), fy);
                 }
             }
+            // Where a riser stands the surface around it is a little dimmer, the more the taller it is.
             const auto *a = &sun[(size_t) (py * w)], *b = &sky[(size_t) (py * w)];
+            for (int r = 0; r < 3; ++r) if (const auto& f = feet[r]; py >= f.area.getY() && py < f.area.getBottom())
+            {
+                if (a != sunRow.data()) { std::copy (a + x0, a + x1, sunRow.begin() + x0); std::copy (b + x0, b + x1, skyRow.begin() + x0); a = sunRow.data(); b = skyRow.data(); }
+                const auto* o = &f.part[(size_t) ((py - f.area.getY()) * f.area.getWidth())] - f.area.getX(); const float up = s.rise[r];
+                for (int px = std::max (x0, f.area.getX()); px < std::min (x1, f.area.getRight()); ++px) { const float d = o[px] * up; sunRow[(size_t) px] *= 1 - 0.55f * d; skyRow[(size_t) px] *= (1 - 0.55f * d) * (1 - d); }
+            }
             auto *cr = red.data(), *cg = green.data(), *cb = blue.data(); const auto *mk = mask.data(), *lf = leaf.data();
             for (int px = x0; px < x1; ++px)
             {
@@ -357,6 +374,8 @@ const juce::Image& Light::render (const Scene& s, float scale)
             {
                 const auto& area = shapes[n].area; if (py < area.getY() || py >= area.getBottom() || x1 <= area.getX() || x0 >= area.getRight()) continue;
                 const int from = std::max (x0, area.getX()), to = std::min (x1, area.getRight());
+                const int riser = n > 0 && n <= knobs ? Plan::riser (s.tab, n - 1) : -1; const float up = riser < 0 ? 1.0f : s.rise[riser]; if (up <= 0) continue;
+                const float solidity = step (0.02f, 0.5f, up); onto.length = length - small * up;
                 if (n > 0) { std::fill (upper.begin() + from, upper.begin() + to, 0.0f); shade (upper, py, &onto, 1, from, to); }
                 const auto* o = &shapes[n].part[(size_t) (((py - area.getY()) * area.getWidth() + from - area.getX()) * parts)]; const float rim = 0.12f + 0.5f * rainbowAt;
                 for (int px = from; px < to; ++px, o += parts)
@@ -364,9 +383,13 @@ const juce::Image& Light::render (const Scene& s, float scale)
                     if (o[0] <= 0) continue;
                     const float d = n > 0 ? upper[(size_t) px] * s.solid : 0.0f, li = leaf[(size_t) px], l = o[1] * (1 - 0.97f * d) * li, m = o[2] * (1 - 0.35f * d), h2 = o[3] * (1 - d) * li;
                     RGB c = lit * l + shadowed * m + t.sun * h2 + t.surface * o[4] + RGB { o[5] + o[6] * rim, o[5] * 1.04f + o[7] * rim, o[5] * 1.07f + o[8] * rim };
+                    if (up < 1)         // still low: its top is the surface it comes out of
+                    {
+                        const float gl = a[px] * (1 - 0.97f * d) * li, gm = b[px] * (1 - 0.35f * d); RGB g { lit.r * gl + shadowed.r * gm, lit.g * gl + shadowed.g * gm, lit.b * gl + shadowed.b * gm }; if (s.tab == 2) { const auto* q = &extra[(size_t) px * 3]; g = g + RGB { q[0], q[1], q[2] }; } c = mix (g, c, solidity);
+                    }
                     if (o[0] < 1)       // the very edge: mixed with the surface behind it
                     {
-                        const float e = mask[(size_t) px] * s.solid, gl = a[px] * (1 - 0.97f * e) * li, gm = b[px] * (1 - 0.35f * e); RGB g { lit.r * gl + shadowed.r * gm, lit.g * gl + shadowed.g * gm, lit.b * gl + shadowed.b * gm }; if (s.tab == 2) { const auto* q = &extra[(size_t) px * 3]; g = g + RGB { q[0], q[1], q[2] }; } c = mix (g, c, o[0]);
+                        const float e = (n > knobs && s.tab == 2 ? std::max (upper[(size_t) px], 0.55f * mask[(size_t) px]) : mask[(size_t) px]) * s.solid, gl = a[px] * (1 - 0.97f * e) * li, gm = b[px] * (1 - 0.35f * e); RGB g { lit.r * gl + shadowed.r * gm, lit.g * gl + shadowed.g * gm, lit.b * gl + shadowed.b * gm }; if (s.tab == 2) { const auto* q = &extra[(size_t) px * 3]; g = g + RGB { q[0], q[1], q[2] }; } c = mix (g, c, o[0]);
                     }
                     put (px, py, c);
                 }

@@ -20,10 +20,10 @@ namespace Plan          // of the window, 1500 by 940
     constexpr float sizeX = 310, sizeY = 372, sizeR = 132, rowY = 716, knobR = 50, buttonR = 42, first = 255, across = 990;
     constexpr int knobs (int tab) { return tab == 2 ? 6 : 5; }
     constexpr float knobX (int tab, int i) { return first + across * (float) i / (float) (knobs (tab) - 1); }
-    constexpr int droneAt = 4;
+    constexpr int droneAt = 5;
     constexpr float tabHalf = 90;
     constexpr float tabX (int i) { return 380.0f + 190.0f * (float) i; }
-    // The vertical dials: a little shorter than the Size knob and level with it, on either side of the last knob's center, or on Sheen with Width right above it.
+    // The vertical dials: a little shorter than the Size knob and level with it, on either side of the last spot in the row, or on Sheen with Width right above it.
     constexpr int dials (int tab) { return tab == 2 ? 3 : 2; }
     constexpr float dialGap = 114;
     constexpr float dialX (int tab, int i) { return first + across + (tab == 2 ? dialGap : dialGap / 2) - dialGap * (float) (dials (tab) - 1 - i); }

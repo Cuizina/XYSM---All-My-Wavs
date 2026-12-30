@@ -136,8 +136,8 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
         row.push_back (&add (i, ID::of (i, ID::color), "Color", "Cold is darker and fuller. Warm is brighter and thinner."));
         row.push_back (&add (i, ID::of (i, ID::duck), i == 2 ? "Duck" : "Duck Dry", i == 2 ? "Turns this reverb down while the dry sound or the other reverbs are playing, and lets it back up in the gaps. Pick which below." : "Turns this reverb down while the dry sound is playing, and lets it back up in the gaps."));
         row.push_back (&add (i, ID::of (i, ID::move), "Move", "How much the reverb drifts and swirls."));
-        if (i == 2) row.push_back (nullptr);
         row.push_back (&add (i, ID::of (i, ID::presence), "Presence", i == 0 ? "Brings the reverb closer: evens it out, a little more clarity, a little less mud, and stronger first bounces." : "Brings the reverb closer: evens it out, a little more clarity and a little less mud."));
+        if (i == 2) row.push_back (nullptr);        // Drone
         // The two cuts, small, one above the other beside the first dial.
         add (i, ID::of (i, ID::highCut), "High Cut", "Gently takes the highs out of this reverb, from here up. All the way right cuts nothing.", Plan::cutR).place (Plan::cutX (i), Plan::cutY (0));
         add (i, ID::of (i, ID::lowCut), "Low Cut", "Gently takes the lows out of this reverb, from here down. All the way left cuts nothing.", Plan::cutR).place (Plan::cutX (i), Plan::cutY (1));

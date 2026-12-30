@@ -23,15 +23,15 @@ namespace Plan          // of the window, 1500 by 940
     constexpr int droneAt = 4;
     constexpr float tabHalf = 90;
     constexpr float tabX (int i) { return 380.0f + 190.0f * (float) i; }
-    // The vertical dials: a little shorter than the Size knob and level with it, the last two on either side of the last knob's center.
+    // The vertical dials: a little shorter than the Size knob and level with it, on either side of the last knob's center, or on Sheen with Width right above it.
     constexpr int dials (int tab) { return tab == 2 ? 3 : 2; }
     constexpr float dialGap = 114;
-    constexpr float dialX (int tab, int i) { return first + across + dialGap / 2 - dialGap * (float) (dials (tab) - 1 - i); }
+    constexpr float dialX (int tab, int i) { return first + across + (tab == 2 ? dialGap : dialGap / 2) - dialGap * (float) (dials (tab) - 1 - i); }
     constexpr float dialHalf = 119, capWide = 37, capHigh = 19, dialReach = dialHalf - capHigh - 3;      // half the cap, and how far it goes up and down
     constexpr float dialY (float v) { return sizeY + dialReach * (1 - 2 * v); }
     // The two cuts: small round knobs one above the other, level with the first dial. They keep their own place.
     constexpr float cutR = 29.75f, cutApart = 57;
-    constexpr float cutX (int tab) { return tab == 2 ? 955.25f : 1085.25f; }
+    constexpr float cutX (int tab) { return tab == 2 ? 1012.25f : 1085.25f; }
     constexpr float cutY (int i) { return sizeY + (i == 0 ? -cutApart : cutApart); }        // High Cut on top
     constexpr int rounds (int tab) { return knobs (tab) + 2; }
     struct Round { float x, y, r; bool square; };

@@ -10,11 +10,11 @@ struct Preset
 };
 
 inline constexpr int presetCount = 13;
-// How a new one opens. Only Shade is on, and everything that adds something starts at 0.
+// How a new one opens. Only Shade is on. Mix is at 40% on all three, ready for when one is turned on, and so is Sheen's own dial. The rest starts at 0.
 inline constexpr Preset fresh[3] = {
-    { "Default", "", 0.5f, 0.5f, 0, 0, 0, 0, 0, 0 },
+    { "Default", "", 0.5f, 0.5f, 0, 0, 0, 0.4f, 0, 0 },
     { "Default", "", 3.0f, 0.5f, 0, 0, 0, 0.4f, 0, 0 },
-    { "Default", "", 8.0f, 0.5f, 0, 0, 0, 0, 0, 0 },
+    { "Default", "", 8.0f, 0.5f, 0, 0, 0, 0.4f, 0, 0, 0.4f },
 };
 inline constexpr std::array<Preset, presetCount> presets[3] = {
     {{  // Shadow.

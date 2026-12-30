@@ -330,11 +330,12 @@ void opening()
     title ("Opening");
     ShReverbProcessor made; const auto isOn = [] (ShReverbProcessor& p, int t) { return p.value (ID::of (t, ID::on)) > 0.5f; };
     check (made.tab == 1 && ! isOn (made, 0) && isOn (made, 1) && ! isOn (made, 2), "a new one opens on Shade, with only Shade on");
-    const auto is = [&] (const char* id, float v) { return std::abs (made.value (id) - v) < 0.001f; }; bool plain = is ("shadeSize", 3) && is ("shadeMix", 0.4f) && is ("shadowMix", 0) && is ("sheenMix", 0) && is (ID::sheen, 0) && is (ID::drone, 0) && is (ID::dry, 1);
+    const auto is = [&] (const char* id, float v) { return std::abs (made.value (id) - v) < 0.001f; }; bool plain = is ("shadeSize", 3) && is ("shadeMix", 0.4f) && is ("shadowMix", 0.4f) && is ("sheenMix", 0.4f) && is (ID::sheen, 0.4f) && is (ID::drone, 0) && is (ID::dry, 1);
     for (int t = 0; t < 3; ++t) plain = plain && is (ID::of (t, ID::color).toRawUTF8(), 0.5f) && is (ID::of (t, ID::duck).toRawUTF8(), 0) && is (ID::of (t, ID::move).toRawUTF8(), 0) && is (ID::of (t, ID::presence).toRawUTF8(), 0) && is (ID::of (t, ID::delay).toRawUTF8(), 0) && is (ID::of (t, ID::width).toRawUTF8(), 0) && ! made.presetIsChanged (t);
-    check (plain, "Shade at 3 seconds and 40%, the rest at 0, Color in the middle");
+    check (plain, "Shade at 3 seconds, every Mix and the Sheen dial at 40%, the rest at 0, Color in the middle");
     juce::MemoryBlock song; made.getStateInformation (song); const auto saved = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); int kept = 0; for (auto* one : saved->getChildIterator()) kept += one->hasAttribute ("value");
     check (kept == made.getParameters().size(), "a song keeps every setting, also the untouched ones");
+    { ShReverbProcessor was, now; for (auto* id : { "shadowMix", "sheenMix", ID::sheen }) was.put (id, 0); juce::MemoryBlock data; was.getStateInformation (data); now.setStateInformation (data.getData(), (int) data.getSize()); check (now.value ("shadowMix") == 0 && now.value ("sheenMix") == 0 && now.value (ID::sheen) == 0 && std::abs (now.value ("shadeMix") - 0.4f) < 0.001f, "a song from 1.4 keeps the zeros it opened with"); }
     // What 1.0 saved for a new one: on Shadow, with only Shadow on.
     int gone = 0; made.tab = 0; made.put ("shadowOn", 1); made.put ("shadeOn", 0); made.getStateInformation (song);
     { auto xml = juce::AudioProcessor::getXmlFromBinary (song.getData(), (int) song.getSize()); xml->setAttribute ("side", true); for (int i = xml->getNumChildElements(); --i >= 0;) if (auto* one = xml->getChildElement (i); one->getStringAttribute ("id").endsWith ("Delay") || one->getStringAttribute ("id").endsWith ("Width")) { xml->removeChildElement (one, true); ++gone; } song.reset(); juce::AudioProcessor::copyXmlToBinary (*xml, song); }     // it had a sidechain too
@@ -470,7 +471,7 @@ void secret()
     }
     {
         Secret::forgetForTests(); ShReverbProcessor p; auto e = std::make_unique<ShReverbEditor> (p); double at = e->clock(); e->clock = [&at] { return at; }; for (int i = 0; i < 3; ++i) { p.put (ID::of (i, ID::mix), 1); p.put (ID::of (i, ID::size), 100); } for (int i = 0; i < 60; ++i) { at += 1 / 60.0; e->step(); }
-        const bool going = e->isRevealing(); e = nullptr; check (going && std::abs (p.value ("shadeMix") - 0.4f) < 0.001f && std::abs (p.value ("shadeSize") - 3) < 0.01f && p.value ("sheenMix") == 0, "closing the window halfway puts the knobs back too");
+        const bool going = e->isRevealing(); e = nullptr; check (going && std::abs (p.value ("shadeMix") - 0.4f) < 0.001f && std::abs (p.value ("shadeSize") - 3) < 0.01f && std::abs (p.value ("sheenMix") - 0.4f) < 0.001f, "closing the window halfway puts the knobs back too");
     }
     {
         Secret::forgetForTests(); ShReverbProcessor p; p.put ("shadeLowCut", 200); p.put (ID::drone, 1); ShReverbEditor e (p); e.step(); const bool low = e.scene.rise[1] == 1 && e.scene.rise[0] == 0; e.show (2); e.step(); const bool held = e.scene.rise[2] == 1; p.put (ID::drone, 0); e.step();

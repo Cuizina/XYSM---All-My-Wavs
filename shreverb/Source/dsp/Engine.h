@@ -38,10 +38,10 @@ public:
     void prepare (double fs)
     {
         shadow.prepare (fs); shade.prepare (fs); sheen.prepare (fs); calm = (int) (0.8 * fs);
-        for (auto& s : strip) { s.cuts.prepare (fs); s.presence.prepare (fs); s.duck.prepare (fs); s.mix.prepare (fs, 0.03); s.width.prepare (fs, 0.03); s.wait.prepare (fs); s.quiet = 0; s.asleep = true; }
+        for (auto& s : strip) { s.cuts.prepare (fs); s.presence.prepare (fs); s.duck.prepare (fs); s.mix.prepare (fs, 0.03); s.wide.prepare (fs); s.wait.prepare (fs); s.quiet = 0; s.asleep = true; }
         dry.prepare (fs, 0.02); reset();
     }
-    void reset() { shadow.clear(); shade.clear(); sheen.clear(); for (auto& s : strip) { s.cuts.reset(); s.presence.reset(); s.duck.reset(); s.mix.snap(); s.width.snap(); s.wait.clear(); } dry.snap(); }
+    void reset() { shadow.clear(); shade.clear(); sheen.clear(); for (auto& s : strip) { s.cuts.reset(); s.presence.reset(); s.duck.reset(); s.mix.snap(); s.wide.reset(); s.wait.clear(); } dry.snap(); }
 
     void set (const Settings& s)
     {
@@ -49,7 +49,7 @@ public:
         shadow.set (s.room[0].seconds, tint (s.room[0].color), s.room[0].move, s.room[0].presence);
         shade.set (s.room[1].seconds, tint (s.room[1].color), s.room[1].move, s.room[1].presence);
         sheen.set (s.room[2].seconds, tint (s.room[2].color), s.room[2].move, s.sheen, s.drone);
-        for (int i = 0; i < 3; ++i) { strip[i].presence.set (s.room[i].presence); strip[i].duck.set (s.room[i].duck); strip[i].mix.target = s.room[i].on ? 1.12f * loudness (s.room[i].mix) : 0.0f; strip[i].width.target = s.room[i].width; strip[i].wait.set (s.room[i].delay); strip[i].cuts.set (s.room[i].lowCut, s.room[i].highCut); }
+        for (int i = 0; i < 3; ++i) { strip[i].presence.set (s.room[i].presence); strip[i].duck.set (s.room[i].duck); strip[i].mix.target = s.room[i].on ? 1.12f * loudness (s.room[i].mix) : 0.0f; strip[i].wide.set (s.room[i].width); strip[i].wait.set (s.room[i].delay); strip[i].cuts.set (s.room[i].lowCut, s.room[i].highCut); }
         // What's left of the dry follows the highest Mix among the reverbs that are on: 80% leaves 20%, and 100% leaves none.
         float most = 0; for (auto& r : s.room) if (r.on) most = std::max (most, r.mix);
         dry.target = s.dry ? 1 - most : 0.0f;
@@ -69,17 +69,13 @@ public:
                 auto& s = strip[k];
                 const float listen = k < 2 ? in : std::max (now.duckDry ? in : 0.0f, now.duckReverbs ? std::max (std::fabs (outL), std::fabs (outR)) : 0.0f);
                 const float down = s.duck.next (listen);
-                if (s.asleep) { if (in < 1e-6f || s.mix.target == 0) { s.mix.snap(); s.width.snap(); continue; } s.asleep = false; s.quiet = 0; }
+                if (s.asleep) { if (in < 1e-6f || s.mix.target == 0) { s.mix.snap(); continue; } s.wide.wake(); s.asleep = false; s.quiet = 0; }
                 float a = l, b = r; s.wait.process (a, b);
                 if (k == 0) shadow.process (a, b); else if (k == 1) shade.process (a, b); else sheen.process (a, b);
                 // Asleep once there's nothing left to hear, so a reverb that's off or silent costs nothing.
                 if ((in < 1e-6f && std::max (std::fabs (a), std::fabs (b)) < 1e-6f) || (s.mix.target == 0 && s.mix.now < 1e-5f)) { if (++s.quiet > calm) { rest (k); continue; } } else s.quiet = 0;
-                s.cuts.process (a, b); s.presence.process (a, b);
-                const float v = s.mix.next() * down, wide = s.width.next();
-                if (wide > 1e-4f)        // the middle gives way to the sides, so it gets wider and not louder
-                {
-                    const float turn = 0.7853982f + 0.44f * wide, mid = 0.7071068f * std::cos (turn) * (a + b), side = 0.7071068f * std::sin (turn) * (a - b); a = mid + side; b = mid - side;
-                }
+                s.cuts.process (a, b); s.presence.process (a, b); s.wide.process (a, b);
+                const float v = s.mix.next() * down;
                 outL += v * a; outR += v * b;
             }
             const float d = dry.next(); left[i] = (dry.target == 1 && d > 0.9999f ? dryL : d * dryL) + outL; right[i] = (dry.target == 1 && d > 0.9999f ? dryR : d * dryR) + outR;
@@ -90,8 +86,8 @@ public:
     std::atomic<float> ducked[3] { 0, 0, 0 };     // how strongly each reverb is being ducked, for the picture
 
 private:
-    void rest (int k) { strip[k].asleep = true; strip[k].cuts.reset(); strip[k].presence.reset(); strip[k].wait.clear(); if (k == 0) shadow.clear(); else if (k == 1) shade.clear(); else sheen.clear(); }
-    struct Strip { Cuts cuts; Presence presence; Duck duck; Wait wait; Glide mix, width; int quiet = 0; bool asleep = true; } strip[3];
+    void rest (int k) { strip[k].asleep = true; strip[k].cuts.reset(); strip[k].presence.reset(); strip[k].wide.reset(); strip[k].wait.clear(); if (k == 0) shadow.clear(); else if (k == 1) shade.clear(); else sheen.clear(); }
+    struct Strip { Cuts cuts; Presence presence; Duck duck; Wait wait; Wide wide; Glide mix; int quiet = 0; bool asleep = true; } strip[3];
     Shadow shadow; Shade shade; Sheen sheen; Glide dry; Settings now; int calm = 24000;
 };
 }

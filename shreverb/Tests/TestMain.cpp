@@ -100,7 +100,55 @@ void delayAndWidth()
         const auto look = [&] (const Buffer& b, double sign) { double e = 0; for (int i = 48000; i < 96000; ++i) { const double v = b.getSample (0, i) + sign * b.getSample (1, i); e += v * v; } return std::sqrt (e); };
         const auto in = noise (2, fs, 0.25f), plain = play (in, 0, 0), half = play (in, 0, 0.5f), wide = play (in, 0, 1); const auto spread = [&] (const Buffer& b) { return dB (look (b, -1) / look (b, 1)); };
         const double loud = dB (rms (wide, 1, 2, fs) / rms (plain, 1, 2, fs));
-        check (std::abs (spread (plain)) < 3 && spread (half) > spread (plain) + 2.5 && spread (wide) > spread (half) + 2.5 && std::abs (loud) < 1.5, name + ": sides against middle " + n1 (spread (plain)) + ", " + n1 (spread (half)) + " and " + n1 (spread (wide)) + " dB at Width 0, 50 and 100%, loudness " + n1 (loud));
+        check (std::abs (spread (plain)) < 3 && spread (half) > spread (plain) + 0.6 && spread (wide) > spread (half) + 0.6 && std::abs (loud) < 1.2, name + ": sides against middle " + n1 (spread (plain)) + ", " + n1 (spread (half)) + " and " + n1 (spread (wide)) + " dB at Width 0, 50 and 100%, loudness " + n1 (loud));
+    }
+}
+
+// What Width does to the ears: level of the sides against the middle, how alike left and right are, how alike the two EARS are in front of
+// speakers (a round head between them), what's left in mono, and how loud it all is. In three bands.
+struct Ears { double sides, alike, ears, mono, loud, level, lean, swing; };
+Ears listen (const Buffer& b, double fs, double from, double to, double lowHz, double highHz)
+{
+    const int a = (int) (from * fs), n = (int) ((to - from) * fs); std::vector<float> x[2], e[2];
+    for (int c = 0; c < 2; ++c) { x[c].assign (b.getReadPointer (c) + a, b.getReadPointer (c) + a + n); for (int k = 0; k < 2; ++k) { juce::IIRFilter f, g; f.setCoefficients (juce::IIRCoefficients::makeHighPass (fs, lowHz)); g.setCoefficients (juce::IIRCoefficients::makeLowPass (fs, highHz)); f.processSamples (x[c].data(), n); g.processSamples (x[c].data(), n); } }
+    // A sphere of 8.75 cm: the far ear hears later and duller (Brown and Duda, 1998), speakers 30 degrees to either side.
+    const auto head = [fs, n] (const std::vector<float>& in, double degrees) { const double w = 2 * 343 / 0.0875, al = 1.05 + 0.95 * std::cos (degrees * 1.2 * juce::MathConstants<double>::pi / 180), t = 2 * fs, b0 = (al * t + w) / (t + w), b1 = (w - al * t) / (t + w), a1 = (w - t) / (t + w); std::vector<float> o ((size_t) n); double was = 0, y = 0; for (int i = 0; i < n; ++i) { const double v = in[(size_t) i]; y = b0 * v + b1 * was - a1 * y; was = v; o[(size_t) i] = (float) y; } return o; };
+    const int late = juce::roundToInt (0.000261 * fs);
+    for (int c = 0; c < 2; ++c) { const auto near = head (x[c], 60), far = head (x[1 - c], 120); e[c].resize ((size_t) n); for (int i = 0; i < n; ++i) e[c][(size_t) i] = near[(size_t) i] + (i >= late ? far[(size_t) (i - late)] : 0); }
+    const auto most = [fs, n] (const std::vector<float>& l, const std::vector<float>& r) { double ll = 1e-20, rr = 1e-20, best = 0; for (int i = 0; i < n; ++i) { ll += l[(size_t) i] * l[(size_t) i]; rr += r[(size_t) i] * r[(size_t) i]; } const int reach = (int) (0.001 * fs); for (int d = -reach; d <= reach; ++d) { double v = 0; for (int i = reach; i < n - reach; ++i) v += l[(size_t) i] * r[(size_t) (i + d)]; best = std::max (best, std::abs (v) / std::sqrt (ll * rr)); } return best; };
+    // How far each little piece leans left or right, in third-octave bands over 25 ms: the typical difference between the two sides, in dB.
+    const auto swing = [fs, n, lowHz, highHz] (const std::vector<float>* v)
+    {
+        const int w = (int) (0.025 * fs); double sum = 0; int count = 0;
+        for (double hz = lowHz * 1.3; hz < highHz * 0.8; hz *= 1.6) { std::vector<float> y[2] { v[0], v[1] }; for (auto& z : y) for (int k = 0; k < 2; ++k) { juce::IIRFilter f; f.setCoefficients (juce::IIRCoefficients::makeBandPass (fs, hz, 3.5)); f.processSamples (z.data(), n); }
+            for (int i = 0; i + w <= n; i += w) { double p = 1e-12, q = 1e-12; for (int j = i; j < i + w; ++j) { p += y[0][(size_t) j] * y[0][(size_t) j]; q += y[1][(size_t) j] * y[1][(size_t) j]; } const double d = 10 * std::log10 (p / q); sum += d * d; ++count; } }
+        return std::sqrt (sum / std::max (1, count));
+    };
+    double m = 0, s = 0, lr = 0, l2 = 1e-20, r2 = 1e-20; for (int i = 0; i < n; ++i) { const double l = x[0][(size_t) i], r = x[1][(size_t) i]; m += (l + r) * (l + r) / 4; s += (l - r) * (l - r) / 4; lr += l * r; l2 += l * l; r2 += r * r; }
+    return { 10 * std::log10 (s / m), lr / std::sqrt (l2 * r2), most (e[0], e[1]), 10 * std::log10 (m / n), 10 * std::log10 ((l2 + r2) / 2 / n), 10 * std::log10 (s / n), swing (x), swing (e) };
+}
+
+void widths()
+{
+    title ("What Width does"); const double fs = 48000;
+    for (int room = 0; room < 3; ++room) for (bool mono : { true, false }) for (bool start : { false, true })
+    {
+        if (start && ! mono) continue;
+        auto in = start ? click (1.5, fs) : pink (3, fs, 0.25f, 3); if (start) for (int c = 0; c < 2; ++c) for (int i = 0; i < 480; ++i) in.setSample (c, i, 0.5f * (float) std::sin (i * i * 0.0011) * (1 - (float) i / 480)); else if (mono) in.copyFrom (1, 0, in, 0, 0, in.getNumSamples());
+        std::cout << "  " << ID::roomNames[room] << (start ? ", one hit, its first 80 ms" : mono ? ", mono in" : ", stereo in") << std::endl; Ears was[4] {};
+        for (float width : { 0.0f, 0.5f, 1.0f })
+        {
+            auto b = in; Rig r; r.only (room); for (auto* z : { ID::duck, ID::presence }) r.put (ID::of (room, z), 0); r.put (ID::of (room, ID::mix), 1); r.put (ID::of (room, ID::size), room == 0 ? 0.6f : room == 1 ? 3.0f : 8.0f); r.put (ID::of (room, ID::width), width); r.prepareToPlay (fs, 256); r.run (b);
+            struct Band { const char* name; double low, high; }; const Band bands[] { { "all", 60, 16000 }, { "60-180", 60, 180 }, { "250-1k", 250, 1000 }, { "2-10k", 2000, 10000 } }; std::cout << "    " << juce::String (juce::roundToInt (width * 100)).paddedLeft (' ', 3) << "%";
+            for (int i = 0; i < 4; ++i) { const auto v = listen (b, fs, start ? 0 : 1, start ? 0.08 : 3, bands[i].low, bands[i].high); if (width == 0) was[i] = v; std::cout << " | " << bands[i].name << ": S/M " << n1 (v.sides) << " corr " << juce::String (v.alike, 2) << " ears " << juce::String (v.ears, 2) << " lean " << n1 (v.lean) << "/" << n1 (v.swing) << " side " << n1 (v.level - was[i].level) << " mono " << n1 (v.mono - was[i].mono) << " loud " << n1 (v.loud - was[i].loud); }
+            std::cout << std::endl;
+            if (width == 1 && ! start)
+            {
+                const auto all = listen (b, fs, 1, 3, 60, 16000), low = listen (b, fs, 1, 3, 60, 180), high = listen (b, fs, 1, 3, 2000, 10000);
+                check (all.ears < was[0].ears + 0.02 && low.ears < was[1].ears - 0.15 && high.ears < 0.45 && high.lean > was[3].lean * 1.8, "the two ears hear more different things, in the lows and overall, and the highs lean further out");
+                check (all.mono - was[0].mono > -2.6 && std::abs (all.loud - was[0].loud) < 1.2, "it holds up in mono and is as loud");
+            }
+        }
     }
 }
 
@@ -268,9 +316,9 @@ void still()
         bool alike = true; Light moving; auto scene = e.scene; juce::Random dice (4); moving.render (scene, 0.6f);
         for (int n = 0; n < 60; ++n)
         {
-            auto& dial = scene.dial[dice.nextInt (Plan::dials (t))]; dial = n % 3 == 0 ? dice.nextFloat() : juce::jlimit (0.0f, 1.0f, dial + 0.1f * (dice.nextFloat() - 0.5f)); Light whole; const auto soft = moving.render (scene, 0.6f).createCopy(); const auto at = moving.dialArea;
-            const juce::Image::BitmapData a (soft, juce::Image::BitmapData::readOnly), top (moving.dials, juce::Image::BitmapData::readOnly), b (whole.render (scene, 0.6f), juce::Image::BitmapData::readOnly);
-            for (int y = 0; y < a.height; ++y) for (int x = 0; x < a.width; ++x) { const auto* one = at.contains (x, y) ? top.getPixelPointer (x - at.getX(), y - at.getY()) : a.getPixelPointer (x, y); alike = alike && std::memcmp (one, b.getPixelPointer (x, y), 4) == 0; }
+            auto& dial = scene.dial[dice.nextInt (Plan::dials (t))]; dial = n % 3 == 0 ? dice.nextFloat() : juce::jlimit (0.0f, 1.0f, dial + 0.1f * (dice.nextFloat() - 0.5f)); Light whole; if (n % 4 == 1) scene.rise[dice.nextInt (3)] = n % 8 == 1 ? dice.nextFloat() : (float) dice.nextInt (2); auto soft = moving.render (scene, 0.6f).createCopy(); { const juce::Image::BitmapData to (soft, juce::Image::BitmapData::readWrite); for (auto& on : moving.layers) if (! on.area.isEmpty()) { const juce::Image::BitmapData from (on.image, juce::Image::BitmapData::readOnly); for (int y = 0; y < from.height; ++y) std::memcpy (to.getPixelPointer (on.area.getX(), on.area.getY() + y), from.getLinePointer (y), (size_t) (from.width * from.pixelStride)); } }
+            const juce::Image::BitmapData a (soft, juce::Image::BitmapData::readOnly), b (whole.render (scene, 0.6f), juce::Image::BitmapData::readOnly);
+            for (int y = 0; y < a.height; ++y) for (int x = 0; x < a.width; ++x) { alike = alike && std::memcmp (a.getPixelPointer (x, y), b.getPixelPointer (x, y), 4) == 0; }
         }
         check (alike, "   and the picture is the same as one drawn from scratch");
         for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* knob = dynamic_cast<Knob*> (c); knob != nullptr && knob->isVisible() && knob->getName() == "Color") check (knob->valueToProportionOfLength (0) < 0.001 && knob->getTextFromValue (0).startsWith ("Cold") && knob->getTextFromValue (1).startsWith ("Warm") && std::abs (knob->getValueFromText ("Cold 40%") - 0.3) < 0.001, "   Color: cold on the left, warm on the right");
@@ -339,6 +387,14 @@ void turning()
                 while (now() - start < 1500) { turned->setValueNotifyingHost (0.5f + 0.45f * (float) std::sin ((now() - start) * 0.003)); loop->runDispatchLoopUntil (1); const double at = now(); longest = std::max (longest, at - last); last = at; ++rounds; }
                 check ((juce::String (what) == "Mix" ? e.seen.pictures > e.seen.paints * 0.8 : e.seen.pictures == 0) && e.seen.paints > 20, "the knob keeps moving, over a picture that stands still"); std::cout << "     " << ID::roomNames[t] << " " << what << ", " << width << " wide: " << n1 (rounds / 1.5) << " turns, " << n1 (e.seen.pictures / 1.5) << " pictures and " << n1 (e.seen.paints / 1.5) << " paints a second, " << n1 (e.seen.work / std::max (1, e.seen.paints)) << " ms each, busy " << n1 (e.seen.work / 15) << "%, longest wait " << n1 (longest) << " ms, screen scale " << (e.getPeer() != nullptr ? e.getPeer()->getPlatformScaleFactor() : 0) << std::endl;
             }
+    for (int width : { ShReverbEditor::usual, 1700 }) for (int t = 0; t < 3; ++t)
+    {
+        // The secret scene in a real window, at its real speed.
+        Secret::forgetForTests(); ShReverbProcessor p; p.prepareToPlay (48000, 512); p.choosePreset (t, 0); p.tab = t; ShReverbEditor e (p); e.setSize (width, width * Plan::high / Plan::wide); e.addToDesktop (0); e.setVisible (true); loop->runDispatchLoopUntil (300);
+        for (int i = 0; i < 3; ++i) { p.put (ID::of (i, ID::size), 100); p.put (ID::of (i, ID::mix), 1); } const double from = now(); while (! e.isRevealing() && now() - from < 2000) loop->runDispatchLoopUntil (1);
+        e.seen = {}; const double start = now(); while (e.isRevealing() && now() - start < 6000) loop->runDispatchLoopUntil (5); const double took = (now() - start) / 1000;
+        check (took > 3.7 && took < 4.4, "the secret scene takes four seconds"); std::cout << "     " << ID::roomNames[t] << " secret, " << width << " wide: " << n1 (e.seen.pictures / took) << " pictures and " << n1 (e.seen.paints / took) << " paints a second, " << n1 (e.seen.work / std::max (1, e.seen.paints)) << " ms each, busy " << n1 (e.seen.work / took / 10) << "%" << std::endl; Secret::setFound();
+    }
 }
 
 void pictures (const juce::File& folder, bool inLog)
@@ -380,30 +436,63 @@ void film (const juce::File& folder)
     };
     for (int t = 0; t < 3; ++t)
     {
-        ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); e.setRise (0, 0, 0); save (e, juce::String (ID::roomNames[t]) + " before", 1.3333f, {}, 0, true); if (t == 0) continue;
-        auto *size = p.apvts.getParameter (ID::of (t, ID::size)), *mix = p.apvts.getParameter (ID::of (t, ID::mix)); const float size0 = size->getValue(), mix0 = mix->getValue(); const int fps = 60; const float turn = 0.5f, up = 1.6f, start = 2.1f;
-        for (int n = 0; n < (int) ((start + 4 + 1.9f) * fps); ++n)
+        Secret::forgetForTests(); ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); double at = e.clock(); e.clock = [&at] { return at; }; for (int i = 0; i < 3; ++i) p.choosePreset (i, 0); e.show (t); e.step(); at += 10; e.step(); save (e, juce::String (ID::roomNames[t]) + " before", 1.3333f, {}, 0, true);
+        for (int i = 0; i < 3; ++i) { p.put (ID::of (i, ID::size), (float) ShReverbProcessor::longest (i)); if (i != t) p.put (ID::of (i, ID::mix), 1); }
+        auto* mix = p.apvts.getParameter (ID::of (t, ID::mix)); const float mix0 = mix->getValue();
+        for (int n = 0; n < 480; ++n)
         {
-            const float s = (float) n / fps, in = s - start, back = ease (0.0f, 1.5f, in), m = juce::jmap (ease (turn, up, s), mix0, 1.0f);
-            size->setValueNotifyingHost (juce::jmap (back, 1.0f, size0)); mix->setValueNotifyingHost (in > 0 ? juce::jmap (back, 1.0f, mix0) : m);
-            const auto rise = [in] (float from, float to) { const float x = juce::jlimit (0.0f, 1.0f, (in - from) / (to - from)); return x * x * x * (x * (x * 6 - 15) + 10); };
-            if (t == 2) e.setRise (rise (0.6f, 3.0f), rise (0, 2.4f), rise (1.2f, 3.95f)); else e.setRise (rise (0.9f, 3.95f), rise (0, 3.0f), 0);
-            save (e, juce::String (ID::roomNames[t]) + juce::String (n).paddedLeft ('0', 4), 1.3333f, { Plan::dialX (t, t == 2 ? 2 : 1) + 6, Plan::dialY (in > 0 ? 1.0f : m) + 4 }, ease (0, 0.2f, s) * (1 - ease (0, 0.4f, in)), false);
+            const float s = (float) n / 60; at += 1 / 60.0; if (s < 1.7f) mix->setValueNotifyingHost (juce::jmap (ease (0.5f, 1.6f, s), mix0, 1.0f));
+            e.step(); save (e, juce::String (ID::roomNames[t]) + juce::String (n).paddedLeft ('0', 4), 1.3333f, { Plan::dialX (t, t == 2 ? 2 : 1) + 6, Plan::dialY (s < 1.7f ? mix->getValue() : 1.0f) + 4 }, ease (0, 0.2f, s) * (1 - ease (2.0f, 2.4f, s)), false);
         }
     }
+    Secret::setFound();
+}
+
+void secret()
+{
+    title ("The secret code");
+    for (int t = 0; t < 3; ++t)
+    {
+        Secret::forgetForTests(); ShReverbProcessor p; p.prepareToPlay (48000, 512); auto e = std::make_unique<ShReverbEditor> (p); double at = e->clock(); e->clock = [&at] { return at; }; for (int i = 0; i < 3; ++i) p.choosePreset (i, 1); e->show (t); const juce::String room (ID::roomNames[t]);
+        const auto wait = [&] (double seconds) { for (double s = 0; s < seconds; s += 1 / 60.0) { at += 1 / 60.0; e->step(); } };
+        const auto seen = [&] (const char* name) { for (auto* c : e->getChildComponent (0)->getChildren()) if (c->isVisible() && c->getName() == name) return true; return false; };
+        const auto name = [&] (const juce::String& id) { return p.apvts.getParameter (id)->getName (40); };
+        wait (6); check (! seen ("Low Cut") && ! seen ("High Cut") && ! seen ("Drone") && name (ID::drone).startsWith ("???") && name ("shadeLowCut").startsWith ("???"), room + ": the three are hidden, also from hosts");
+        const float size = p.value (ID::of (t, ID::size)), mix = p.value (ID::of (t, ID::mix));
+        for (int i = 3; --i >= 0;) { p.put (ID::of (i, ID::mix), 1); wait (0.4); } for (int i = 0; i < 3; ++i) { check (! Secret::isFound(), "   not found yet"); p.put (ID::of (i, ID::size), 100); wait (0.2); }
+        wait (0.4); check (Secret::isFound() && e->isRevealing(), "   every Size and Mix up, in any order: found"); wait (1.0); const auto half = e->scene; wait (1.0); const auto later = e->scene;
+        check (half.rise[0] == half.rise[1] && later.rise[0] == later.rise[1] && later.rise[0] > half.rise[0] && later.rise[0] < 1 && (t != 2 || later.rise[2] < later.rise[1]), "   Low Cut and High Cut come up together" + juce::String (t == 2 ? ", Drone after them" : ""));
+        check (std::abs (p.value (ID::of (t, ID::size)) - size) < size * 0.01 && std::abs (p.value (ID::of (t, ID::mix)) - mix) < 0.01 && ! p.presetIsChanged (0) && ! p.presetIsChanged (1) && ! p.presetIsChanged (2), "   Size and Mix are back where they were, on every tab");
+        wait (1.6); check (e->isRevealing(), "   still going at 3.7 s"); wait (0.4); check (! e->isRevealing() && e->scene.rise[0] == 1 && seen ("Low Cut") && seen ("High Cut") && seen ("Drone") == (t == 2) && name (ID::drone) == "Sheen Drone", "   and all there at 4.1");
+        const int other = (t + 1) % 3; e->show (other); wait (0.5); check (e->isRevealing() && e->scene.rise[0] < 0.1f, "   the next tab does it when it's opened"); wait (4); check (! e->isRevealing(), "   once");
+        for (int i = 0; i < 3; ++i) { p.put (ID::of (i, ID::mix), 1); p.put (ID::of (i, ID::size), 100); } wait (2); check (p.value ("shadeMix") == 1, "   after that the code is just settings");
+        e = nullptr; ShReverbProcessor q; ShReverbEditor f (q); check (f.scene.rise[0] == 1, "   and a new window has them from the start");
+    }
+    {
+        Secret::forgetForTests(); ShReverbProcessor p; auto e = std::make_unique<ShReverbEditor> (p); double at = e->clock(); e->clock = [&at] { return at; }; for (int i = 0; i < 3; ++i) { p.put (ID::of (i, ID::mix), 1); p.put (ID::of (i, ID::size), 100); } for (int i = 0; i < 60; ++i) { at += 1 / 60.0; e->step(); }
+        const bool going = e->isRevealing(); e = nullptr; check (going && std::abs (p.value ("shadeMix") - 0.4f) < 0.001f && std::abs (p.value ("shadeSize") - 3) < 0.01f && p.value ("sheenMix") == 0, "closing the window halfway puts the knobs back too");
+    }
+    {
+        Secret::forgetForTests(); ShReverbProcessor p; p.put ("shadeLowCut", 200); p.put (ID::drone, 1); ShReverbEditor e (p); e.step(); const bool low = e.scene.rise[1] == 1 && e.scene.rise[0] == 0; e.show (2); e.step(); const bool held = e.scene.rise[2] == 1; p.put (ID::drone, 0); e.step();
+        check (low && held && e.scene.rise[2] == 1 && ! Secret::isFound(), "one that a song uses can be seen without the code, so it can be turned off");
+    }
+    Secret::setFound();
 }
 }
 
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    if (argc > 1 && juce::String (argv[1]) == "cuts") { colours(); cuts(); }
-    else if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); windows(); }
+    Secret::folder() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ShReverb tests " + juce::Uuid().toString()); Secret::setFound();       // never the real one
+    struct Tidy { ~Tidy() { Secret::folder().deleteRecursively(); } } tidy;
+    if (argc > 1 && juce::String (argv[1]) == "width") { delayAndWidth(); widths(); }
+    else if (argc > 1 && juce::String (argv[1]) == "cuts") { colours(); cuts(); }
+    else if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); secret(); windows(); }
     else if (argc > 1 && juce::String (argv[1]) == "color") colours();
     else if (argc > 1 && juce::String (argv[1]) == "turning") turning();
     else if (argc > 2 && juce::String (argv[1]) == "film") film (juce::File (argv[2]));
     else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
-    else { dry(); lengths(); delayAndWidth(); colours(); cuts(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); windows(); load(); }
+    else { dry(); lengths(); delayAndWidth(); widths(); colours(); cuts(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); secret(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;
 }

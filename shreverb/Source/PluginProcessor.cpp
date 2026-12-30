@@ -1,5 +1,17 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Secret.h"
+
+namespace
+{
+// Hosts list every parameter by name, so the hidden ones keep theirs to themselves until they're found. They work either way.
+template <typename Kind> struct Hidden : Kind
+{
+    template <typename... Rest> Hidden (int number, Rest&&... rest) : Kind (std::forward<Rest> (rest)...), which (number) {}
+    juce::String getName (int length) const override { return Secret::isFound() ? Kind::getName (length) : "??? " + juce::String (which); }
+    const int which;
+};
+}
 
 ShReverbProcessor::ShReverbProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -35,7 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
         add (ID::color, "Color", r.color, tint); add (ID::duck, "Duck", r.duck, percent); add (ID::move, "Move", r.move, percent); add (ID::presence, "Presence", r.presence, percent); add (ID::mix, "Mix", r.mix, percent);
     }
     all.add (std::make_unique<Float> (id (ID::sheen), "Sheen Amount", juce::NormalisableRange<float> (0, 1), fresh[2].sheen, percent));
-    all.add (std::make_unique<Bool> (id (ID::drone), "Sheen Drone", false));
+    all.add (std::make_unique<Hidden<Bool>> (1, id (ID::drone), "Sheen Drone", false));
     all.add (std::make_unique<Bool> (id (ID::duckDry), "Sheen Ducks Under Dry", true));
     all.add (std::make_unique<Bool> (id (ID::duckReverbs), "Sheen Ducks Under Reverbs", fresh[2].duckReverbs));
     all.add (std::make_unique<Bool> (id (ID::dry), "Dry On", true));
@@ -52,8 +64,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShReverbProcessor::layout()
                                                                .withValueFromStringFunction ([number, off] (const juce::String& s) { return s.containsIgnoreCase ("off") ? off : number (s) * (s.containsIgnoreCase ("k") ? 1000.0f : 1.0f); }); };
         const auto even = [] (float lo, float hi) { return juce::NormalisableRange<float> (lo, hi, [] (float a, float b, float t) { return a * std::pow (b / a, t); }, [] (float a, float b, float v) { return std::log (v / a) / std::log (b / a); }); };
         const juce::String name (ID::roomNames[i]);
-        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::lowCut), 3 }, name + " Low Cut", even (dsp::lowCutOff, dsp::lowCutMost), dsp::lowCutOff, hertz (dsp::lowCutOff)));
-        all.add (std::make_unique<Float> (juce::ParameterID { ID::of (i, ID::highCut), 3 }, name + " High Cut", even (dsp::highCutMost, dsp::highCutOff), dsp::highCutOff, hertz (dsp::highCutOff)));
+        all.add (std::make_unique<Hidden<Float>> (2 * i + 2, juce::ParameterID { ID::of (i, ID::lowCut), 3 }, name + " Low Cut", even (dsp::lowCutOff, dsp::lowCutMost), dsp::lowCutOff, hertz (dsp::lowCutOff)));
+        all.add (std::make_unique<Hidden<Float>> (2 * i + 3, juce::ParameterID { ID::of (i, ID::highCut), 3 }, name + " High Cut", even (dsp::highCutMost, dsp::highCutOff), dsp::highCutOff, hertz (dsp::highCutOff)));
     }
     return all;
 }

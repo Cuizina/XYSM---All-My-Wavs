@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Light.h"
 #include "PluginProcessor.h"
+#include "Secret.h"
 
 struct Look : juce::LookAndFeel_V4
 {
@@ -45,13 +46,15 @@ public:
     void resized() override;
 
     void show (int tab);
-    void setRise (float highCut, float lowCut, float drone);      // the hidden ones, 0 to 1 each
     void step();        // brings the picture up to date. Public for the tests
 
     ShReverbProcessor& proc;
     Look look;
     Light light;
     Scene scene;
+    static constexpr double revealTime = 4;         // seconds, from the code to everything standing
+    std::function<double()> clock { [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; } };      // the tests have their own
+    bool isRevealing() const { return revealing && ! risen[proc.tab]; }
     struct { int paints = 0, pictures = 0; double work = 0, start = 0; } seen;      // how often the window was drawn and how long that took, in ms. For the tests
 
 private:
@@ -61,7 +64,13 @@ private:
 
     struct RoomKnobs { std::vector<std::unique_ptr<Knob>> all; };
     Knob& add (int room, const juce::String& id, const juce::String& name, const juce::String& hint, float radius = Plan::knobR);
-    Knob* dials[3][3] {}; Knob* cuts[3][2] {}; float rise[3] { 1, 1, 1 };
+    Knob* dials[3][3] {}; Knob* cuts[3][2] {}; float rise[3] { -1, -1, -1 };
+    // The hidden controls: Low Cut, High Cut and Drone come out of the surface once somebody finds the code.
+    CodeWatcher watcher; bool revealing = false, stepping = false, risen[3] { true, true, true }, inUse[3][3] {}; double began[3] { -1, -1, -1 };
+    struct { bool on = false; double since = 0; CodeWatcher::Values home {}, last {}; std::array<bool, CodeWatcher::size> held {}; } goingBack;
+    juce::RangedAudioParameter* codeKnob (size_t i) const { return proc.apvts.getParameter (ID::of ((int) i / 2, i % 2 == 0 ? ID::size : ID::mix)); }
+    CodeWatcher::Values codeValues() const { CodeWatcher::Values v; for (size_t i = 0; i < v.size(); ++i) v[i] = codeKnob (i)->getValue(); return v; }
+    void lookForCode(); void goBack (double seconds); void lift();
     void follow (juce::Component&);
     juce::ParameterID idOf (const juce::String& s) const { return { s, 1 }; }
 

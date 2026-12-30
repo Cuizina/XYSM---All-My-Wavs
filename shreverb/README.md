@@ -16,14 +16,15 @@ The dot on a tab turns that reverb on. All three can play at once, side by side.
 | Size | How long the reverb lasts |
 | Delay | How long the reverb waits before it starts, up to 500 ms |
 | Sheen (Sheen only) | How much climbs an octave higher, over and over |
-| Color | Left is cold: brighter and thinner. Right is warm: darker and fuller |
+| Color | Left is cold: darker and fuller. Right is warm: brighter and thinner |
 | Duck Dry | Turns the reverb down while the dry sound plays. Sheen can also duck under the other two reverbs. |
 | Move | How much the reverb drifts and swirls |
-| Drone (Sheen only) | Holds what is ringing until it's clicked again |
 | Presence | Brings the reverb closer: evens it out, adds clarity, takes out mud, and on Shadow makes the first bounces stronger |
-| Width | Spreads the reverb. 0% is its normal width, 100% is as wide as it goes. |
+| Width | Moves the reverb out to the sides, as loud as before and without falling apart in mono. 0% is its normal width. |
 | Mix | From dry to reverb: 80% leaves 20% of the dry sound, 100% leaves none. With several reverbs on, the highest Mix decides. |
 | Dry | Turns the dry sound off, for use on a send |
+
+Something is hidden in it. The window shows it to whoever finds the code.
 
 Each tab has its own 13 presets, and picking one leaves the other tabs alone.
 
@@ -41,6 +42,9 @@ There is no sidechain: Duck follows the dry sound, and on Sheen the other two re
   milliseconds and it's back about a tenth of a second later. Under a sound that just keeps going it only sits 7 dB lower,
   so at 100% you still hear it.
 - **Presence comes before Duck**, so evening the tail out never fights with it, and the loudness stays about the same.
+- **Width is not just louder sides.** A reverb's left and right already have nothing in common, and turning the sides up
+  further makes both ears hear the same thing, one of them upside down. Here each small piece of the reverb is moved out to
+  the side it leans to, in 16 bands, and only the low mids, which speakers blur together, get more side than middle.
 - **Every reverb hears only the dry sound**, never another reverb.
 - **The dry sound is only turned down, never colored.** With every reverb off, what goes in comes out bit for bit, with no
   latency.

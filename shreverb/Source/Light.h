@@ -1,7 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// The picture: one surface, round knobs and one light from the left. It is still: only the vertical dials move in it.
+// The picture: one surface, round knobs and one light from the left. It is still: only the vertical dials move in it, and the hidden knobs when they're found.
 //
 // Every pixel is worked out here, right where the window is drawn. No threads: 1.0 shared the work between a few, and
 // that took Logic down. What never changes (the grain of the surface, how each knob catches the light) is kept, so a
@@ -48,10 +48,10 @@ class Light
 {
 public:
     Light();
-    // The picture at this many pixels per unit of the plan. Only redone when something else is shown. A vertical dial that moves only
-    // changes the small picture that lies on top, at `dialArea`: a system that keeps its own copy then has little to copy again.
+    // The picture at this many pixels per unit of the plan. Only redone when something else is shown. What moves (the vertical dials, and
+    // once the hidden knobs) only changes two small pictures that lie on top: a system that keeps its own copy then has little to copy again.
     const juce::Image& render (const Scene&, float scale);
-    juce::Image dials; juce::Rectangle<int> dialArea;
+    struct Layer { juce::Image image; juce::Rectangle<int> area; } layers[2];         // around the dials and the cuts, and around Drone
     float lastWork = 0;         // ms
     float scaleNow() const { return ready ? k : 0; }
     std::vector<juce::Rectangle<float>> changed;      // what the last new picture changed, in units of the plan

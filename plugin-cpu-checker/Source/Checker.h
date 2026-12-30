@@ -20,6 +20,7 @@ struct Result
            silent = 0,      // still loaded, nothing playing
            drawing = -1,    // what having its window open adds; -1 if that wasn't tested
            live = 0;        // the audio thread alone when it runs at real speed, the way a DAW does
+    double speed = 0;       // how fast this computer was at the time, on the scale of Computers.h
     int delay = 0;          // samples
     juce::String name, maker, version, error;
     juce::var toVar() const; static Result fromVar (const juce::var&);
@@ -30,10 +31,13 @@ struct Result
 struct Job
 {
     Installed plugin; Setup setup; juce::String state;       // state: base64, empty for how it opens
+    juce::var knobs;             // for checks: { "name": 0 to 1 }, set after loading
     juce::var toVar() const; static Job fromVar (const juce::var&);
 };
 std::unique_ptr<juce::Thread> measure (const Job&, std::function<void (Result)> done);       // done comes on the message thread
 std::unique_ptr<juce::DocumentWindow> adjust (const Job&, std::function<void (juce::String state, juce::String error)> done);
+
+juce::String knobsOf (const Job&);        // for checks: every setting and where it stands
 
 std::unique_ptr<juce::Component> createChecker();
 bool drawExample (const juce::File&, bool filled);        // a picture of the window, for checks

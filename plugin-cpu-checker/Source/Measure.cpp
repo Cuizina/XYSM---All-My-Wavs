@@ -1,4 +1,5 @@
 #include "Checker.h"
+#include "Speed.h"
 #include <ctime>
 #include <random>
 #include <unistd.h>
@@ -7,13 +8,13 @@
 juce::var Result::toVar() const
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("sound", sound); o->setProperty ("worst", worst); o->setProperty ("silent", silent); o->setProperty ("drawing", drawing); o->setProperty ("live", live);
+    o->setProperty ("sound", sound); o->setProperty ("worst", worst); o->setProperty ("silent", silent); o->setProperty ("drawing", drawing); o->setProperty ("live", live); o->setProperty ("speed", speed);
     o->setProperty ("delay", delay); o->setProperty ("name", name); o->setProperty ("maker", maker); o->setProperty ("version", version); o->setProperty ("error", error);
     return o;
 }
 Result Result::fromVar (const juce::var& v)
 {
-    Result r; r.sound = v["sound"]; r.worst = v["worst"]; r.silent = v["silent"]; r.drawing = v["drawing"]; r.live = v["live"]; r.delay = v["delay"];
+    Result r; r.sound = v["sound"]; r.worst = v["worst"]; r.silent = v["silent"]; r.drawing = v["drawing"]; r.live = v["live"]; r.speed = v["speed"]; r.delay = v["delay"];
     r.name = v["name"].toString(); r.maker = v["maker"].toString(); r.version = v["version"].toString(); r.error = v["error"].toString(); return r;
 }
 juce::var Job::toVar() const
@@ -25,7 +26,7 @@ juce::var Job::toVar() const
 }
 Job Job::fromVar (const juce::var& v)
 {
-    return { { v["format"].toString(), v["id"].toString(), v["name"].toString(), v["maker"].toString(), v["version"].toString() }, { v["rate"], v["block"], v["window"] }, v["state"].toString() };
+    return { { v["format"].toString(), v["id"].toString(), v["name"].toString(), v["maker"].toString(), v["version"].toString() }, { v["rate"], v["block"], v["window"] }, v["state"].toString(), v["knobs"] };
 }
 
 //==============================================================================
@@ -33,6 +34,11 @@ namespace
 {
 double seconds (clockid_t c) { timespec t; clock_gettime (c, &t); return (double) t.tv_sec + 1e-9 * (double) t.tv_nsec; }
 double mine()   { return seconds (CLOCK_THREAD_CPUTIME_ID); }
+
+// What a Mac with an M1 gets for each part of Speed.h, and its place on the scale of Computers.h.
+constexpr std::array<double, 4> typical { 1, 1, 1, 1 }; constexpr double typicalSpeed = 2190;
+double speedOfThisComputer() { const auto p = Speed::parts(); double sum = 0; for (size_t i = 0; i < p.size(); ++i) sum += std::log (p[i] / typical[i]); return typicalSpeed * std::exp (sum / (double) p.size()); }
+
 double everyone() { return seconds (CLOCK_PROCESS_CPUTIME_ID); }
 
 // Kick, snare-like noise and chords, different left and right. It loops, and is made before any clock starts.
@@ -83,6 +89,12 @@ std::unique_ptr<juce::AudioPluginInstance> load (const Job& job, juce::String& e
                         for (auto* buses : { &stereo.inputBuses, &stereo.outputBuses }) if (! buses->isEmpty()) buses->getReference (0) = juce::AudioChannelSet::stereo();
                         p->setBusesLayout (stereo);
                         if (job.state.isNotEmpty()) { juce::MemoryBlock b; if (b.fromBase64Encoding (job.state)) p->setStateInformation (b.getData(), (int) b.getSize()); }
+                        if (auto* knobs = job.knobs.getDynamicObject())
+                            for (auto& k : knobs->getProperties())
+                            {
+                                bool there = false; for (auto* q : p->getParameters()) if (q->getName (100) == k.name.toString()) { q->setValueNotifyingHost ((float) (double) k.value); there = true; }
+                                if (! there) { error = "No knob called " + k.name.toString(); return {}; }
+                            }
                         return p;
                     }
         }
@@ -144,7 +156,7 @@ struct Meter : juce::Thread
 
     void run() override
     {
-        juce::ScopedNoDenormals quick; song = compose (job.setup.rate); transport.rate = job.setup.rate;
+        juce::ScopedNoDenormals quick; song = compose (job.setup.rate); result.speed = speedOfThisComputer(); transport.rate = job.setup.rate;
         if (! onMessageThread ([this]
         {
             plugin = load (job, result.error); if (plugin == nullptr) return;
@@ -193,6 +205,11 @@ struct Adjuster : Shown
 }
 
 std::unique_ptr<juce::Thread> measure (const Job& job, std::function<void (Result)> done) { return std::make_unique<Meter> (job, std::move (done)); }
+
+juce::String knobsOf (const Job& job)
+{
+    juce::String error, t; if (auto p = load (job, error)) for (auto* q : p->getParameters()) t << q->getName (100) << " = " << q->getValue() << " (" << q->getCurrentValueAsText() << ")\n"; return t + error;
+}
 
 std::unique_ptr<juce::DocumentWindow> adjust (const Job& job, std::function<void (juce::String, juce::String)> done)
 {

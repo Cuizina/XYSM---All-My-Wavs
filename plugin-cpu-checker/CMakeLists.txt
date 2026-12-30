@@ -23,6 +23,8 @@ juce_add_gui_app(PluginCPUChecker
     COMPANY_NAME "All My Wavs"
     BUNDLE_ID com.allmywavs.plugincpuchecker
     ICON_BIG Resources/icon.png
+    # Also links the Mac frameworks that hosting Audio Units needs.
+    PLUGINHOST_AU TRUE
     HARDENED_RUNTIME_ENABLED TRUE
     # Without these, a hardened app may not load other makers' plug-ins.
     HARDENED_RUNTIME_OPTIONS com.apple.security.cs.disable-library-validation com.apple.security.cs.allow-jit com.apple.security.cs.allow-unsigned-executable-memory com.apple.security.cs.disable-executable-page-protection)
@@ -37,7 +39,6 @@ target_sources(PluginCPUChecker PRIVATE
 
 target_compile_definitions(PluginCPUChecker PRIVATE
     JUCE_PLUGINHOST_VST3=1
-    JUCE_PLUGINHOST_AU=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_DISPLAY_SPLASH_SCREEN=0

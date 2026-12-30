@@ -31,7 +31,7 @@ jobs:
           for x in "blh3tp shreverb ShReverb_AU" "b521vp the-make-er-cleanerer MakeErCleanerer_AU" "v386vj tape-sht TapeSht_AU" "5iwrrl the-make-louder MakeLouder_AU"; do
             set -- $x; n=$((n+1))
             git fetch -q --depth 1 origin "claude/project-thread-$1"; git worktree add -q --detach "p$n" FETCH_HEAD
-            build "p$n/$2" "b$n" "$3"
+            build "p$n/$2" "b$n" "$3" || continue
             cp -R b$n/*_artefacts/Release/AU/*.component ~/Library/Audio/Plug-Ins/Components/
           done
           for c in ~/Library/Audio/Plug-Ins/Components/*.component; do codesign --force --deep --sign - "$c"; done
@@ -39,5 +39,9 @@ jobs:
           sleep 3
       - name: Measure
         run: |
-          for p in "Sh'Reverb" "Cleanerer" "Tape Sht" "Louderer" "AUMatrixReverb" "AUNBandEQ"; do for i in 1 2; do "b0/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker" --try "$p" || true; done; done
+          # The speed is taken around every test, because these shared Macs speed up and slow down.
+          for i in 1 2 3; do for p in "Sh'Reverb" "Cleanerer" "Tape Sht" "Louderer" "AUMatrixReverb" "AUNBandEQ"; do
+            ./speed
+            "b0/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker" --try "$p" || true
+          done; done
           ./speed

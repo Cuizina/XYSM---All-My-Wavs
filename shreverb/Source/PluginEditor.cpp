@@ -169,9 +169,10 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     setResizable (true, true); if (auto* c = getConstrainer()) { c->setFixedAspectRatio ((double) Plan::wide / Plan::high); c->setSizeLimits (narrowest, narrowest * Plan::high / Plan::wide, widest, widest * Plan::high / Plan::wide); }
     setSize (usual, usual * Plan::high / Plan::wide);
     startTimerHz (60);
+    frames = std::make_unique<juce::VBlankAttachment> (this, [this] { if ((isRevealing() || goingBack.on) && juce::Time::getMillisecondCounterHiRes() - drawnAt > 12) step(); });
 }
 
-ShReverbEditor::~ShReverbEditor() { stopTimer(); if (goingBack.on) goBack (99); hints = nullptr; turns.clear(); clicks.clear(); setLookAndFeel (nullptr); }
+ShReverbEditor::~ShReverbEditor() { stopTimer(); frames = nullptr; if (goingBack.on) goBack (99); hints = nullptr; turns.clear(); clicks.clear(); setLookAndFeel (nullptr); }
 
 Knob& ShReverbEditor::add (int room, const juce::String& id, const juce::String& name, const juce::String& hint, float radius)
 {
@@ -248,7 +249,7 @@ void ShReverbEditor::lift()
 void ShReverbEditor::timerCallback()
 {
     if (resizedAt > 0 && juce::Time::getMillisecondCounterHiRes() - resizedAt > 150) { resizedAt = 0; page.repaint(); }
-    if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > light.lastWork) step();
+    if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > (isRevealing() ? 25.0f : light.lastWork)) step();
 }
 
 void ShReverbEditor::step()

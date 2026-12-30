@@ -80,6 +80,7 @@ private:
     std::unique_ptr<Switch> on[3], dry, drone, duckDry, duckReverbs;
     std::unique_ptr<juce::TooltipWindow> hints;
     void timerCallback() override;
+    std::unique_ptr<juce::VBlankAttachment> frames;        // the secret scene keeps pace with the screen
     double drawnAt = 0, resizedAt = 0; bool wasOn = true, droneWas = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShReverbEditor)
 };

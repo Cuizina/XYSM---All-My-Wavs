@@ -29,7 +29,7 @@ namespace Plan          // of the window, 1500 by 940
     constexpr float dialHalf = 119, capWide = 37, capHigh = 19, dialReach = dialHalf - capHigh - 3;      // half the cap, and how far it goes up and down
     constexpr float dialY (float v) { return sizeY + dialReach * (1 - 2 * v); }
     // The two cuts: small round knobs one above the other, level with the first dial. Half as much air to it as between two dials.
-    constexpr float cutR = 35, cutApart = 68;
+    constexpr float cutR = 31.5f, cutApart = 60;
     constexpr float cutX (int tab) { return dialX (tab, 0) - capWide - (130 - 2 * capWide) / 2 - cutR; }
     constexpr float cutY (int i) { return sizeY + (i == 0 ? -cutApart : cutApart); }        // High Cut on top
     constexpr int rounds (int tab) { return knobs (tab) + 2; }

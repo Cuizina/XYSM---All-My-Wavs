@@ -63,7 +63,7 @@ Knob::Knob (const juce::String& name, const juce::String& hint, float r) : juce:
     if (radius == 0) { setSliderStyle (juce::Slider::RotaryVerticalDrag); setMouseDragSensitivity ((int) (2 * Plan::dialReach)); }        // it follows the mouse one to one
 }
 
-void Knob::place (float x, float y) { if (radius == 0) { setBounds (Rectangle<float> (x - 63, y - Plan::sizeR - 6, 126, 2 * Plan::sizeR + 92).toNearestInt()); return; } const float side = radius > 90 ? 160.0f : radius < 40 ? 60.0f : 75.0f, below = radius > 90 ? 130.0f : radius < 40 ? 54.0f : 78.0f; setBounds (Rectangle<float> (x - side, y - radius - 4, 2 * side, 2 * radius + below).toNearestInt()); }
+void Knob::place (float x, float y) { if (radius == 0) { setBounds (Rectangle<float> (x - 63, y - Plan::sizeR - 6, 126, 2 * Plan::sizeR + 92).toNearestInt()); return; } const float side = radius > 90 ? 160.0f : radius < 40 ? 60.0f : 75.0f, below = radius > 90 ? 130.0f : radius < 40 ? 50.0f : 78.0f; setBounds (Rectangle<float> (x - side, y - radius - 4, 2 * side, 2 * radius + below).toNearestInt()); }
 bool Knob::hitTest (int x, int y) { if (radius == 0) return std::abs (x - getWidth() / 2) < 52; const float cx = (float) getWidth() / 2, cy = radius + 4; return std::hypot ((float) x - cx, (float) y - cy) < radius + 4 || (std::abs ((float) x - cx) < radius && (float) y > cy); }
 
 void Knob::paint (juce::Graphics& g)
@@ -72,8 +72,9 @@ void Knob::paint (juce::Graphics& g)
     const bool large = radius > 90, little = radius < 40; const float x = (float) getWidth() / 2, y = radius + 4, a = juce::degreesToRadians (-135.0f + 270.0f * (float) valueToProportionOfLength (getValue())), s = std::sin (a), c = -std::cos (a), see = isEnabled() ? 1.0f : 0.45f;
     juce::Path pointer; pointer.startNewSubPath (x + s * radius * 0.52f, y + c * radius * 0.52f); pointer.lineTo (x + s * radius * 0.8f, y + c * radius * 0.8f);
     g.setColour (Colours::white.withAlpha (0.93f)); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : little ? 4.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    const float name = y + radius + (large ? 38.0f : little ? 19.0f : 30.0f), value = name + (large ? 36.0f : little ? 20.0f : 28.0f);
-    words (g, getName(), large ? 27.0f : little ? 17.0f : 21.0f, x, name, see); words (g, getTextFromValue (getValue()), large ? 22.0f : little ? 15.0f : 17.0f, x, value, see * 0.92f);
+    const float name = y + radius + (large ? 38.0f : little ? 18.0f : 30.0f), value = name + (large ? 36.0f : little ? 19.0f : 28.0f);
+    const auto number = getTextFromValue (getValue());        // nothing under a cut that cuts nothing
+    words (g, getName(), large ? 27.0f : little ? 17.0f : 21.0f, x, name, see); if (number != "Off") words (g, number, large ? 22.0f : little ? 15.0f : 17.0f, x, value, see * 0.92f);
 }
 
 Switch::Switch (Kind k, const juce::String& name, const juce::String& hint) : juce::Button (name), kind (k) { setClickingTogglesState (true); setTooltip (hint); setTitle (name); setMouseCursor (juce::MouseCursor::PointingHandCursor); }

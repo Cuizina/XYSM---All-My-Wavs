@@ -350,7 +350,7 @@ void pictures (const juce::File& folder, bool inLog)
     const auto save = [&] (ShReverbEditor& e, const juce::String& name, float scale = 1.3333f) { e.step(); auto f = folder.getChildFile (name + ".png"); f.deleteFile(); juce::FileOutputStream s (f); juce::PNGImageFormat().writeImageToStream (snapshot (e, scale), s); };
     for (int t = 0; t < 3; ++t)
     {
-        ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); save (e, juce::String (ID::roomNames[t]));
+        ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); p.choosePreset (t, 0); e.show (t); save (e, juce::String (ID::roomNames[t])); p.put (ID::of (t, ID::lowCut), 250); p.put (ID::of (t, ID::highCut), 8000); save (e, juce::String (ID::roomNames[t]) + " cut"); p.put (ID::of (t, ID::lowCut), 20); p.put (ID::of (t, ID::highCut), 20000);
         {
             // What reaches the screen has to be what was drawn: compared in a grid over the whole window, away from the words.
             const auto shown = snapshot (e, 1.3333f), drawn = juce::SoftwareImageType().convert (e.light.render (e.scene, (float) shown.getWidth() / Plan::wide));

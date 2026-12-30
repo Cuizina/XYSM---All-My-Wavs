@@ -73,10 +73,10 @@ bool Knob::hitTest (int x, int y) { if (radius == 0) return std::abs (x - getWid
 
 void Knob::paint (juce::Graphics& g)
 {
-    if (radius == 0) { const float x = (float) getWidth() / 2, y = 2 * Plan::sizeR + 6 + 38, see = isEnabled() ? 1.0f : 0.45f; words (g, getName(), 21, x, y, see); words (g, getTextFromValue (getValue()), 17, x, y + 28, see * 0.92f); return; }        // the cap itself is in the picture
-    const bool large = radius > 90, little = radius < 40; const float x = (float) getWidth() / 2, y = radius + 4, a = juce::degreesToRadians (-135.0f + 270.0f * (float) valueToProportionOfLength (getValue())), s = std::sin (a), c = -std::cos (a), see = (isEnabled() ? 1.0f : 0.45f) * nameSeen (rise);
+    if (radius == 0) { const float x = (float) getWidth() / 2, y = 2 * Plan::sizeR + 6 + 38, see = dim; words (g, getName(), 21, x, y, see); words (g, getTextFromValue (getValue()), 17, x, y + 28, see * 0.92f); return; }        // the cap itself is in the picture
+    const bool large = radius > 90, little = radius < 40; const float x = (float) getWidth() / 2, y = radius + 4, a = juce::degreesToRadians (-135.0f + 270.0f * (float) valueToProportionOfLength (getValue())), s = std::sin (a), c = -std::cos (a), see = dim * nameSeen (rise);
     juce::Path pointer; pointer.startNewSubPath (x + s * radius * 0.52f, y + c * radius * 0.52f); pointer.lineTo (x + s * radius * 0.8f, y + c * radius * 0.8f);
-    g.setColour (Colours::white.withAlpha (0.93f * markSeen (rise))); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : little ? 4.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (Colours::white.withAlpha (0.93f * dim * markSeen (rise))); g.strokePath (pointer, juce::PathStrokeType (large ? 8.0f : little ? 4.0f : 5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     const float name = y + radius + (large ? 38.0f : little ? 18.0f : 30.0f), value = name + (large ? 36.0f : little ? 19.0f : 28.0f);
     const auto number = getTextFromValue (getValue());        // nothing under a cut that cuts nothing
     words (g, getName(), large ? 27.0f : little ? 17.0f : 21.0f, x, name, see); if (number != "Off") words (g, number, large ? 22.0f : little ? 15.0f : 17.0f, x, value, see * 0.92f);
@@ -131,7 +131,7 @@ ShReverbEditor::ShReverbEditor (ShReverbProcessor& p) : AudioProcessorEditor (p)
     const char* sizes[] = { "How long the reverb lasts, from 0.1 to 1.8 seconds.", "How long the reverb lasts, from 0.6 to 15 seconds.", "How long the reverb lasts, from 2 to 30 seconds." };
     for (int i = 0; i < 3; ++i)
     {
-        auto& t = tabs[i]; t.name = ID::roomNames[i]; t.setTitle (t.name); t.setTooltip (what[i]); t.setMouseCursor (juce::MouseCursor::PointingHandCursor); t.pick = [this, i] { show (i); }; page.addAndMakeVisible (t); t.setBounds ((int) (Plan::tabX (i) - Plan::tabHalf), 28, 2 * (int) Plan::tabHalf, 56);
+        auto& t = tabs[i]; t.name = ID::roomNames[i]; t.setTitle (t.name); t.setTooltip (what[i]); t.setMouseCursor (juce::MouseCursor::PointingHandCursor); t.pick = [this, i] { pick (i); }; page.addAndMakeVisible (t); t.setBounds ((int) (Plan::tabX (i) - Plan::tabHalf), 28, 2 * (int) Plan::tabHalf, 56);
         on[i] = std::make_unique<Switch> (Switch::dot, juce::String (ID::roomNames[i]) + " On", juce::String ("Turns ") + ID::roomNames[i] + " on or off. All three can play at once."); page.addAndMakeVisible (*on[i]); on[i]->setBounds ((int) Plan::tabX (i) - 65, 40, 32, 32);
         clicks.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ID::of (i, ID::on), *on[i]));
 
@@ -219,29 +219,35 @@ void ShReverbEditor::goBack (double seconds)
     goingBack.on = any;
 }
 
-// How far the hidden ones stand out of the surface right now.
-void ShReverbEditor::lift()
+// How far the hidden ones stand out of the surface right now: High Cut, Low Cut, Drone.
+std::array<float, 3> ShReverbEditor::heights (int t)
 {
-    const int t = proc.tab; float up[3] { 1, 1, 1 };        // High Cut, Low Cut, Drone
+    std::array<float, 3> up { 1, 1, 1 };
     if (! Secret::isFound())
     {
         // One that a song already uses is there anyway, or nobody could turn it off again.
         const auto uses = [this] (const juce::String& id) { auto* p = proc.apvts.getParameter (id); return std::abs (p->getValue() - p->getDefaultValue()) > 0.001f; };
         inUse[t][0] = inUse[t][0] || uses (ID::of (t, ID::highCut)); inUse[t][1] = inUse[t][1] || uses (ID::of (t, ID::lowCut)); if (t == 2) inUse[t][2] = inUse[t][2] || uses (ID::drone);
-        for (int i = 0; i < 3; ++i) up[i] = inUse[t][i] ? 1.0f : 0.0f;
+        for (int i = 0; i < 3; ++i) up[(size_t) i] = inUse[t][i] ? 1.0f : 0.0f;
     }
-    else if (isRevealing())         // each tab the first time it's looked at
+    else if (revealing && ! risen[t])         // each tab the first time it's looked at
     {
-        const double now = clock(); if (began[t] < 0) began[t] = now; const auto s = (float) (now - began[t]);
+        const double now = clock(); if (began[t] < 0 && t == proc.tab) began[t] = now; const auto s = began[t] < 0 ? 0.0f : (float) (now - began[t]);
         const auto slowly = [s] (float from, float to) { const float x = juce::jlimit (0.0f, 1.0f, (s - from) / (to - from)); return x * x * x * (x * (x * 6 - 15) + 10); };
         const float cutsUp = slowly (0, t == 2 ? 2.7f : 3.95f), droneUp = slowly (1.3f, 3.95f);
-        for (int i = 0; i < 2; ++i) if (! inUse[t][i]) up[i] = cutsUp;
+        for (int i = 0; i < 2; ++i) if (! inUse[t][i]) up[(size_t) i] = cutsUp;
         if (! inUse[t][2]) up[2] = droneUp;
-        if (s >= revealTime) { risen[t] = true; up[0] = up[1] = up[2] = 1; }
+        if (s >= revealTime) { risen[t] = true; up = { 1, 1, 1 }; }
     }
-    for (int i = 0; i < 2; ++i) if (auto* c = cuts[t][i]; c->rise != up[i] || c->isVisible() != (up[i] > 0)) { c->rise = up[i]; c->setVisible (up[i] > 0); c->repaint(); }
+    return up;
+}
+
+void ShReverbEditor::lift()
+{
+    const int t = proc.tab; const auto up = heights (t);
+    for (int i = 0; i < 2; ++i) if (auto* c = cuts[t][i]; c->rise != up[(size_t) i] || c->isVisible() != (up[(size_t) i] > 0)) { c->rise = up[(size_t) i]; c->setVisible (c->rise > 0); c->repaint(); }
     if (t == 2) { drone->setVisible (up[2] > 0); drone->setAlpha (markSeen (up[2])); if (rise[2] != up[2]) page.repaint (droneWords()); }
-    std::copy (up, up + 3, rise);
+    std::copy (up.begin(), up.end(), rise);
 }
 
 // Nothing moves by itself, except once when the secret is found, so this only looks for what was turned, by hand or by the song. After a picture it leaves
@@ -250,17 +256,31 @@ void ShReverbEditor::timerCallback()
 {
     if (resizedAt > 0 && juce::Time::getMillisecondCounterHiRes() - resizedAt > 150) { resizedAt = 0; page.repaint(); }
     if (isShowing() && juce::Time::getMillisecondCounterHiRes() - drawnAt > (isRevealing() ? 25.0f : light.lastWork)) step();
+    // The time nobody needs: not while a knob is held, the window is being resized or the secret comes up.
+    if (isShowing() && resizedAt == 0 && ! isRevealing() && ! goingBack.on && ! isMouseButtonDownAnywhere()) prepare (8);
+}
+
+bool ShReverbEditor::prepare (double milliseconds)
+{
+    const float scale = light.scaleNow(); if (scale == 0) return false;          // its own picture first
+    for (int i = 1; i < 3; ++i) if (const int t = (proc.tab + i) % 3; ! light.ahead (sceneOf (t), scale, milliseconds)) return false;
+    return true;
+}
+
+Scene ShReverbEditor::sceneOf (int t)
+{
+    Scene s; s.tab = t; const auto up = heights (t); std::copy (up.begin(), up.end(), s.rise); s.solid = proc.value (ID::of (t, ID::on)) > 0.5f ? 0.68f : 0.0f;
+    for (int i = 0; i < Plan::dials (t); ++i) s.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
+    return s;
 }
 
 void ShReverbEditor::step()
 {
     if (stepping) return; const juce::ScopedValueSetter<bool> once (stepping, true);       // the knobs it moves back call it too
     lookForCode(); const int t = proc.tab; if (! tabs[t].front) show (t); lift();
-    const auto get = [&] (const char* what) { return proc.value (ID::of (t, what)); };
 
     // The vertical dials are part of the picture. The round knobs only turn their own pointer and number.
-    const bool isOn = get (ID::on) > 0.5f; Scene next;
-    next.tab = t; for (int i = 0; i < 3; ++i) next.rise[i] = rise[i]; next.solid = isOn ? 0.68f : 0.0f; for (int i = 0; i < Plan::dials (t); ++i) next.dial[i] = (float) dials[t][i]->valueToProportionOfLength (dials[t][i]->getValue());
+    const bool isOn = proc.value (ID::of (t, ID::on)) > 0.5f; const Scene next = sceneOf (t);
     if (! (next == scene)) 
     {
         // Drawn right here, so only what changed has to go to the screen. What the window's scale is only shows once it has been painted.
@@ -268,7 +288,7 @@ void ShReverbEditor::step()
         else { light.render (scene, scale); drawnAt = juce::Time::getMillisecondCounterHiRes(); seen.work += light.lastWork; for (const auto& c : light.changed) page.repaint (c.expanded (2).getSmallestIntegerContainer()); }
     }
 
-    for (auto& k : rooms[t].all) k->setAlpha (isOn ? 1.0f : 0.55f);
+    for (auto& k : rooms[t].all) if (const float dim = isOn ? 1.0f : 0.55f; k->dim != dim) { k->dim = dim; k->repaint(); }        // not setAlpha: that draws every knob into a picture of its own first
     if (isOn != wasOn) { wasOn = isOn; page.repaint(); }
     if (const bool d = drone->getToggleState(); d != droneWas) { droneWas = d; page.repaint(); }
     const auto ink = Plan::ink (scene.tab); for (auto* b : { duckDry.get(), duckReverbs.get() }) if (b->ink != ink) { b->ink = ink; b->repaint(); }

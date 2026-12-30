@@ -325,6 +325,34 @@ void still()
     }
 }
 
+// Another tab is there at once: its picture was made while nobody needed the time, and its knobs never stand on the old one.
+void switching()
+{
+    title ("Switching tabs");
+    const auto alike = [] (Light& one, const Scene& scene, float scale)
+    {
+        const auto flat = [&] (Light& l) { auto im = l.render (scene, scale).createCopy(); const juce::Image::BitmapData to (im, juce::Image::BitmapData::readWrite); for (auto& on : l.layers) if (! on.area.isEmpty()) { const juce::Image::BitmapData from (on.image, juce::Image::BitmapData::readOnly); for (int y = 0; y < from.height; ++y) std::memcpy (to.getPixelPointer (on.area.getX(), on.area.getY() + y), from.getLinePointer (y), (size_t) (from.width * from.pixelStride)); } return im; };
+        Light fresh; const auto x = flat (one), y = flat (fresh); const juce::Image::BitmapData a (x, juce::Image::BitmapData::readOnly), b (y, juce::Image::BitmapData::readOnly);
+        bool ok = a.width == b.width && a.height == b.height; for (int r = 0; ok && r < a.height; ++r) ok = std::memcmp (a.getLinePointer (r), b.getLinePointer (r), (size_t) (a.width * a.pixelStride)) == 0; return ok;
+    };
+    // Every way of getting there has to end in the picture that is drawn from scratch: ready, half ready, changed on the way, another size.
+    Light light; juce::Random dice (7); int same = 0; const int tries = 60; float scale = 0.6f; Scene scene; light.render (scene, scale);
+    for (int n = 0; n < tries; ++n)
+    {
+        if (n % 9 == 8) { scale = 0.4f + 0.3f * dice.nextFloat(); light.render (scene, scale); }
+        for (int steps = dice.nextInt (40); --steps >= 0;) { Scene other; other.tab = (scene.tab + 1 + dice.nextInt (2)) % 3; other.solid = dice.nextInt (8) == 0 ? 0.0f : 0.68f; for (float& d : other.dial) d = dice.nextFloat(); light.ahead (other, scale, 0.5); }
+        scene.tab = dice.nextInt (3); scene.solid = dice.nextInt (4) == 0 ? 0.0f : 0.68f; for (float& d : scene.dial) d = dice.nextFloat(); for (float& r : scene.rise) r = dice.nextInt (3) == 0 ? dice.nextFloat() : (float) dice.nextInt (2);
+        same += alike (light, scene, scale);
+    }
+    check (same == tries, juce::String (same) + " of " + juce::String (tries) + " switches end in the picture drawn from scratch");
+
+    ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); const auto draw = [&] { juce::Image im (juce::Image::ARGB, e.getWidth() * 2, e.getHeight() * 2, true, juce::SoftwareImageType()); juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (2)); e.paintEntireComponent (g, true); };
+    draw(); int turns = 0; double longest = 0; for (bool ready = false; ! ready && turns < 5000; ++turns) { const double from = juce::Time::getMillisecondCounterHiRes(); ready = e.prepare (8); longest = std::max (longest, juce::Time::getMillisecondCounterHiRes() - from); }
+    const float at = e.light.scaleNow(); check (turns < 5000 && e.light.isReady (0, at) && e.light.isReady (2, at), "the other two are made in " + juce::String (turns) + " short turns, the longest " + n1 (longest) + " ms");
+    bool together = true; double worst = 0; for (int t : { 2, 1, 0, 2, 0, 1, 2 }) { e.pick (t); together = together && e.scene.tab == t && e.light.isReady (t, at); for (auto* c : e.getChildComponent (0)->getChildren()) if (auto* knob = dynamic_cast<Knob*> (c); knob != nullptr && knob->isVisible() && knob->getName() == "Sheen") together = together && t == 2; const double from = juce::Time::getMillisecondCounterHiRes(); e.light.render (e.scene, at); worst = std::max (worst, juce::Time::getMillisecondCounterHiRes() - from); draw(); }
+    check (together, "a tab's knobs and the picture behind them change together"); check (worst < 40, "a picture that's ready takes at most " + n1 (worst) + " ms");
+}
+
 void opening()
 {
     title ("Opening");
@@ -378,6 +406,12 @@ void load()
 void turning()
 {
     title ("Turning");
+    {
+        // From the click to the whole new tab on the screen, in a real window.
+        ShReverbProcessor p; p.prepareToPlay (48000, 512); ShReverbEditor e (p); e.addToDesktop (0); e.setVisible (true); auto* messages = juce::MessageManager::getInstance(); const auto clicked = [&] (int t) { const double from = juce::Time::getMillisecondCounterHiRes(); const int was = e.seen.paints; e.pick (t); while (e.seen.paints == was && juce::Time::getMillisecondCounterHiRes() - from < 2000) messages->runDispatchLoopUntil (1); return juce::Time::getMillisecondCounterHiRes() - from; };
+        messages->runDispatchLoopUntil (30); std::cout << "     right after opening, Sheen after " << n1 (clicked (2)) << " ms" << std::endl; const double from = juce::Time::getMillisecondCounterHiRes(); while (! e.prepare (0.01) && juce::Time::getMillisecondCounterHiRes() - from < 9000) messages->runDispatchLoopUntil (5); std::cout << "     everything ready after " << n1 (juce::Time::getMillisecondCounterHiRes() - from) << " ms" << std::endl;
+        double worst = 0; for (int t : { 1, 2, 1, 0, 1, 2, 0, 2 }) { const double took = clicked (t); worst = std::max (worst, took); std::cout << "     " << ID::roomNames[t] << " after " << n1 (took) << " ms" << std::endl; messages->runDispatchLoopUntil (60); } check (worst < 120, "every tab is there at once");
+    }
     auto* loop = juce::MessageManager::getInstance(); const auto now = [] { return juce::Time::getMillisecondCounterHiRes(); };
     for (int width : { ShReverbEditor::usual, 1700 })
         for (int t = 0; t < 3; ++t)
@@ -488,12 +522,12 @@ int main (int argc, char** argv)
     struct Tidy { ~Tidy() { Secret::folder().deleteRecursively(); } } tidy;
     if (argc > 1 && juce::String (argv[1]) == "width") { delayAndWidth(); widths(); }
     else if (argc > 1 && juce::String (argv[1]) == "cuts") { colours(); cuts(); }
-    else if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); secret(); windows(); }
+    else if (argc > 1 && juce::String (argv[1]) == "windows") { opening(); still(); switching(); secret(); windows(); }
     else if (argc > 1 && juce::String (argv[1]) == "color") colours();
     else if (argc > 1 && juce::String (argv[1]) == "turning") turning();
     else if (argc > 2 && juce::String (argv[1]) == "film") film (juce::File (argv[2]));
     else if (argc > 1) pictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]), argc > 2);
-    else { dry(); lengths(); delayAndWidth(); widths(); colours(); cuts(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); secret(); windows(); load(); }
+    else { dry(); lengths(); delayAndWidth(); widths(); colours(); cuts(); presetsPlay(); ducking(); presence(); droning(); hosts(); opening(); still(); switching(); secret(); windows(); load(); }
     std::cout << "\n" << (failed == 0 ? juce::String ("All good.") : juce::String (failed) + " failed.") << std::endl;
     return failed == 0 ? 0 : 1;
 }

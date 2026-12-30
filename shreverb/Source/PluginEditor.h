@@ -22,7 +22,7 @@ struct Knob : juce::Slider
     void paint (juce::Graphics&) override;
     bool hitTest (int x, int y) override;
     void place (float centreX, float centreY);
-    const float radius; float rise = 1;         // how far it has come out of the surface
+    const float radius; float rise = 1, dim = 1;         // how far it has come out of the surface, and less than 1 while its reverb is off
 };
 
 // Anything that is on or off: the three dots on the tabs, Dry, Drone and what Duck listens to.
@@ -46,6 +46,8 @@ public:
     void resized() override;
 
     void show (int tab);
+    void pick (int tab) { show (tab); step(); }      // the knobs and the picture behind them change together
+    bool prepare (double milliseconds);         // the other tabs' pictures, so they're there the moment they're picked. True once they are
     void step();        // brings the picture up to date. Public for the tests
 
     ShReverbProcessor& proc;
@@ -70,7 +72,7 @@ private:
     struct { bool on = false; double since = 0; CodeWatcher::Values home {}, last {}; std::array<bool, CodeWatcher::size> held {}; } goingBack;
     juce::RangedAudioParameter* codeKnob (size_t i) const { return proc.apvts.getParameter (ID::of ((int) i / 2, i % 2 == 0 ? ID::size : ID::mix)); }
     CodeWatcher::Values codeValues() const { CodeWatcher::Values v; for (size_t i = 0; i < v.size(); ++i) v[i] = codeKnob (i)->getValue(); return v; }
-    void lookForCode(); void goBack (double seconds); void lift();
+    void lookForCode(); void goBack (double seconds); void lift(); std::array<float, 3> heights (int tab); Scene sceneOf (int tab);
     void follow (juce::Component&);
     juce::ParameterID idOf (const juce::String& s) const { return { s, 1 }; }
 

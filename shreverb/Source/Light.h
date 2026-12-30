@@ -44,44 +44,67 @@ namespace Plan          // of the window, 1500 by 940
     juce::Colour ink (int tab);             // for words on white
 }
 
-class Light
+// One tab's picture and all it's made from. The three are kept side by side, so switching tabs only has to show another one.
+struct Sheet
+{
+    struct Layer { juce::Image image; juce::Rectangle<int> area; } layers[2];         // around the dials and the cuts, and around Drone
+
+protected:
+    struct Shape { juce::Rectangle<int> area; std::vector<float> part; };           // one knob, `parts` numbers a pixel
+    enum Stage { empty, ground, rest, light, rows, done };          // how far it has got
+    float k = 0; int w = 0, h = 0, stripRows = 0, stage = empty, row = 0;
+    juce::Image picture; Scene drawn;
+    std::vector<float> sun, sky, strip;             // how much of each light every pixel sends back
+    Shape shapes[14], feet[3]; float dialAt[3] { -1, -1, -1 }, riseAt[3] { -1, -1, -1 };      // feet: the dim ring where a riser meets the surface
+};
+
+class Light : public Sheet
 {
 public:
     Light();
     // The picture at this many pixels per unit of the plan. Only redone when something else is shown. What moves (the vertical dials, and
     // once the hidden knobs) only changes two small pictures that lie on top: a system that keeps its own copy then has little to copy again.
     const juce::Image& render (const Scene&, float scale);
-    struct Layer { juce::Image image; juce::Rectangle<int> area; } layers[2];         // around the dials and the cuts, and around Drone
+    // Gets another tab's picture ready, a few milliseconds at a time while nobody needs the time. True once there's nothing left to do.
+    bool ahead (const Scene&, float scale, double milliseconds);
+    bool isReady (int tab, float scale) const { const Sheet& s = tab == open ? *this : kept[tab]; return stageOf (s) == done && scaleOf (s) == scale; }
     float lastWork = 0;         // ms
-    float scaleNow() const { return ready ? k : 0; }
+    float scaleNow() const { return stage == done ? k : 0; }
     std::vector<juce::Rectangle<float>> changed;      // what the last new picture changed, in units of the plan
 
 private:
     struct Form { float wide, high; bool square; };            // half its size
     struct Knob { float x, y; Form form; bool clear = false; };       // clear: you can see through it
-    struct Shape { juce::Rectangle<int> area; std::vector<float> part; };           // one knob, `parts` numbers a pixel
     struct Cast { float x, y; Form form; float length, dark = 1; };
     static constexpr int parts = 10, cell = 4, margin = 40, grainSize = 512;
 
     void layOut (float scale);
-    void bake (int tab);
+    void layGround (float scale);
+    void bake (int from, int to);
+    bool bakeRest (int turn);         // true after the last
+    void turnTo (int tab);
+    bool make (const Scene&, float scale, double until);
+    void draw (const Scene&, const Scene& old, bool some, int from, int to);
+    void lift();
+    static int stageOf (const Sheet& s) { return s.*(&Light::stage); }
+    static float scaleOf (const Sheet& s) { return s.*(&Light::k); }
+    std::vector<Knob> knobsOf (int tab) const;
     void bakeKnob (Shape&, const Knob&) const;
-    struct Foot { juce::Rectangle<int> area; std::vector<float> part; } feet[3]; float riseAt[3] { -1, -1, -1 };      // the dim ring where a riser meets the surface
     void leaves();
-    void glow (float length);
+    bool glow (int from, int to);         // true once it is all there
     struct Reach { int from, to; };
     Reach reach (const Cast&, float y, float dx, float dy) const;       // the pixels of a row it can touch
     void shade (std::vector<float>& mask, int row, const Cast*, int count, int from, int to) const;
     static float distance (const Form&, float x, float y);
 
-    float k = 0; int w = 0, h = 0, baked = -1, stripRows = 0;
-    juce::Image picture; Scene drawn; bool ready = false;
+    Sheet kept[3]; int open = 0;            // the open one lies in this object itself, its place here is empty
+    float laid = 0;             // the scale the surface below was made for
+    std::vector<float> stains; int cw = 0, ch = 0;
     std::vector<float> grain, relief; std::vector<juce::uint8> dust;       // a tile of the surface: height, slope towards the light, and dither
-    std::vector<float> sun, sky, strip;             // how much of each light every pixel sends back
     std::vector<float> dapple;                      // what the leaves let through, on a coarse grid
     int gw = 0, gh = 0;
     std::vector<float> beams, ribbon; int bw = 0, bh = 0; juce::Rectangle<int> beamArea; std::vector<float> gloss;
-    Shape shapes[14]; float dialAt[3] { -1, -1, -1 }; std::vector<uint16_t> film;
+    std::vector<uint16_t> film;
     std::vector<int> leafAt; std::vector<float> leafPart;
-    float dirX = 1, dirY = 0, soft = 0.01f;
+    float dirX, dirY, soft = 0.01f;
 };

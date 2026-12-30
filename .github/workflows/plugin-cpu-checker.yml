@@ -10,8 +10,13 @@ permissions:
   contents: read
 jobs:
   mac:
-    name: Mac app and installer
-    runs-on: macos-15-intel
+    # The app is the same from either: both kinds are asked for because the wait for one can be long.
+    name: Mac app and installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -40,7 +45,7 @@ jobs:
           pkgutil --payload-files "upload/Plugin CPU Checker Installer.pkg" | head
       - uses: actions/upload-artifact@v4
         with:
-          name: Plugin-CPU-Checker-Mac
+          name: Plugin-CPU-Checker-Mac-${{ matrix.os }}
           path: upload
       - uses: actions/checkout@v4
         with:
@@ -48,7 +53,7 @@ jobs:
           path: plugin
       - name: Measure a real Audio Unit with a window
         run: |
-          cmake -S plugin/shreverb -B b2 -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DFETCHCONTENT_SOURCE_DIR_JUCE="$PWD/build/_deps/juce-src" > log.txt
+          cmake -S plugin/shreverb -B b2 -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=$(uname -m)" -DFETCHCONTENT_SOURCE_DIR_JUCE="$PWD/build/_deps/juce-src" > log.txt
           cmake --build b2 --target ShReverb_AU -j4 > log.txt || (tail -50 log.txt; false)
           codesign --force --deep --sign - b2/ShReverb_artefacts/Release/AU/ShReverb.component
           mkdir -p ~/Library/Audio/Plug-Ins/Components

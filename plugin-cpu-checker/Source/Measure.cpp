@@ -92,9 +92,10 @@ std::unique_ptr<juce::AudioPluginInstance> load (const Job& job, juce::String& e
 
 struct Shown : juce::DocumentWindow
 {
-    Shown (juce::AudioProcessor& p, const juce::String& title, std::function<void()> closed) : DocumentWindow (title, juce::Colour (0xff031524), DocumentWindow::closeButton), onClose (std::move (closed))
+    Shown (juce::AudioProcessor& p, const juce::String& title, std::function<void()> closed, bool onTop = false) : DocumentWindow (title, juce::Colour (0xff031524), DocumentWindow::closeButton), onClose (std::move (closed))
     {
-        setUsingNativeTitleBar (true); auto* editor = p.createEditorAndMakeActive(); if (editor == nullptr) editor = new juce::GenericAudioProcessorEditor (p);
+        setUsingNativeTitleBar (true); setAlwaysOnTop (onTop);        // before the editor goes in, since it can remake the window
+        auto* editor = p.createEditorAndMakeActive(); if (editor == nullptr) editor = new juce::GenericAudioProcessorEditor (p);
         setContentOwned (editor, true); setResizable (editor->isResizable(), false); centreWithSize (getWidth(), getHeight()); setVisible (true); toFront (true);
     }
     ~Shown() override { clearContentComponent(); }
@@ -168,7 +169,7 @@ struct Meter : juce::Thread
         const auto closed = paced (2.5); result.live = closed.call;
         if (job.setup.window)
         {
-            if (! onMessageThread ([this] { shown = std::make_unique<Shown> (*plugin, "Testing " + plugin->getName(), [] {}); shown->setAlwaysOnTop (true); })) return;
+            if (! onMessageThread ([this] { shown = std::make_unique<Shown> (*plugin, "Testing " + plugin->getName(), [] {}, true); })) return;
             paced (1.2);        // the first picture is always extra work
             result.drawing = juce::jmax (0.0, paced (3).others - closed.others);
             if (! onMessageThread ([this] { shown = nullptr; })) return;

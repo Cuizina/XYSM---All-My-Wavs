@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(FkrUpr VERSION 1.0.0 LANGUAGES C CXX)
+project(FkrUpr VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,7 +47,11 @@ juce_add_plugin(FkrUpr
     VST3_CATEGORIES Fx Distortion Spatial
     HARDENED_RUNTIME_ENABLED TRUE)
 
-juce_add_binary_data(FkrUprAssets SOURCES Resources/design.png)
+juce_add_binary_data(FkrUprAssets SOURCES
+    Resources/panel.png Resources/knobs.png Resources/labels.png
+    Resources/formant.png Resources/thumb.png
+    Resources/clean.png Resources/wipe.png Resources/wipe2.png
+    Resources/bar.png Resources/bartext.png Resources/check.png Resources/checkgreen.png)
 
 target_sources(FkrUpr PRIVATE
     Source/PluginProcessor.cpp

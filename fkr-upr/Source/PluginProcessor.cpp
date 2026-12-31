@@ -1,5 +1,16 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Secret.h"
+
+namespace
+{
+    // Hosts list every parameter by name, so Formant keeps its name to itself until it's found.
+    struct HiddenParameter : juce::AudioParameterFloat
+    {
+        using AudioParameterFloat::AudioParameterFloat;
+        juce::String getName (int length) const override { return Secret::isFound() ? AudioParameterFloat::getName (length) : juce::String ("???"); }
+    };
+}
 
 FkrUprProcessor::FkrUprProcessor()
     : AudioProcessor (BusesProperties()
@@ -10,6 +21,8 @@ FkrUprProcessor::FkrUprProcessor()
     layersParam = apvts.getRawParameterValue (ParamIDs::layers);
     driveParam  = apvts.getRawParameterValue (ParamIDs::drive);
     widthParam  = apvts.getRawParameterValue (ParamIDs::width);
+    formantParam = apvts.getRawParameterValue (ParamIDs::formant);
+    formantFound = Secret::isFound();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout FkrUprProcessor::createLayout()
@@ -25,6 +38,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout FkrUprProcessor::createLayou
                                                              juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { ParamIDs::width, 1 }, "Width",
                                                              juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
+
+    // Left = deeper, right = smaller, middle = untouched. Up to 7 semitones at either end.
+    auto body = juce::AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int)
+                    {
+                        const int p = juce::roundToInt (v * 100.0f);
+                        return p == 0 ? juce::String ("Normal") : (p < 0 ? "Deeper " : "Smaller ") + juce::String (std::abs (p)) + "%";
+                    })
+                    .withValueFromStringFunction ([] (const juce::String& s)
+                    {
+                        const float v = s.retainCharacters ("0123456789.").getFloatValue() / 100.0f;
+                        const bool isDeep = s.containsIgnoreCase ("deep") || s.trimStart().startsWithChar ('-');
+                        return juce::jlimit (-1.0f, 1.0f, isDeep ? -v : v);
+                    });
+    layout.add (std::make_unique<HiddenParameter> (juce::ParameterID { ParamIDs::formant, 1 }, "Formant",
+                                                   juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f, body));
     return layout;
 }
 
@@ -58,7 +87,69 @@ void FkrUprProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     width.prepare (sampleRate);
     outputTrimDb.reset (sampleRate, 0.05);
     outputTrimDb.setCurrentAndTargetValue (outputTrimFor (layersParam->load(), driveParam->load()));
-    setLatencySamples (drive.getLatencySamples());
+
+    formant.prepare (sampleRate);
+    for (auto& d : formantDelay)
+        d.assign ((size_t) formant.latency(), 0.0f);
+    formantDelayPos = 0;
+    formantFound = formantFound.load() || Secret::isFound();
+    formantOn = formantFound ? 1.0f : 0.0f;
+    formantOnStep = (float) (1.0 / (0.02 * sampleRate));
+    setLatencySamples (latencyNow());
+}
+
+int FkrUprProcessor::latencyNow() const
+{
+    return drive.getLatencySamples() + (formantFound.load() ? formant.latency() : 0);
+}
+
+void FkrUprProcessor::setFormantFound()
+{
+    Secret::setFound();
+    if (! formantFound.exchange (true))
+    {
+        setLatencySamples (latencyNow());
+        updateHostDisplay (ChangeDetails().withParameterInfoChanged (true));
+    }
+}
+
+// Formant comes first. Once found, the whole sound runs ~21 ms later (reported to the host)
+// whether or not the slider is moved, so nothing jumps when it is. Just after it is found,
+// the later sound is faded in over 20 ms.
+void FkrUprProcessor::processFormant (float* left, float* right, int numSamples)
+{
+    const float target = formantFound.load() ? 1.0f : 0.0f;
+    const int size = (int) formantDelay[0].size();
+    if (target == 0.0f && formantOn == 0.0f)
+    {
+        // Not found yet: keep the later copy ready so finding it doesn't leave a gap.
+        for (int n = 0; n < numSamples; ++n)
+        {
+            formantDelay[0][(size_t) formantDelayPos] = left[n];
+            formantDelay[1][(size_t) formantDelayPos] = right[n];
+            if (++formantDelayPos >= size) formantDelayPos = 0;
+        }
+        return;
+    }
+
+    formant.setAmount (target > 0.0f ? formantParam->load() : 0.0f);
+
+    for (int n = 0; n < numSamples; ++n)
+    {
+        const float inL = left[n], inR = right[n];
+        float plain[2] = { formantDelay[0][(size_t) formantDelayPos], formantDelay[1][(size_t) formantDelayPos] };
+        const float ahead[2] = { inL, inR };
+        formantDelay[0][(size_t) formantDelayPos] = inL;
+        formantDelay[1][(size_t) formantDelayPos] = inR;
+        if (++formantDelayPos >= size) formantDelayPos = 0;
+
+        formant.process (plain, ahead);
+
+        if (formantOn != target)
+            formantOn = target > formantOn ? juce::jmin (target, formantOn + formantOnStep) : juce::jmax (target, formantOn - formantOnStep);
+        left[n]  = inL + formantOn * (plain[0] - inL);
+        right[n] = inR + formantOn * (plain[1] - inR);
+    }
 }
 
 void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -92,6 +183,7 @@ void FkrUprProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const int n = juce::jmin (preparedBlockSize, numSamples - start);
         float* chans[2] = { work.getWritePointer (0) + start, work.getWritePointer (1) + start };
 
+        processFormant (chans[0], chans[1], n);
         layers.process (chans[0], chans[1], n);
         juce::AudioBuffer<float> view (chans, 2, n);
         drive.process (view, n);
@@ -130,7 +222,8 @@ void FkrUprProcessor::setCurrentProgram (int index)
     const auto& p = factoryPresets[index];
     const std::pair<const char*, float> values[] = { { ParamIDs::layers, p.layers },
                                                      { ParamIDs::drive,  p.drive },
-                                                     { ParamIDs::width,  p.width } };
+                                                     { ParamIDs::width,  p.width },
+                                                     { ParamIDs::formant, 0.0f } };
     for (const auto& [id, value] : values)
         if (auto* param = apvts.getParameter (id))
         {
@@ -150,7 +243,8 @@ bool FkrUprProcessor::presetIsModified() const
     const auto& p = factoryPresets[juce::jlimit (0, numFactoryPresets - 1, currentPreset.load())];
     return std::abs (layersParam->load() - p.layers) > 0.005f
         || std::abs (driveParam->load()  - p.drive)  > 0.005f
-        || std::abs (widthParam->load()  - p.width)  > 0.005f;
+        || std::abs (widthParam->load()  - p.width)  > 0.005f
+        || std::abs (formantParam->load()) > 0.005f;
 }
 
 void FkrUprProcessor::getStateInformation (juce::MemoryBlock& destData)

@@ -9,11 +9,19 @@ AU + VST3 for Mac, VST3 for Windows. Works in Logic Pro and Ableton Live.
 | Drive | baby blue | Warm, lopsided tube saturation that turns into firmer, gritty clipping toward the top. 4x oversampled, level-compensated. |
 | Width | neon green | Mid/side widener: lifts the side above ~160 Hz and adds a decorrelated "stereoize" signal to the side only. The mono sum never changes. |
 
-Signal order: Layers > Drive > Width. All knobs at 0 is clean.
+Signal order: (Formant) > Layers > Drive > Width. All knobs at 0 is clean.
 
-The face is the original artwork (`Resources/design.png`). As a knob turns, its
-ring lights up in its colour and the spray-paint logo above it takes on that
-colour, blending where zones meet.
+Formant (1.1) is hidden until it is found. Once found it shifts the whole sound's
+formants before everything else: left is deeper, right is smaller, up to 7 semitones,
+the middle leaves it alone. From then on the plug-in reports about 21 ms of delay to
+the host. Finding it plays a short silent scene. Found is remembered in
+`~/Library/Application Support/All My Wavs/Fkr Upr/found` (Mac) or
+`%APPDATA%\All My Wavs\Fkr Upr\found` (Windows); delete it to hide Formant again.
+
+The face is built from the original artwork (`Resources/design.png`) by
+`tools/prepare-formant-art.py`, which also makes the scene's pictures. As a knob
+turns, its ring lights up in its colour and the spray-paint logo above it takes on
+that colour, blending where zones meet.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

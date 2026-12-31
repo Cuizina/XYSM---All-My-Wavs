@@ -4,12 +4,14 @@
 #include "dsp/Layers.h"
 #include "dsp/Drive.h"
 #include "dsp/Width.h"
+#include "dsp/Formant.h"
 
 namespace ParamIDs
 {
     inline constexpr const char* layers = "layers";
     inline constexpr const char* drive  = "drive";
     inline constexpr const char* width  = "width";
+    inline constexpr const char* formant = "formant";   // hidden until the code is found
 }
 
 struct FactoryPreset
@@ -57,6 +59,12 @@ public:
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
 
+    // Formant: hidden until the secret code is found on this computer. Once found it works
+    // on the whole sound first, before Layers, Drive and Width, and the plug-in reports
+    // the extra ~21 ms it needs to the host.
+    bool formantIsFound() const { return formantFound.load(); }
+    void setFormantFound();
+
     // True when the knobs no longer match the chosen preset.
     bool presetIsModified() const;
     void changeProgramName (int, const juce::String&) override {}
@@ -73,6 +81,11 @@ private:
     std::atomic<float>* layersParam = nullptr;
     std::atomic<float>* driveParam  = nullptr;
     std::atomic<float>* widthParam  = nullptr;
+    std::atomic<float>* formantParam = nullptr;
+    std::atomic<bool> formantFound { false };
+
+    void processFormant (float* left, float* right, int numSamples);
+    int latencyNow() const;
 
     std::atomic<int> currentPreset { 0 };
 
@@ -81,6 +94,10 @@ private:
     Layers layers;
     Drive drive;
     Width width;
+    Formant formant;
+    std::vector<float> formantDelay[2];
+    int formantDelayPos = 0;
+    float formantOn = 0.0f, formantOnStep = 0.001f;
     juce::SmoothedValue<float> outputTrimDb;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FkrUprProcessor)

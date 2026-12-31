@@ -73,8 +73,8 @@ struct App : juce::JUCEApplication, juce::Thread
            #endif
             window = std::make_unique<Window> (e); if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) scale = d->scale;
         });
-        paced (2); std::cout << "OPEN" << std::endl; const int before = count.n; double mainly = 0; ui ([&] { mainly = -mine(); }); const double open = paced (8); ui ([&] { mainly += mine(); }); const int pictures = count.n - before;
-        std::cout << "RESULT " << words.joinIntoString (" ") << ": window +" << juce::String (open - closed, 1) << "% of a core (closed " << juce::String (closed, 1) << "%, " << juce::String (pictures / 8.0, 1) << " pictures a second, " << juce::String (mainly * 1000 / juce::jmax (1, pictures), 1) << " ms of the window's own thread for each, screen scale " << scale << ")" << std::endl;
+        paced (2); std::cout << "OPEN" << std::endl; const int before = count.n; double mainly = 0; ui ([&] { mainly = -mine(); }); const double open = paced (5); ui ([&] { mainly += mine(); }); const int pictures = count.n - before;
+        std::cout << "RESULT " << words.joinIntoString (" ") << ": window +" << juce::String (open - closed, 1) << "% of a core (closed " << juce::String (closed, 1) << "%, " << juce::String (pictures / 5.0, 1) << " pictures a second, " << juce::String (mainly * 1000 / juce::jmax (1, pictures), 1) << " ms of the window's own thread for each, screen scale " << scale << ")" << std::endl;
         ui ([&] { if (auto* p = count.getParentComponent()) p->removeChildComponent (&count); window = nullptr; }); juce::MessageManager::callAsync ([] { quit(); });
     }
     void draw (const juce::File& folder)

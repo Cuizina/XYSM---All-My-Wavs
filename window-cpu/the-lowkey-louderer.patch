@@ -1,6 +1,6 @@
 diff -ruN code/old/the-lowkey-louderer/Source/PluginEditor.cpp n/the-lowkey-louderer/Source/PluginEditor.cpp
 --- a/the-lowkey-louderer/Source/PluginEditor.cpp	2026-12-27 08:45:32.000000000 +0000
-+++ b/the-lowkey-louderer/Source/PluginEditor.cpp	2026-12-31 09:19:35.417643438 +0000
++++ b/the-lowkey-louderer/Source/PluginEditor.cpp	2026-12-31 09:40:38.320236645 +0000
 @@ -383,87 +383,61 @@
      g.setColour (Look::quiet); g.setFont (Look::font (10.4f)); g.drawText (which == 0 ? "AMOUNT" : "GAIN", middle - 34, 636, 68, 20, Align::centred, false);
  
@@ -210,14 +210,17 @@ diff -ruN code/old/the-lowkey-louderer/Source/PluginEditor.cpp n/the-lowkey-loud
  }
  
  //==============================================================================
-@@ -582,6 +595,7 @@
+@@ -582,8 +595,9 @@
  {
      setLookAndFeel (&*look);
      addAndMakeVisible (page); page.setSize (designWidth, designHeight);
-+    page.setOpaque (true); page.setBufferedToImage (true);      // a Mac asks for one big box around everything that moved, and this has the rest of it ready
++    setOpaque (true); setBufferedToImage (true);      // a Mac asks for one big box around everything that moved, and this has the rest of it ready
      page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setInterceptsMouseClicks (false, false);
-     backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
+-    backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
++    backdrop.setCachedComponentImage (new Kept (backdrop)); backdrop.setOpaque (true);
      for (auto* s : { &limit, &lift }) page.addAndMakeVisible (s);
+     for (auto* s : { &limit, &lift }) page.addAndMakeVisible (s->head);
+     page.addAndMakeVisible (feel); page.addAndMakeVisible (liftInfo);
 diff -ruN code/old/the-lowkey-louderer/Source/PluginEditor.h n/the-lowkey-louderer/Source/PluginEditor.h
 --- a/the-lowkey-louderer/Source/PluginEditor.h	2026-12-27 08:45:32.000000000 +0000
 +++ b/the-lowkey-louderer/Source/PluginEditor.h	2026-12-31 09:19:35.417998556 +0000
@@ -253,8 +256,8 @@ diff -ruN code/old/the-lowkey-louderer/Source/PluginEditor.h n/the-lowkey-louder
  
 diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Source/Quick.h
 --- a/the-lowkey-louderer/Source/Quick.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/the-lowkey-louderer/Source/Quick.h	2026-12-31 09:20:52.198850518 +0000
-@@ -0,0 +1,146 @@
++++ b/the-lowkey-louderer/Source/Quick.h	2026-12-31 09:40:38.319024764 +0000
+@@ -0,0 +1,187 @@
 +#pragma once
 +#include <juce_gui_basics/juce_gui_basics.h>
 +
@@ -289,7 +292,7 @@ diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Sour
 +
 +    //============================================================================== the moving part
 +    // The edge of a shape: a height for every quarter of a column.
-+    struct Edge { std::vector<float> at[4]; float high = 0, low = 0; };
++    struct Edge { std::vector<float> at[4]; float high = 0, low = 0; std::vector<std::pair<float, float>> part; };      // part: its highest and lowest point, 16 columns at a time
 +    // Points `step` apart from left to right, from `start` on, in pixels. The first point reaches back to the left side.
 +    // Backwards: from right to left, with `start` counted from the right.
 +    template <class Height> void trace (Edge& e, float start, float step, int count, Height height, bool backwards = false) const
@@ -304,6 +307,12 @@ diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Sour
 +                float t = ((float) x + from) * each; int i = juce::jlimit (0, count - 2, (int) t); t = i == 0 ? ((float) x + from + start - first) * stretch : t - (float) i;
 +                const float y = points[(size_t) i] + (points[(size_t) i + 1] - points[(size_t) i]) * juce::jlimit (0.0f, 1.0f, t); to[backwards ? w - 1 - x : x] = y; e.high = std::min (e.high, y); e.low = std::max (e.low, y);
 +            }
++        }
++        e.part.resize ((size_t) blocks());
++        for (int b = 0; b < blocks(); ++b)
++        {
++            float high = 1e9f, low = -1e9f; for (auto& at : e.at) for (int x = b * 16, end = std::min (w, x + 16); x < end; ++x) { high = std::min (high, at[(size_t) x]); low = std::max (low, at[(size_t) x]); }
++            e.part[(size_t) b] = { high, low };
 +        }
 +    }
 +    // One color for every row.
@@ -320,33 +329,47 @@ diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Sour
 +        {
 +            const float part = std::min (to, (float) y + 1) - std::max (from, (float) y); auto* p = row (now, y); const auto colour = colours[(size_t) y];
 +            const bool whole = above ? (float) y + 1 <= e.high : (float) y >= e.low;
-+            if (whole) { bar (y, part * alpha, colour); continue; }
++            if (whole) { bar (y, part * alpha, colour, 0, w); continue; }
 +            // Rows at the ends of the range: `part` of them at most.
 +            const float down = above ? -1.0f : 1.0f, base = above ? (float) -y : (float) y + 1, scale = 64 * alpha;
-+            const juce::uint32 rb = colour & 0xff00ff, ag = (colour >> 8) & 0xff00ff; const float most = part;
-+            for (int x = 0; x < w; ++x)
++            const juce::uint32 rb = colour & 0xff00ff, ag = (colour >> 8) & 0xff00ff; const float most = part; int full = 0;
++            for (int i = 0; i <= blocks(); ++i)
 +            {
-+                const auto cover = [=] (float v) { const float in = base - down * v; return in < 0 ? 0.0f : in > most ? most : in; };
-+                const auto n = (juce::uint32) (int) ((cover (a[x]) + cover (b[x]) + cover (c[x]) + cover (d[x])) * scale + 0.5f);
-+                p[x] = blend (p[x], rb, ag, n);
++                const int x0 = i * 16, x1 = std::min (w, x0 + 16); const auto edge = i < blocks() ? e.part[(size_t) i] : std::pair<float, float> (0, 0);
++                if (i < blocks() && (above ? (float) y + 1 <= edge.first : (float) y >= edge.second)) continue;       // all of it is inside
++                bar (y, part * alpha, colour, full, std::min (x0, w)); full = x1;
++                if (i == blocks() || (above ? (float) y >= edge.second : (float) y + 1 <= edge.first)) continue;        // none of it is
++                for (int x = x0; x < x1; ++x)
++                {
++                    const auto cover = [=] (float v) { const float in = base - down * v; return in < 0 ? 0.0f : in > most ? most : in; };
++                    const auto n = (juce::uint32) (int) ((cover (a[x]) + cover (b[x]) + cover (c[x]) + cover (d[x])) * scale + 0.5f);
++                    p[x] = blend (p[x], rb, ag, n);
++                }
 +            }
 +        }
 +    }
 +    void line (float from, float to, juce::Colour c)       // straight across
-+    { for (int y = std::max (0, (int) std::floor (from)), end = std::min (h, (int) std::ceil (to)); y < end; ++y) bar (y, (std::min (to, (float) y + 1) - std::max (from, (float) y)) * c.getFloatAlpha(), c.withAlpha (1.0f).getARGB()); }
++    { for (int y = std::max (0, (int) std::floor (from)), end = std::min (h, (int) std::ceil (to)); y < end; ++y) bar (y, (std::min (to, (float) y + 1) - std::max (from, (float) y)) * c.getFloatAlpha(), c.withAlpha (1.0f).getARGB(), 0, w); }
 +
 +    // A line through points that go from left to right, drawn several times: the widest first.
 +    struct Stroke { float wide; juce::Colour colour; };
 +    void stroke (const std::vector<juce::Point<float>>& p, std::initializer_list<Stroke> strokes)
 +    {
-+        const float reach = strokes.begin()->wide * 0.5f + 0.5f; float high = 1e9f, low = -1e9f; for (auto& a : p) { high = std::min (high, a.y); low = std::max (low, a.y); }
-+        const int first = juce::jlimit (0, h, (int) std::floor (high - reach)), last = juce::jlimit (first, h, (int) std::ceil (low + reach));
-+        far.resize ((size_t) (w * h)); std::fill (far.begin() + first * w, far.begin() + last * w, 1e6f);        // how far every pixel is from the line, squared
++        // Only the rows near the line are looked at, 16 columns at a time.
++        const float reach = strokes.begin()->wide * 0.5f + 0.5f; near.assign ((size_t) blocks(), { h, 0 }); far.resize ((size_t) (w * h));        // far: how far every pixel is from the line, squared
++        const auto rowsOf = [&] (juce::Point<float> a, juce::Point<float> z) { return std::pair<int, int> (juce::jlimit (0, h, (int) std::floor (std::min (a.y, z.y) - reach)), juce::jlimit (0, h, (int) std::ceil (std::max (a.y, z.y) + reach))); };
++        const auto columnsOf = [&] (juce::Point<float> a, juce::Point<float> z) { return std::pair<int, int> (juce::jlimit (0, w, (int) std::floor (a.x - reach)), juce::jlimit (0, w, (int) std::ceil (z.x + reach))); };
++        for (size_t i = 0; i + 1 < p.size(); ++i)
++        {
++            const auto y = rowsOf (p[i], p[i + 1]), x = columnsOf (p[i], p[i + 1]); if (x.first >= x.second || y.first >= y.second) continue;
++            for (int b = x.first / 16; b <= (x.second - 1) / 16; ++b) { auto& n = near[(size_t) b]; n = { std::min (n.first, y.first), std::max (n.second, y.second) }; }
++        }
++        for (int b = 0; b < blocks(); ++b) for (int y = near[(size_t) b].first; y < near[(size_t) b].second; ++y) { auto* o = far.data() + (size_t) y * (size_t) w; std::fill (o + b * 16, o + std::min (w, b * 16 + 16), 1e6f); }
 +        for (size_t i = 0; i + 1 < p.size(); ++i)
 +        {
 +            const auto a = p[i], d = p[i + 1] - a; const float inv = 1 / std::max (1e-6f, d.x * d.x + d.y * d.y);
-+            const int x0 = juce::jlimit (0, w, (int) std::floor (a.x - reach)), x1 = juce::jlimit (0, w, (int) std::ceil (p[i + 1].x + reach));
-+            for (int y = std::max (first, (int) std::floor (std::min (a.y, a.y + d.y) - reach)), end = std::min (last, (int) std::ceil (std::max (a.y, a.y + d.y) + reach)); y < end; ++y)
++            const auto rows = rowsOf (a, p[i + 1]), columns = columnsOf (a, p[i + 1]); const int x0 = columns.first, x1 = columns.second;
++            for (int y = rows.first; y < rows.second; ++y)
 +            {
 +                auto* o = far.data() + (size_t) y * (size_t) w; const float dy = (float) y + 0.5f - a.y;
 +                for (int x = x0; x < x1; ++x) { const float dx = (float) x + 0.5f - a.x; float u = (dx * d.x + dy * d.y) * inv; u = u < 0 ? 0.0f : u > 1 ? 1.0f : u; const float ex = dx - u * d.x, ey = dy - u * d.y, e = ex * ex + ey * ey; o[x] = e < o[x] ? e : o[x]; }
@@ -355,10 +378,12 @@ diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Sour
 +        for (const auto& s : strokes)
 +        {
 +            const float half = s.wide * 0.5f + 0.5f, most = std::min (1.0f, s.wide), scale = 256 * s.colour.getFloatAlpha(); const auto c = s.colour.getARGB() | 0xff000000u; const juce::uint32 rb = c & 0xff00ff, ag = (c >> 8) & 0xff00ff;
-+            for (int y = first; y < last; ++y)
++            const float past = half * half;
++            for (int b = 0; b < blocks(); ++b) for (int y = near[(size_t) b].first; y < near[(size_t) b].second; ++y)
 +            {
-+                auto* o = row (now, y); const auto* f = far.data() + (size_t) y * (size_t) w;
-+                for (int x = 0; x < w; ++x) { float in = half - std::sqrt (f[x]); in = in < 0 ? 0.0f : in > most ? most : in; o[x] = blend (o[x], rb, ag, (juce::uint32) (int) (in * scale + 0.5f)); }
++                auto* o = row (now, y); const auto* f = far.data() + (size_t) y * (size_t) w; const int x0 = b * 16, x1 = std::min (w, x0 + 16);
++                float least = 1e6f; for (int x = x0; x < x1; ++x) least = f[x] < least ? f[x] : least; if (least >= past) continue;
++                for (int x = x0; x < x1; ++x) { float in = half - std::sqrt (f[x]); in = in < 0 ? 0.0f : in > most ? most : in; o[x] = blend (o[x], rb, ag, (juce::uint32) (int) (in * scale + 0.5f)); }
 +            }
 +        }
 +    }
@@ -385,12 +410,13 @@ diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Sour
 +    }
 +
 +private:
++    int blocks() const { return (w + 15) / 16; }
 +    static juce::uint32 blend (juce::uint32 p, juce::uint32 rb, juce::uint32 ag, juce::uint32 n)       // n: 0 to 256
 +    { return ((((p & 0xff00ff) * (256 - n) + rb * n + 0x800080) >> 8) & 0xff00ff) | ((((p >> 8) & 0xff00ff) * (256 - n) + ag * n + 0x800080) & 0xff00ff00); }
-+    void bar (int y, float part, juce::uint32 colour)
++    void bar (int y, float part, juce::uint32 colour, int from, int to)
 +    {
-+        auto* p = row (now, y); const auto n = (juce::uint32) (part * 256 + 0.5f); if (n >= 256) { std::fill (p, p + w, colour); return; }
-+        const juce::uint32 rb = colour & 0xff00ff, ag = (colour >> 8) & 0xff00ff; for (int x = 0; x < w; ++x) p[x] = blend (p[x], rb, ag, n);
++        auto* p = row (now, y); const auto n = (juce::uint32) (part * 256 + 0.5f); if (n >= 256) { std::fill (p + from, p + to, colour); return; }
++        const juce::uint32 rb = colour & 0xff00ff, ag = (colour >> 8) & 0xff00ff; for (int x = from; x < to; ++x) p[x] = blend (p[x], rb, ag, n);
 +    }
 +    juce::uint32* row (Pixels& p, int y) const { return p.data() + (size_t) y * (size_t) w; }
 +    void findSpans (int y)      // most of a row has nothing on it: what is on its left and on its right
@@ -399,5 +425,23 @@ diff -ruN code/old/the-lowkey-louderer/Source/Quick.h n/the-lowkey-louderer/Sour
 +        for (int x = 0; x <= w; ++x) if (x == w || (o[x] >> 24) != 0) { if (x - from > best) { best = x - from; bestAt = from; } from = x + 1; }
 +        spans[(size_t) y] = { bestAt, bestAt + best };
 +    }
-+    juce::String key; juce::Image out; Pixels now; std::vector<std::pair<int, int>> spans; mutable std::vector<float> points; std::vector<float> far;
++    juce::String key; juce::Image out; Pixels now; std::vector<std::pair<int, int>> spans; mutable std::vector<float> points; std::vector<float> far; std::vector<std::pair<int, int>> near;
++};
++
++// Keeps what a component draws as a picture that fits the screen's pixels exactly. JUCE's own (setBufferedToImage) stretches
++// it by a fraction of a pixel when the window has an odd size, and a Mac then works out every pixel of it again each time.
++struct Kept : juce::CachedComponentImage
++{
++    explicit Kept (juce::Component& c) : owner (c) {}
++    void paint (juce::Graphics& g) override
++    {
++        const float k = g.getInternalContext().getPhysicalPixelScaleFactor(); const int w = (int) std::ceil ((float) owner.getWidth() * k - 0.01f), h = (int) std::ceil ((float) owner.getHeight() * k - 0.01f); if (w < 1 || h < 1) return;
++        if (picture.getWidth() != w || picture.getHeight() != h || ! juce::exactlyEqual (k, scale)) { picture = juce::Image (owner.isOpaque() ? juce::Image::RGB : juce::Image::ARGB, w, h, true); scale = k; ready = false; }
++        if (! ready) { ready = true; picture.clear (picture.getBounds()); juce::Graphics to (picture); to.addTransform (juce::AffineTransform::scale (k)); owner.paintEntireComponent (to, true); }
++        g.setOpacity (1); g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality); g.drawImageTransformed (picture, juce::AffineTransform::scale (1 / k));
++    }
++    bool invalidateAll() override { ready = false; return true; }
++    bool invalidate (const juce::Rectangle<int>&) override { ready = false; return true; }
++    void releaseResources() override { picture = {}; ready = false; }
++    juce::Component& owner; juce::Image picture; float scale = 0; bool ready = false;
 +};

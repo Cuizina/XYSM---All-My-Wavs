@@ -66,15 +66,15 @@ struct App : juce::JUCEApplication, juce::Thread
         {
             auto* e = player->plugin->createEditorAndMakeActive(); if (size != 1) e->setSize (juce::roundToInt ((float) e->getWidth() * size), juce::roundToInt ((float) e->getHeight() * size));
             if (words.contains ("page")) { auto* page = e->getChildComponent (0); page->setOpaque (true); page->setBufferedToImage (true); }
-            if (words.contains ("nopage")) e->getChildComponent (0)->setBufferedToImage (false);
+            if (words.contains ("nopage")) e->setBufferedToImage (false);
             e->addAndMakeVisible (count); count.setBounds (e->getWidth() / 4, e->getHeight() / 2, 4, 4);
            #if CLEANER
             if (words.contains ("band")) dynamic_cast<CleanerEditor*> (e)->graph.select (2);      // with a band's panel open
            #endif
             window = std::make_unique<Window> (e); if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) scale = d->scale;
         });
-        paced (2); std::cout << "OPEN" << std::endl; const int before = count.n; const double open = paced (8); const int pictures = count.n - before;
-        std::cout << "RESULT " << words.joinIntoString (" ") << ": window +" << juce::String (open - closed, 1) << "% of a core (closed " << juce::String (closed, 1) << "%, " << juce::String (pictures / 8.0, 1) << " pictures a second, screen scale " << scale << ")" << std::endl;
+        paced (2); std::cout << "OPEN" << std::endl; const int before = count.n; double mainly = 0; ui ([&] { mainly = -mine(); }); const double open = paced (8); ui ([&] { mainly += mine(); }); const int pictures = count.n - before;
+        std::cout << "RESULT " << words.joinIntoString (" ") << ": window +" << juce::String (open - closed, 1) << "% of a core (closed " << juce::String (closed, 1) << "%, " << juce::String (pictures / 8.0, 1) << " pictures a second, " << juce::String (mainly * 1000 / juce::jmax (1, pictures), 1) << " ms of the window's own thread for each, screen scale " << scale << ")" << std::endl;
         ui ([&] { if (auto* p = count.getParentComponent()) p->removeChildComponent (&count); window = nullptr; }); juce::MessageManager::callAsync ([] { quit(); });
     }
     void draw (const juce::File& folder)

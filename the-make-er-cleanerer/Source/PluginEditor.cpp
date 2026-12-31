@@ -401,7 +401,20 @@ void GraphView::paint (juce::Graphics& g)
     static const auto hz = [] { std::array<float, n> f; for (int i = 0; i < n; ++i) f[(size_t) i] = Graph::hz ((float) (i * step)); return f; }();
     using Curve = std::array<float, n>;
     const auto scale = moving.scale;
-    auto line = [scale] (const Curve& c) { juce::Path p; p.preallocateSpace (n * 3 + 16); for (int i = 0; i < n; ++i) { const float y = scale.y (c[(size_t) i]); if (i == 0) p.startNewSubPath (0, y); else p.lineTo ((float) (i * step), y); } return p; };
+    const float k = g.getInternalContext().getPhysicalPixelScaleFactor(); const juce::Point<int> origin (getX(), getY()); const Rect whole (0, 0, Graph::width, Graph::height);
+    juce::String bandsNow, dotsNow; bandsNow << scale.zero << " " << scale.perDb << " " << (int) selected << " " << proc.solo.load();
+    for (const auto& s : moving.bands) if (s.used) bandsNow << "/" << (int) (&s - moving.bands) << " " << (int) s.on << " " << s.kind << " " << s.freq << " " << s.gain << " " << s.range << " " << s.width;
+    dotsNow << bandsNow << "/" << hot.band << (int) hot.ring << " " << grabbed.band << (int) grabbed.ring << " " << (boxing ? box.toString() : juce::String()); 
+    const bool fresh = quick.place (k, whole + origin.toFloat(), 2, juce::String (scale.zero) + " " + juce::String (scale.perDb));
+    if (fresh)
+    {
+        quick.still (quick.under, [&] (juce::Graphics& o) { if (drawBack) drawBack (o); });
+        Quick::Pixels round; quick.still (round, [&] (juce::Graphics& o) { o.setColour (juce::Colours::white); o.fillRoundedRectangle (whole, 13); });
+        mask.resize (round.size()); for (size_t i = 0; i < round.size(); ++i) mask[i] = (juce::uint8) (round[i] >> 24);
+    }
+    if (fresh || bandsNow != bandsThen) { bandsThen = bandsNow; quick.still (areas, [&] (juce::Graphics& o) { paintAreas (o); }); }
+    if (fresh || dotsNow != dotsThen) { dotsThen = dotsNow; quick.still (quick.over, [&] (juce::Graphics& o) { paintDots (o); if (drawFront) { o.addTransform (juce::AffineTransform::translation (-2, -2)); drawFront (o); } }); }
+    quick.begin(); auto X = [&] (float x) { return quick.left + x * k; }; auto Y = [&] (float y) { return quick.top + y * k; };
 
     // What everything does together right now.
     Curve sum {};
@@ -419,26 +432,36 @@ void GraphView::paint (juce::Graphics& g)
 
     {   // The song, quietly behind it: what comes in as a thin line, what goes out filled.
         constexpr int m = Moving::columns; const float wide = Graph::width / m, floor = Graph::height + 4;
-        juce::Path in, out; bool any = false;
+        std::vector<Point> in, out; bool any = false; std::array<float, m> tops;
         for (int i = 0; i < m; ++i)
         {
             const float x = ((float) i + 0.5f) * wide, db = moving.song[(size_t) i], did = sum[(size_t) std::min (n - 1, (int) (x / step))];
             auto y = [&] (float v) { return juce::jlimit (60.0f, floor, Graph::height - 28 - (v + 72) * 8.2f); };
             any = any || y (db) < floor;
-            if (i == 0) { in.startNewSubPath (-4, y (db - did)); out.startNewSubPath (-4, floor); out.lineTo (-4, y (db)); }
-            in.lineTo (x, y (db - did)); out.lineTo (x, y (db));
+            if (i == 0) { in.push_back ({ X (-4), Y (y (db - did)) }); out.push_back ({ X (-4), Y (y (db)) }); }
+            in.push_back ({ X (x), Y (y (db - did)) }); out.push_back ({ X (x), Y (y (db)) }); tops[(size_t) i] = Y (y (db));
         }
-        in.lineTo (Graph::width + 4, in.getCurrentPosition().y); out.lineTo (Graph::width + 4, out.getCurrentPosition().y); out.lineTo (Graph::width + 4, floor); out.closeSubPath();
+        in.push_back ({ X (Graph::width + 4), in.back().y }); out.push_back ({ X (Graph::width + 4), out.back().y });
         if (any)
         {
-            g.setColour (rgb (0x1c515c).withAlpha (0.42f)); g.fillPath (out);
-            g.setColour (rgb (0x7fa9b5).withAlpha (0.28f)); g.strokePath (in, juce::PathStrokeType (1));
-            g.setColour (rgb (0xa9cbd4).withAlpha (0.45f)); g.strokePath (out, juce::PathStrokeType (1.1f));
+            const std::vector<juce::uint32> colour ((size_t) quick.h, rgb (0x1c515c).getARGB());
+            quick.trace (song, X (0.5f * wide), wide * k, m + 1, [&] (int i) { return tops[(size_t) std::min (i, m - 1)]; }); quick.fill (song, colour, 0, (float) quick.h, false, 0.42f);
+            quick.stroke (in, { { k, rgb (0x7fa9b5).withAlpha (0.28f) } }); quick.stroke (out, { { 1.1f * k, rgb (0xa9cbd4).withAlpha (0.45f) } });
         }
     }
+    quick.lay (areas);
+    std::vector<Point> now; now.reserve (n); for (int i = 0; i < n; ++i) now.push_back ({ X ((float) (i * step)), Y (scale.y (sum[(size_t) i])) });
+    quick.stroke (now, { { 7 * k, Look::edge.withAlpha (0.10f) }, { 4.5f * k, Look::edge.withAlpha (0.10f) }, { 2.4f * k, Look::bright } });
+    quick.finish (g, origin, mask);
+}
 
-    // How far each band can go.
-    const int one = only();
+// What only changes when a band does: how far each one can go.
+void GraphView::paintAreas (juce::Graphics& g) const
+{
+    static constexpr int step = 2, n = (int) Graph::width / step + 1;
+    static const auto hz = [] { std::array<float, n> f; for (int i = 0; i < n; ++i) f[(size_t) i] = Graph::hz ((float) (i * step)); return f; }();
+    using Curve = std::array<float, n>; const auto scale = moving.scale;
+    auto line = [scale] (const Curve& c) { juce::Path p; p.preallocateSpace (n * 3 + 16); for (int i = 0; i < n; ++i) { const float y = scale.y (c[(size_t) i]); if (i == 0) p.startNewSubPath (0, y); else p.lineTo ((float) (i * step), y); } return p; };
     for (int pass = 0; pass < 2; ++pass) for (int b = 0; b < bandCount; ++b)
     {
         const auto& s = moving.bands[b]; const bool picked = has (b); if (! s.used || picked != (pass == 1)) continue;
@@ -451,10 +474,11 @@ void GraphView::paint (juce::Graphics& g)
     }
 
     g.setColour (Look::edge.withAlpha (0.45f)); g.fillRect (Rect (0, scale.zero - 0.6f, Graph::width, 1.2f));
-    const auto now = line (sum);
-    g.setColour (Look::edge.withAlpha (0.10f)); g.strokePath (now, juce::PathStrokeType (7)); g.strokePath (now, juce::PathStrokeType (4.5f));
-    g.setColour (Look::bright); g.strokePath (now, juce::PathStrokeType (2.4f));
+}
 
+void GraphView::paintDots (juce::Graphics& g) const
+{
+    const int one = only();
     for (int pass = 0; pass < 2; ++pass) for (int b = 0; b < bandCount; ++b)
     {
         const auto& s = moving.bands[b]; const bool picked = has (b); if (! s.used || picked != (pass == 1)) continue;
@@ -755,11 +779,14 @@ CleanerEditor::CleanerEditor (CleanerProcessor& p)
 {
     setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
+    setOpaque (true);
     page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setOpaque (true);
-    page.addAndMakeVisible (back); back.setBounds (88, 90, (int) Graph::width, (int) Graph::height);
+    page.addChildComponent (back); back.setBounds (88, 90, (int) Graph::width, (int) Graph::height);
     page.addAndMakeVisible (graph); graph.setBounds (back.getBounds());
-    page.addAndMakeVisible (front); front.setBounds (back.getBounds().expanded (2));
-    for (auto* c : std::initializer_list<juce::Component*> { &backdrop, &back, &front }) { c->setInterceptsMouseClicks (false, false); c->setBufferedToImage (true); }
+    page.addChildComponent (front); front.setBounds (back.getBounds().expanded (2));
+    backdrop.setInterceptsMouseClicks (false, false); backdrop.setCachedComponentImage (new Kept (backdrop));
+    graph.setPaintingIsUnclipped (true);        // its edge is a hair wider than it is
+    graph.drawBack = [this] (juce::Graphics& g) { back.paint (g); }; graph.drawFront = [this] (juce::Graphics& g) { front.paint (g); };
     page.addAndMakeVisible (hint); hint.setBounds (445, 766, 691, 28); hint.setInterceptsMouseClicks (false, false);
     page.addAndMakeVisible (input); input.setBounds (0, 512, 84, 240);
     page.addAndMakeVisible (mix); mix.setBounds (1204, 266, 84, 240);

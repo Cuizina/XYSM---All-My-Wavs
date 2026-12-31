@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "PluginProcessor.h"
+#include "Quick.h"
 
 using Rect = juce::Rectangle<float>;
 using Point = juce::Point<float>;
@@ -148,9 +149,13 @@ struct GraphView : juce::Component, Explained
     std::function<void()> onSelect;
     std::function<void (int band, Point)> onMenu;
     juce::uint32 selected = 0;
+    std::function<void (juce::Graphics&)> drawBack, drawFront;       // what is behind and in front of it
 
 private:
     void point (Dot);
+    void paintAreas (juce::Graphics&) const;
+    void paintDots (juce::Graphics&) const;
+    Quick quick; Quick::Pixels areas; Quick::Edge song; std::vector<juce::uint8> mask; juce::String bandsThen, dotsThen;
     CleanerProcessor& proc;
     Moving& moving;
     Dot hot, grabbed;

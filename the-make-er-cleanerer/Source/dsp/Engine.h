@@ -103,7 +103,7 @@ private:
         auto& b = bands[i]; const auto& s = b.shape;
         b.filter.tune (rate, s.freq, widthToQ (s.width, s.kind), s.kind); b.ear.tune (rate, s);
         b.peak.prepare (rate, s.kind == lowShelf ? 30.0 : std::max (30.0, s.freq / (s.kind == bell ? 2.5 : 1.0)));
-        for (int k = 0; k < Spectral::points; ++k) spectral.parts[i].share[(size_t) k] = part (shapeShare (s, Spectral::hz (k)));
+        for (int k = 0; k < Spectral::points; ++k) spectral.parts[i].share[(size_t) k] = part (shapeShare (s, Spectral::hz (k))); spectral.parts[i].reach();
     }
 
     // Lets a band's settings glide, 16 samples at a time. What can't glide waits until the band has faded out.

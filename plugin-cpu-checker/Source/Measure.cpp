@@ -1,5 +1,7 @@
 #include "Checker.h"
 #include <ctime>
+#include <map>
+#include <numeric>
 #include <random>
 #include <unistd.h>
 
@@ -8,24 +10,24 @@ juce::var Result::toVar() const
 {
     auto* o = new juce::DynamicObject();
     o->setProperty ("sound", sound); o->setProperty ("worst", worst); o->setProperty ("silent", silent); o->setProperty ("drawing", drawing); o->setProperty ("live", live);
-    o->setProperty ("delay", delay); o->setProperty ("name", name); o->setProperty ("maker", maker); o->setProperty ("version", version); o->setProperty ("error", error);
+    o->setProperty ("delay", delay); o->setProperty ("name", name); o->setProperty ("maker", maker); o->setProperty ("version", version); o->setProperty ("error", error); o->setProperty ("how", how); o->setProperty ("tried", tried);
     return o;
 }
 Result Result::fromVar (const juce::var& v)
 {
     Result r; r.sound = v["sound"]; r.worst = v["worst"]; r.silent = v["silent"]; r.drawing = v["drawing"]; r.live = v["live"]; r.delay = v["delay"];
-    r.name = v["name"].toString(); r.maker = v["maker"].toString(); r.version = v["version"].toString(); r.error = v["error"].toString(); return r;
+    r.name = v["name"].toString(); r.maker = v["maker"].toString(); r.version = v["version"].toString(); r.error = v["error"].toString(); r.how = v["how"].toString(); r.tried = v["tried"]; return r;
 }
 juce::var Job::toVar() const
 {
     auto* o = new juce::DynamicObject();
     o->setProperty ("format", plugin.format); o->setProperty ("id", plugin.id); o->setProperty ("name", plugin.name); o->setProperty ("maker", plugin.maker); o->setProperty ("version", plugin.version);
-    o->setProperty ("rate", setup.rate); o->setProperty ("block", setup.block); o->setProperty ("window", setup.window); o->setProperty ("state", state);
+    o->setProperty ("rate", setup.rate); o->setProperty ("block", setup.block); o->setProperty ("window", setup.window); o->setProperty ("state", state); o->setProperty ("find", find);
     return o;
 }
 Job Job::fromVar (const juce::var& v)
 {
-    return { { v["format"].toString(), v["id"].toString(), v["name"].toString(), v["maker"].toString(), v["version"].toString() }, { v["rate"], v["block"], v["window"] }, v["state"].toString() };
+    return { { v["format"].toString(), v["id"].toString(), v["name"].toString(), v["maker"].toString(), v["version"].toString() }, { v["rate"], v["block"], v["window"] }, v["state"].toString(), v["find"], v["knobs"] };
 }
 
 //==============================================================================
@@ -83,6 +85,12 @@ std::unique_ptr<juce::AudioPluginInstance> load (const Job& job, juce::String& e
                         for (auto* buses : { &stereo.inputBuses, &stereo.outputBuses }) if (! buses->isEmpty()) buses->getReference (0) = juce::AudioChannelSet::stereo();
                         p->setBusesLayout (stereo);
                         if (job.state.isNotEmpty()) { juce::MemoryBlock b; if (b.fromBase64Encoding (job.state)) p->setStateInformation (b.getData(), (int) b.getSize()); }
+                        if (auto* knobs = job.knobs.getDynamicObject())
+                            for (auto& k : knobs->getProperties())
+                            {
+                                bool there = false; for (auto* q : p->getParameters()) if (q->getName (100) == k.name.toString()) { q->setValue ((float) (double) k.value); there = true; }
+                                if (! there) { error = "No knob called " + k.name.toString(); return {}; }
+                            }
                         return p;
                     }
         }
@@ -90,13 +98,30 @@ std::unique_ptr<juce::AudioPluginInstance> load (const Job& job, juce::String& e
     return {};
 }
 
+// A plug-in's window while it's being tested, with a line on top that says what it's doing there.
+struct Told : juce::Component, juce::ComponentListener
+{
+    static constexpr int strip = 34;
+    Told (juce::Component* c) : inside (c) { addAndMakeVisible (c); c->addComponentListener (this); fit(); }
+    ~Told() override { inside->removeComponentListener (this); }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff36e3c8)); g.setColour (juce::Colour (0xff031524)); g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+        g.drawFittedText ("Just measuring. Don't touch anything, this closes by itself.", getLocalBounds().removeFromTop (strip).reduced (8, 2), juce::Justification::centred, 2, 0.8f);
+    }
+    void componentMovedOrResized (juce::Component&, bool, bool resized) override { if (resized) fit(); }
+    void fit() { inside->setTopLeftPosition (0, strip); setSize (inside->getWidth(), inside->getHeight() + strip); }
+    std::unique_ptr<juce::Component> inside;
+};
+
 struct Shown : juce::DocumentWindow
 {
-    Shown (juce::AudioProcessor& p, const juce::String& title, std::function<void()> closed, bool onTop = false) : DocumentWindow (title, juce::Colour (0xff031524), DocumentWindow::closeButton), onClose (std::move (closed))
+    Shown (juce::AudioProcessor& p, const juce::String& title, std::function<void()> closed, bool testing = false) : DocumentWindow (title, juce::Colour (0xff031524), DocumentWindow::closeButton), onClose (std::move (closed))
     {
-        setUsingNativeTitleBar (true); setAlwaysOnTop (onTop);        // before the editor goes in, since it can remake the window
+        setUsingNativeTitleBar (true); setAlwaysOnTop (testing);        // before the editor goes in, since it can remake the window
         auto* editor = p.createEditorAndMakeActive(); if (editor == nullptr) editor = new juce::GenericAudioProcessorEditor (p);
-        setContentOwned (editor, true); setResizable (editor->isResizable(), false); centreWithSize (getWidth(), getHeight()); setVisible (true); toFront (true);
+        if (testing) setContentOwned (new Told (editor), true); else { setContentOwned (editor, true); setResizable (editor->isResizable(), false); }
+        centreWithSize (getWidth(), getHeight()); setVisible (true); toFront (true);
     }
     ~Shown() override { clearContentComponent(); }
     void closeButtonPressed() override { onClose(); }
@@ -142,6 +167,91 @@ struct Meter : juce::Thread
         return { 100 * sum / (n * gap), 100 * (everyone() - all - (mine() - own)) / took };
     }
 
+    //============================================================================== looking for the heaviest settings
+    // Tries settings the way a person would who only watches the CPU: presets, everything up, random mixes, then every
+    // knob in turn. It can miss the very worst mix, since there are far too many to try them all.
+    struct Search
+    {
+        using Mix = std::vector<float>;
+        Meter& m; std::vector<juce::AudioProcessorParameter*> knobs; std::vector<std::vector<float>> choices; std::vector<std::vector<size_t>> alike;
+        Mix opening, best; std::vector<double> matters; double most = 0; int tried = 0; const double until = juce::Time::getMillisecondCounterHiRes() + 60000;
+        bool out() const { return m.threadShouldExit() || juce::Time::getMillisecondCounterHiRes() > until; }
+
+        // Plug-ins get their settings on the message thread, as in a DAW, while no sound is going through.
+        void set (const Mix& mix) { m.onMessageThread ([&] { for (size_t i = 0; i < knobs.size(); ++i) if (std::abs (knobs[i]->getValue() - mix[i]) > 1e-4f) knobs[i]->setValue (mix[i]); }); }
+        Mix now() { Mix mix; m.onMessageThread ([&] { for (auto* k : knobs) mix.push_back (k->getValue()); }); mix.resize (knobs.size()); return mix; }
+        double cost()
+        {
+            ++tried; m.wait (12); m.transport.at = 0; m.fast (0.6, false);       // time for knobs to glide and for anything it loads on the side
+            const double length = most > 4 ? 1.5 : 3, all = everyone(), own = mine(), sound = m.fast (length, false), others = 100 * (everyone() - all - (mine() - own)) / length;
+            for (int c = 0; c < m.sound.getNumChannels(); ++c) if (! std::isfinite (m.sound.getMagnitude (c, 0, m.job.setup.block)))
+            { m.onMessageThread ([&] { m.plugin->releaseResources(); m.plugin->prepareToPlay (m.job.setup.rate, m.job.setup.block); }); return 0; }       // it blew up: start it afresh
+            return sound + (others > 0.1 * sound ? others : 0);
+        }
+        // Better only counts if it's better twice, since something else on the computer can make one try look heavy.
+        bool attempt (const Mix& mix)
+        {
+            set (mix); double c = cost(); if (c < most * 1.03) return false; c = juce::jmin (c, cost()); if (c < most * 1.03) return false;
+            most = c; best = mix; return true;
+        }
+
+        void run()
+        {
+            m.onMessageThread ([&]
+            {
+                std::map<juce::String, std::vector<size_t>> sets; const auto* bypass = m.plugin->getBypassParameter();
+                for (auto* k : m.plugin->getParameters())
+                {
+                    const auto name = k->getName (100); const auto kind = (int) k->getCategory();
+                    if (k == bypass || name.containsIgnoreCase ("bypass") || name.startsWith ("MIDI CC") || ! k->isAutomatable() || kind >= (2 << 16)) continue;       // the last ones are meters
+                    std::vector<float> c; const int steps = k->getNumSteps(); if (steps >= 2 && steps <= 9) for (int i = 0; i < steps; ++i) c.push_back ((float) i / (float) (steps - 1)); else c = { 1, 0, 0.5f };
+                    // The same knob on every band or section is worth turning on all of them at once.
+                    const size_t i = knobs.size(); knobs.push_back (k); choices.push_back (c); sets["n " + name.removeCharacters ("0123456789")].push_back (i); if (name.containsChar (' ')) sets["w " + name.fromFirstOccurrenceOf (" ", false, false)].push_back (i);
+                }
+                for (auto& s : sets) if (s.second.size() > 1 && std::find (alike.begin(), alike.end(), s.second) == alike.end()) alike.push_back (s.second);
+            });
+            opening = now(); best = opening; most = juce::jmin (cost(), cost()); if (knobs.empty()) return;
+
+            std::vector<std::pair<double, Mix>> starts { { most, opening } };
+            const auto start = [&] (const Mix& mix) { if (out()) return; set (mix); starts.push_back ({ cost(), mix }); };
+            const int presets = juce::jmin (24, m.plugin->getNumPrograms()); if (presets > 1) { for (int i = 0; i < presets && ! out(); ++i) { m.onMessageThread ([&] { m.plugin->setCurrentProgram (i); }); m.wait (10); start (now()); } }
+            start (Mix (knobs.size(), 1.0f)); start (Mix (knobs.size(), 0.5f));
+            Mix on = opening; for (size_t i = 0; i < on.size(); ++i) if (choices[i].size() == 2) on[i] = 1; start (on);
+            for (size_t i = 0; i < on.size(); ++i) if (choices[i].size() != 2) on[i] = 0.7f; start (on);
+            std::mt19937 dice (7); for (int n = 0; n < 24; ++n) { Mix mix (knobs.size()); for (size_t i = 0; i < mix.size(); ++i) mix[i] = choices[i].size() == 2 && dice() % 3 != 0 ? 1.0f : choices[i][dice() % choices[i].size()]; start (mix); }
+            std::stable_sort (starts.begin(), starts.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+
+            // From the two heaviest, and from how it opens, turn everything one step at a time for as long as it helps.
+            Mix winner = best; double record = most; if (starts.size() > 2) starts.resize (2); starts.push_back ({ 0, opening });
+            for (size_t n = 0; n < starts.size() && ! out(); ++n)
+            {
+                best = starts[n].second; set (best); most = 0; most = juce::jmin (cost(), cost());
+                for (bool better = true; better && ! out();)
+                {
+                    better = false;
+                    for (auto& set : alike) for (float v : choices[set[0]]) { if (out()) break; Mix mix = best; for (auto i : set) mix[i] = v; if (mix != best) better |= attempt (mix); }
+                    for (size_t i = 0; i < knobs.size(); ++i) for (float v : choices[i]) { if (out()) break; if (std::abs (best[i] - v) > 1e-4f) { Mix mix = best; mix[i] = v; better |= attempt (mix); } }
+                }
+                if (most > record) { record = most; winner = best; }
+            }
+            best = winner; most = record; tidy(); set (best);
+            m.onMessageThread ([&]
+            {
+                juce::StringArray t; std::vector<size_t> order (knobs.size()); std::iota (order.begin(), order.end(), (size_t) 0); std::stable_sort (order.begin(), order.end(), [&] (size_t a, size_t b) { return matters[a] > matters[b]; });       // what matters most first
+                for (size_t i : order) if (std::abs (best[i] - opening[i]) > 1e-4f) { const auto v = knobs[i]->getCurrentValueAsText().trim(); t.add (knobs[i]->getName (60) + ": " + (v.isNotEmpty() ? v : juce::String (juce::roundToInt (100 * best[i])) + "%")); }
+                const int more = t.size() - 12; if (more > 0) { t.removeRange (12, more); t.add ("and " + juce::String (more) + " more"); } m.result.how = t.joinIntoString (", ");
+            });
+            m.result.tried = tried;
+        }
+        // Puts back every knob that made no difference, so what's left says what makes it heavy.
+        void tidy()
+        {
+            const double end = juce::Time::getMillisecondCounterHiRes() + 15000, floor = 0.97 * most; matters.assign (knobs.size(), 0);
+            for (size_t i = 0; i < knobs.size() && ! m.threadShouldExit() && juce::Time::getMillisecondCounterHiRes() < end; ++i)
+                if (std::abs (best[i] - opening[i]) > 1e-4f) { Mix mix = best; mix[i] = opening[i]; set (mix); const double c = cost(); matters[i] = most - c; if (c >= floor && cost() >= floor) best = mix; }
+        }
+    };
+
     void run() override
     {
         juce::ScopedNoDenormals quick; song = compose (job.setup.rate); transport.rate = job.setup.rate;
@@ -154,6 +264,8 @@ struct Meter : juce::Thread
         if (plugin == nullptr) return finish();
         sound.setSize (juce::jmax (2, plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels()), job.setup.block);
         wait (300);         // some finish loading on their own time
+
+        if (job.find) Search { *this }.run();
 
         // Five passes over the same ten seconds. The middle average counts. A moment is only as bad as its best pass,
         // because the plug-in's own busy moments come back every time and the computer's don't.
@@ -174,7 +286,7 @@ struct Meter : juce::Thread
             result.drawing = juce::jmax (0.0, paced (3).others - closed.others);
             if (! onMessageThread ([this] { shown = nullptr; })) return;
         }
-        fast (15, true); result.silent = fast (3, true);        // long enough for most echoes and reverbs to die away
+        if (! job.find) fast (15, true), result.silent = fast (3, true);        // long enough for most echoes and reverbs to die away
         finish();
     }
     void finish() { if (! threadShouldExit()) juce::MessageManager::callAsync ([f = done, r = result] { f (r); }); }

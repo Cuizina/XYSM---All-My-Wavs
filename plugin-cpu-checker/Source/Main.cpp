@@ -4,7 +4,7 @@
 // Opens the app's window, or, when the app starts a second copy of itself, does one job:
 //   --measure <job file> <result file>    measures one plug-in
 //   --adjust  <job file> <result file>    shows a plug-in so its knobs can be set
-// For checks:  --list,  --picture <file> [empty],  --try <part of a name>
+// For checks:  --list,  --picture <file> [empty],  --try <part of a name> [buffer] [max]
 class CheckerApp : public juce::JUCEApplication
 {
 public:
@@ -34,7 +34,7 @@ public:
         {
             for (auto& p : findInstalled()) if ((p.maker + " " + p.name).containsIgnoreCase (args[1]))
             {
-                Job job; job.plugin = p; if (args[2].isNotEmpty()) job.setup.block = args[2].getIntValue();
+                Job job; job.plugin = p; if (args[2].isNotEmpty()) job.setup.block = args[2].getIntValue(); job.find = args[3] == "max";
                 thread = measure (job, [this] (Result r) { std::cout << juce::JSON::toString (r.toVar()) << std::endl; setApplicationReturnValue (r.error.isEmpty() ? 0 : 1); quit(); }); return;
             }
             std::cout << "Not found" << std::endl; fail (1);

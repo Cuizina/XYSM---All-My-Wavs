@@ -10,12 +10,11 @@ permissions:
   contents: read
 jobs:
   mac:
-    # The app is the same from either: both kinds are asked for because the wait for one can be long.
     name: Mac app and installer (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-15]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +39,7 @@ jobs:
           echo BEGIN-PICTURE; base64 -b 200 -i small.jpg; echo END-PICTURE
       - name: Build the installer
         run: |
-          plugin-cpu-checker/installer/build-pkg.sh "$PWD/build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app" "$PWD/upload" 1.0.0
+          plugin-cpu-checker/installer/build-pkg.sh "$PWD/build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app" "$PWD/upload" 1.1.0
           cp plugin-cpu-checker/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/Plugin CPU Checker Installer.pkg" | head
       - uses: actions/upload-artifact@v4
@@ -61,3 +60,4 @@ jobs:
           killall -9 AudioComponentRegistrar || true
           sleep 3
           "build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker" --try "Sh'Reverb"
+          "build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker" --try "Sh'Reverb" 512 max

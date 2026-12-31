@@ -22,6 +22,8 @@ struct Result
            live = 0;        // the audio thread alone when it runs at real speed, the way a DAW does
     int delay = 0;          // samples
     juce::String name, maker, version, error;
+    juce::String how;       // after a search for the heaviest settings: which ones they were
+    int tried = 0;          // and how many were tried
     juce::var toVar() const; static Result fromVar (const juce::var&);
 };
 
@@ -30,6 +32,8 @@ struct Result
 struct Job
 {
     Installed plugin; Setup setup; juce::String state;       // state: base64, empty for how it opens
+    bool find = false;           // look for the heaviest settings first, then measure those
+    juce::var knobs;             // for checks: { "name": 0 to 1 }, set after loading
     juce::var toVar() const; static Job fromVar (const juce::var&);
 };
 std::unique_ptr<juce::Thread> measure (const Job&, std::function<void (Result)> done);       // done comes on the message thread

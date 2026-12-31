@@ -91,6 +91,8 @@ struct Entry
 {
     Installed plugin; Text state; int copy = 1;
     enum { waiting, testing, tested, failed } now = waiting; Result result; double before = -1;       // before: the last test with the same settings
+    enum { none, queued, searching, found, lost } top = none; Result peak;       // the same plug-in at the heaviest settings that could be found
+    double heaviest() const { return juce::jmax (peak.sound, result.sound); }
     Text title() const { return (plugin.format == "VST3" && result.name.isNotEmpty() ? result.name : plugin.name) + (copy > 1 ? " (" + Text (copy) + ")" : ""); }
 };
 
@@ -106,26 +108,42 @@ struct Row : juce::Component
     void resized() override { knobs.setBounds (14, 37, 52, 19); twin.setBounds (70, 37, 64, 19); cut.setBounds (getWidth() - 25, 17, 24, 24); }
     void paint (juce::Graphics& g) override
     {
-        const auto& e = *entry; const float h = (float) getHeight(), middle = h / 2 - 11; g.setColour (Look::rgb (0x0b3239)); g.fillRect (Rect (14, h - 1, (float) getWidth() - 28, 1));
+        const auto& e = *entry; const float h = (float) getHeight(), middle = 20; g.setColour (Look::rgb (0x0b3239)); g.fillRect (Rect (14, h - 1, (float) getWidth() - 28, 1));
         Look::write (g, { 14, 5, 194, 17 }, 12.5f, e.title(), Look::words);
         const auto maker = e.result.maker.isNotEmpty() ? e.result.maker : e.plugin.maker, version = e.result.version.isNotEmpty() ? e.result.version : e.plugin.version;
         Look::write (g, { 14, 21, 194, 14 }, 9, maker + (maker.isNotEmpty() && version.isNotEmpty() ? "  " : "") + version, Look::off);
         if (e.state.isNotEmpty()) Look::write (g, { 140, 38, 74, 17 }, 9, "your settings", Look::mint);
         const Rect track (Column::bar, middle + 4, Column::barWidth, 14);
-        if (e.now == Entry::failed) { g.setColour (Look::avoid); g.setFont (Look::font (10.5f)); g.drawFittedText (e.result.error, juce::Rectangle<int> ((int) Column::bar, 6, getWidth() - (int) Column::bar - 40, getHeight() - 12), Align::centredLeft, 3); return; }
+        if (e.now == Entry::failed) { g.setColour (Look::avoid); g.setFont (Look::font (10.5f)); g.drawFittedText (e.result.error, juce::Rectangle<int> ((int) Column::bar, 6, getWidth() - (int) Column::bar - 40, 50), Align::centredLeft, 3); return; }
         if (e.now != Entry::tested) { g.setColour (Look::rgb (0x052a36)); g.fillRoundedRectangle (track, 4); }
         if (e.now == Entry::waiting) { Look::write (g, { Column::rating + 8, middle, 200, 22 }, 11, "Ready to test", Look::off); return; }
-        if (e.now == Entry::testing) { g.setColour (Look::mint.withAlpha (0.4f)); const auto p = (float) (juce::Time::getMillisecondCounter() % 1500) / 1500; g.saveState(); g.reduceClipRegion (track.toNearestInt()); g.fillRoundedRectangle (track.withWidth (50).translated (p * (track.getWidth() + 50) - 50, 0), 4); g.restoreState(); Look::write (g, { Column::rating + 8, middle, 200, 22 }, 11, "Testing...", Look::mint); return; }
-        const auto& r = e.result; const int score = Rating::of (r.sound); const auto c = Rating::colour (score); Rating::draw (g, track, score);
+        if (e.now == Entry::testing) { sweep (g, track); Look::write (g, { Column::rating + 8, middle, 420, 22 }, 11, "Testing...", Look::mint); return; }
+        const Text note = e.top != Entry::none ? Text (e.state.isNotEmpty() ? "with your settings" : "as it opens") : e.before >= 0 ? "last time " + Look::percent (e.before) : least > 0 && e.result.sound > least * 1.05 ? Text (e.result.sound / least, 1) + "x the lightest" : e.result.delay == 0 ? Text ("no delay") : "delay " + Text (e.result.delay) + " samples";
+        numbers (g, e.result, middle, note);
+        if (e.top == Entry::none) return;
+        const float below = middle + lower; g.setColour (Look::rgb (0x0b3239)); g.fillRect (Rect (Column::bar, below - 9, (float) getWidth() - 14 - Column::bar, 1));
+        if (e.top == Entry::found) return numbers (g, e.peak.sound >= e.result.sound ? e.peak : e.result, below, "at its heaviest");
+        if (e.top == Entry::lost) { g.setColour (Look::avoid); g.setFont (Look::font (10.5f)); g.drawFittedText (e.peak.error, juce::Rectangle<int> ((int) Column::bar, (int) below - 6, getWidth() - (int) Column::bar - 40, 44), Align::centredLeft, 3); return; }
+        const Rect lane = track.translated (0, lower); g.setColour (Look::rgb (0x052a36)); g.fillRoundedRectangle (lane, 4); if (e.top == Entry::searching) sweep (g, lane);
+        Look::write (g, { Column::rating + 8, below, 420, 22 }, 11, e.top == Entry::searching ? "Trying lots of settings. This can take two minutes." : "Next: finding its heaviest settings", e.top == Entry::searching ? Look::mint : Look::off);
+    }
+    static void sweep (juce::Graphics& g, Rect lane)
+    {
+        g.setColour (Look::mint.withAlpha (0.4f)); const auto p = (float) (juce::Time::getMillisecondCounter() % 1500) / 1500; g.saveState(); g.reduceClipRegion (lane.toNearestInt()); g.fillRoundedRectangle (lane.withWidth (50).translated (p * (lane.getWidth() + 50) - 50, 0), 4); g.restoreState();
+    }
+    // One line of results: the rating and everything to the right of it.
+    static void numbers (juce::Graphics& g, const Result& r, float middle, const Text& note)
+    {
+        const Rect track (Column::bar, middle + 4, Column::barWidth, 14); const int score = Rating::of (r.sound); const auto c = Rating::colour (score); Rating::draw (g, track, score);
         juce::AttributedString big; big.append (Text (score), Look::font (21), c); big.append ("/10", Look::font (10), Look::off); big.setJustification (Align::centred); big.draw (g, { Column::rating, middle - 7, Column::width + 12, 26 });
         Look::write (g, { Column::rating - 6, middle + 20, Column::width + 24, 15 }, 10, Rating::word (score), c, Align::centred);
         const auto cell = [&] (float x, const Text& t, juce::Colour ink, float size) { Look::write (g, { x, middle, Column::width + 12, 22 }, size, t, ink, Align::centred); };
         cell (Column::sound, Look::percent (r.sound), Look::words, 11.5f); cell (Column::worst, Look::percent (r.worst), Look::quiet, 11.5f);
-        cell (Column::drawing, r.drawing < 0 ? Text ("-") : "+" + Look::percent (r.drawing), Look::quiet, 11.5f); cell (Column::silent, Look::percent (r.silent), Look::quiet, 11.5f);
+        cell (Column::drawing, r.drawing < 0 ? Text ("-") : "+" + Look::percent (r.drawing), Look::quiet, 11.5f); cell (Column::silent, r.silent < 0 ? Text ("-") : Look::percent (r.silent), Look::quiet, 11.5f);
         const int fit = (int) (0.8 * juce::SystemStats::getNumPhysicalCpus() * 100 / juce::jmax (0.01, r.sound, r.live)); cell (Column::copies, fit > 999 ? Text ("999+") : Text (fit), Look::quiet, 11.5f);
-        const Text note = e.before >= 0 ? "last time " + Look::percent (e.before) : least > 0 && r.sound > least * 1.05 ? Text (r.sound / least, 1) + "x the lightest" : r.delay == 0 ? Text ("no delay") : "delay " + Text (r.delay) + " samples";
         Look::write (g, { Column::bar - 1, middle + 22, 152, 14 }, 9, note, Look::off);
     }
+    static constexpr float lower = 50;       // how far down the heaviest settings go
     std::shared_ptr<Entry> entry; double least = 0;
     Button knobs { "Knobs", Button::plain, "Opens the plugin so you can set it how you'd really use it. Close its window and the test uses those settings." }, twin { "Duplicate", Button::plain, "Adds this plugin a second time, so you can compare two settings." }, cut { "Remove", Button::cross, "Takes this plugin off the list." };
 };
@@ -139,15 +157,16 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     Checker (bool example = false) : practice (example)
     {
         setLookAndFeel (&look); addAndMakeVisible (face); face.setSize (width, height);
-        for (juce::Component* c : { (juce::Component*) &search, (juce::Component*) &kind, (juce::Component*) &list, (juce::Component*) &rate, (juce::Component*) &block, (juce::Component*) &window, (juce::Component*) &rows, (juce::Component*) &go, (juce::Component*) &copy, (juce::Component*) &again, (juce::Component*) &clear }) face.addAndMakeVisible (c);
+        for (juce::Component* c : { (juce::Component*) &search, (juce::Component*) &kind, (juce::Component*) &list, (juce::Component*) &rate, (juce::Component*) &block, (juce::Component*) &window, (juce::Component*) &rows, (juce::Component*) &go, (juce::Component*) &most, (juce::Component*) &copy, (juce::Component*) &again, (juce::Component*) &clear }) face.addAndMakeVisible (c);
         search.setBounds (36, 116, 268, 32); search.setFont (Look::font (12)); search.setIndents (11, 8); search.setTextToShowWhenEmpty ("Search plugins or makers", Look::off); search.onTextChange = [this] { filter(); };
         kind.setBounds (36, 156, 196, 28); kind.changed = [this] { filter(); }; again.setBounds (238, 156, 66, 28); again.onClick = [this] { look_up(); };
         list.setModel (this); list.setRowHeight (38); list.setBounds (26, 192, 288, 446); list.setOutlineThickness (0); list.getViewport()->setScrollBarThickness (10);
         rate.setBounds (550, 38, 180, 28); block.setBounds (750, 38, 240, 28); window.setBounds (1010, 38, 146, 28); window.setClickingTogglesState (true); window.setToggleState (true, juce::dontSendNotification);
         rate.changed = block.changed = [this] { settingsChanged(); }; window.onClick = [this] { settingsChanged(); };
         rows.setBounds (338, 134, 816, 432); rows.setViewedComponent (&column, false); rows.setScrollBarsShown (true, false); rows.setScrollBarThickness (10); column.setSize (806, 10);
-        go.setBounds (330, 658, 170, 38); go.onClick = [this] { busy() ? stop() : start(); };
-        copy.setBounds (510, 658, 104, 38); clear.setBounds (624, 658, 70, 38); clear.onClick = [this] { entries.clear(); rebuild(); save(); };
+        go.setBounds (330, 658, 112, 38); go.onClick = [this] { busy() ? stop() : start (false); };
+        most.setBounds (450, 658, 130, 38); most.onClick = [this] { start (true); };
+        copy.setBounds (588, 658, 98, 38); clear.setBounds (694, 658, 56, 38); clear.onClick = [this] { entries.clear(); rebuild(); save(); };
         copy.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (report()); say ("Copied. Paste it anywhere with Command + V."); };
         setSize (width, height); addMouseListener (this, true); scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Plugin CPU Checker " + Text (juce::Time::currentTimeMillis()));
         if (! practice) { scratch.createDirectory(); restore(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)] { if (safe != nullptr) safe->look_up(); }); }
@@ -172,17 +191,20 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         g.fillRect (Rect (345, 570, 797, 1)); Rating::draw (g, { 352, 586, 300, 14 }, 10);
         const auto under = [&] (int from, int to, juce::Colour c) { Look::write (g, { 352 + 30.3f * (float) (from - 1) - 8, 607, 30.3f * (float) (to - from + 1) + 13, 14 }, 9.5f, Rating::word (from), c, Align::centred); }; under (1, 3, Look::light); under (4, 6, Look::medium); under (7, 8, Look::heavy); under (9, 10, Look::avoid);
         g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText ("Try to stay left of the line. Past it, a few on one track can make your music crackle.\nCPU % is how busy the plugin keeps one of your computer's " + Text (juce::SystemStats::getNumPhysicalCpus()) + " cores. At 10%, about ten of them would fill that core.", { 690, 576, 452, 60 }, Align::centredLeft, 4, 1.0f);
-        if (entries.empty()) { Look::write (g, { 338, 300, 816, 26 }, 16, "Click plugins on the left, then press Test", Look::quiet, Align::centred); Look::write (g, { 338, 328, 816, 18 }, 11, "Each one takes about 15 seconds. The lightest ends up on top.", Look::off, Align::centred); }
+        if (entries.empty()) { Look::write (g, { 338, 300, 816, 26 }, 16, "Click plugins on the left, then press Test", Look::quiet, Align::centred); Look::write (g, { 338, 328, 816, 18 }, 11, "Test takes about 15 seconds each. Find the max also looks for its heaviest settings, up to two minutes each.", Look::off, Align::centred); }
         if (! practice && found.empty()) Look::write (g, { 24, 380, 292, 20 }, 11, looked ? "No plugins found" : "Looking for plugins...", Look::off, Align::centred);
-        g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText (line, { 708, 652, 320, 50 }, Align::centredLeft, 4, 1.0f);
+        g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText (line, { 764, 652, 270, 50 }, Align::centredLeft, 4, 1.0f);
         auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false); g.setColour (Look::rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1045, 668, 111, 20, true, Align::centredRight));
         g.setColour (Look::off); g.setFont (Look::font (10)); g.drawText (Text (entries.size()) + (entries.size() == 1 ? " plugin picked" : " plugins picked"), Rect (38, 660, 270, 30), Align::centredLeft, false);
     }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
+        if (busy()) return say (usual());
         for (auto* c = e.eventComponent; c != nullptr; c = c->getParentComponent()) if (auto* x = dynamic_cast<Explained*> (c)) return say (x->about);
-        const auto p = e.getEventRelativeTo (&face).position.translated (-338, 0); if (p.y < 98 || p.y > 566 || p.x < Column::bar || busy()) return say (usual());
+        if (auto* r = dynamic_cast<Row*> (e.eventComponent)) if (r->entry->top == Entry::found && e.y > 62)
+            return say (r->entry->peak.sound <= r->entry->result.sound ? Text ("Nothing it tried was heavier than how it was already set.") : r->entry->peak.how.isEmpty() ? Text ("The heaviest it found.") : "Heaviest with " + shortly (r->entry->peak.how));
+        const auto p = e.getEventRelativeTo (&face).position.translated (-338, 0); if (p.y < 98 || p.y > 566 || p.x < Column::bar) return say (usual());
         say (p.x < Column::sound ? "Rating: 1 is the lightest, 10 the heaviest. The steps never change, so you can compare scores from different days."
            : p.x < Column::worst ? "CPU: how much of one core it uses while music plays with its window closed. 100% is one full core."
            : p.x < Column::drawing ? "Worst spike: the hardest single buffer. A plugin that spikes can crackle even when its CPU is low."
@@ -191,12 +213,13 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
            : "Would fit: about how many copies this computer could run, if nothing else was running. A rough guess.");
     }
     void mouseExit (const juce::MouseEvent&) override { say (usual()); }
+    static Text shortly (const Text& how) { auto all = juce::StringArray::fromTokens (how, ",", ""); if (all.size() <= 5) return how; all.removeRange (5, all.size()); return all.joinIntoString (",") + ". Copy results has the rest."; }
     Text usual() const
     {
-        if (busy()) return settingUp ? "Set the plugin how you like it, then close its window." : "Testing. Plugin windows open for a few seconds. For the best result, leave the computer alone until it's done.";
+        if (busy()) return settingUp ? "Set the plugin how you like it, then close its window." : current->top == Entry::searching ? "Turning the knobs by itself to find the heaviest settings. Leave the computer alone until it's done." : window.getToggleState() ? "Plugin windows open and close by themselves, to measure what the open window uses. Don't touch them, or the numbers change." : "Testing. For the best result, leave the computer alone until it's done.";
         return "Loads plugins the way Logic and Ableton do. Their own meters count differently, so compare plugins here, not the exact numbers.";
     }
-    void say (const Text& t) { if (t != line) { line = t; face.repaint (700, 645, 335, 65); } }
+    void say (const Text& t) { if (t != line) { line = t; face.repaint (756, 645, 285, 65); } }
 
     //============================================================================== the list on the left
     void look_up() { found = findInstalled(); looked = true; const bool some = std::any_of (found.begin(), found.end(), [] (auto& p) { return p.format == "AudioUnit"; }); if (! some && ! found.empty()) { kind.picked = 1; kind.repaint(); } filter(); face.repaint(); }
@@ -229,7 +252,7 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         int y = 0;
         for (auto& e : entries)
         {
-            auto* r = views.add (new Row (e)); r->least = least; column.addAndMakeVisible (r); r->setBounds (0, y, column.getWidth(), 62); y += 62;
+            auto* r = views.add (new Row (e)); r->least = least; column.addAndMakeVisible (r); const int tall = e->now == Entry::tested && e->top != Entry::none ? 62 + (int) Row::lower : 62; r->setBounds (0, y, column.getWidth(), tall); y += tall;
             for (auto* b : { &r->knobs, &r->twin, &r->cut }) b->setEnabled (! busy());
             // Later, because all of these remake the rows, and with them the button that was clicked.
             const auto later = [this] (std::function<void()> f) { return [safe = juce::Component::SafePointer (this), f] { juce::MessageManager::callAsync ([safe, f] { if (safe != nullptr && ! safe->busy()) f(); }); }; };
@@ -238,40 +261,49 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
             r->knobs.onClick = later ([this, e] { settingUp = true; current = e; launch ("--adjust"); });
         }
         column.setSize (column.getWidth(), y); const bool idle = ! busy();
-        go.setButtonText (idle ? "Test" : "Stop"); go.setEnabled (! entries.empty()); clear.setEnabled (idle && ! entries.empty()); rate.setEnabled (idle); block.setEnabled (idle); window.setEnabled (idle); list.setEnabled (idle); again.setEnabled (idle);
+        go.setButtonText (idle ? "Test" : "Stop"); go.setEnabled (! entries.empty()); most.setEnabled (idle && ! entries.empty()); clear.setEnabled (idle && ! entries.empty()); rate.setEnabled (idle); block.setEnabled (idle); window.setEnabled (idle); list.setEnabled (idle); again.setEnabled (idle);
         copy.setEnabled (std::any_of (entries.begin(), entries.end(), [] (auto& e) { return e->now == Entry::tested; })); say (usual()); repaint();
     }
-    void settingsChanged() { for (auto& e : entries) e->now = Entry::waiting; rebuild(); save(); }
+    void settingsChanged() { for (auto& e : entries) { e->now = Entry::waiting; e->top = Entry::none; } rebuild(); save(); }
     Setup setup() const { return { rate.options[rate.picked].getDoubleValue() * 1000, block.options[block.picked].getIntValue(), window.getToggleState() }; }
 
     //============================================================================== testing, one plug-in at a time
     bool busy() const { return current != nullptr; }
-    void start() { for (auto& e : entries) e->now = Entry::waiting; next(); }
-    void stop() { child.kill(); current = nullptr; settingUp = false; for (auto& e : entries) if (e->now == Entry::testing) e->now = Entry::waiting; rebuild(); }
+    void start (bool top)       // looking for the heaviest settings keeps the results there are
+    {
+        for (auto& e : entries) { if (! top || e->now != Entry::tested) e->now = Entry::waiting; e->top = top ? Entry::queued : Entry::none; } next();
+    }
+    void stop() { child.kill(); current = nullptr; settingUp = false; for (auto& e : entries) { if (e->now == Entry::testing) e->now = Entry::waiting; if (e->top == Entry::queued || e->top == Entry::searching) e->top = Entry::none; } rebuild(); }
     void next()
     {
         current = nullptr; settingUp = false;
         for (auto& e : entries) if (e->now == Entry::waiting) { current = e; e->now = Entry::testing; e->result = {}; launch ("--measure"); return; }
+        for (auto& e : entries) if (e->top == Entry::queued) { if (e->now != Entry::tested) { e->top = Entry::none; continue; } current = e; e->top = Entry::searching; e->peak = {}; launch ("--measure"); return; }
         const auto last = [] (const Entry& e) { return e.now == Entry::tested ? e.result.sound : 1e9; };
         std::stable_sort (entries.begin(), entries.end(), [&] (auto& a, auto& b) { return last (*a) < last (*b); }); rebuild(); save();
     }
     void launch (const Text& what)
     {
-        Job job { current->plugin, setup(), current->state }; const auto in = scratch.getChildFile ("job.json"); out = scratch.getChildFile ("result.json"); out.deleteFile(); in.replaceWithText (juce::JSON::toString (job.toVar()));
+        Job job { current->plugin, setup(), current->state }; if (current->top == Entry::searching) { job.find = true; job.setup.window = false; } const auto in = scratch.getChildFile ("job.json"); out = scratch.getChildFile ("result.json"); out.deleteFile(); in.replaceWithText (juce::JSON::toString (job.toVar()));
         if (! child.start (juce::StringArray { juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName(), what, in.getFullPathName(), out.getFullPathName() }, 0)) { stop(); return; }
         began = juce::Time::getMillisecondCounterHiRes(); rebuild();
     }
     void timerCallback() override
     {
         if (! busy() || practice) return;
-        for (auto* v : views) if (v->entry->now == Entry::testing) v->repaint ((int) Column::bar, 0, (int) Column::barWidth, 40);
-        const bool late = ! settingUp && juce::Time::getMillisecondCounterHiRes() - began > 120000; if (child.isRunning() && ! late) return;
+        for (auto* v : views) if (v->entry == current) v->repaint ((int) Column::bar, 0, (int) Column::barWidth, v->getHeight());
+        const bool searching = current->top == Entry::searching, late = ! settingUp && juce::Time::getMillisecondCounterHiRes() - began > (searching ? 300000 : 120000); if (child.isRunning() && ! late) return;
         child.kill(); const auto e = current; const auto answer = juce::JSON::parse (out.loadFileAsString());
         if (settingUp)
         {
             if (answer["error"].toString().isNotEmpty()) { e->now = Entry::failed; e->result.error = "Couldn't open it: " + answer["error"].toString(); }
-            else if (answer["state"].toString().isNotEmpty()) { e->state = answer["state"].toString(); e->now = Entry::waiting; }
+            else if (answer["state"].toString().isNotEmpty()) { e->state = answer["state"].toString(); e->now = Entry::waiting; e->top = Entry::none; }
             current = nullptr; settingUp = false; rebuild(); save(); return;
+        }
+        if (searching)
+        {
+            if (answer.isObject()) e->peak = Result::fromVar (answer); else e->peak.error = late ? "It didn't finish while its settings were being tried. The rating above still counts." : "It crashed while its settings were being tried. The rating above still counts.";
+            e->peak.silent = -1; e->top = e->peak.error.isEmpty() ? Entry::found : Entry::lost; return next();
         }
         if (! answer.isObject()) { e->now = Entry::failed; e->result.error = late ? "It didn't finish. It may be waiting for you to sign in or register it. Click Knobs to open it and see." : "It crashed during the test. The checker is fine, and the others carry on."; }
         else
@@ -285,7 +317,8 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     Text report() const
     {
         const auto s = setup(); Text t; t << "Plugin CPU Checker " << JUCE_APPLICATION_VERSION_STRING << "\n" << juce::SystemStats::getCpuModel().trim() << ", " << juce::SystemStats::getNumPhysicalCpus() << " cores, " << juce::SystemStats::getOperatingSystemName() << "\n" << Text (s.rate / 1000, 1) << " kHz, buffer " << s.block << ". Percent of one core.\n\n";
-        for (auto& e : entries) if (e->now == Entry::tested) { const auto& r = e->result; t << e->title() << " " << r.version << " (" << e->plugin.format << (e->state.isNotEmpty() ? ", own settings" : ", as it opens") << "): " << Rating::of (r.sound) << "/10 " << Rating::word (Rating::of (r.sound)) << ", CPU " << Look::percent (r.sound) << ", worst spike " << Look::percent (r.worst) << (r.drawing >= 0 ? ", window open +" + Look::percent (r.drawing) : Text()) << ", no sound " << Look::percent (r.silent) << ", at playing speed " << Look::percent (r.live) << ", delay " << r.delay << "\n"; }
+        for (auto& e : entries) if (e->now == Entry::tested) { const auto& r = e->result; t << e->title() << " " << r.version << " (" << e->plugin.format << (e->state.isNotEmpty() ? ", own settings" : ", as it opens") << "): " << Rating::of (r.sound) << "/10 " << Rating::word (Rating::of (r.sound)) << ", CPU " << Look::percent (r.sound) << ", worst spike " << Look::percent (r.worst) << (r.drawing >= 0 ? ", window open +" + Look::percent (r.drawing) : Text()) << ", no sound " << Look::percent (r.silent) << ", at playing speed " << Look::percent (r.live) << ", delay " << r.delay << "\n";
+                if (e->top == Entry::found) { const auto& p = e->peak.sound >= r.sound ? e->peak : r; t << "    at its heaviest: " << Rating::of (p.sound) << "/10 " << Rating::word (Rating::of (p.sound)) << ", CPU " << Look::percent (p.sound) << ", worst spike " << Look::percent (p.worst) << ", at playing speed " << Look::percent (p.live) << (e->peak.how.isNotEmpty() ? ", with " + e->peak.how : Text()) << "\n"; } }
             else if (e->now == Entry::failed) t << e->title() << ": " << e->result.error << "\n";
         return t;
     }
@@ -320,7 +353,7 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     Choice kind { { "Logic (AU)", "Ableton (VST3)" }, 0, "Logic uses Audio Units. Ableton can use either one." },
            rate { { "44.1", "48", "88.2", "96" }, 1, "In kHz. Match your song: in Logic it's in File > Project Settings > Audio." },
            block { { "64", "128", "256", "512", "1024" }, 3, "Match the I/O Buffer Size in Logic's or Ableton's audio settings. Smaller ones use more CPU." };
-    Button window { "Window open", Button::plain, "Also measures what each plugin's own window uses while it's open. Turn it off for a quicker test." }, go { "Test", Button::main, "Tests every plugin on the list, one after the other." },
+    Button window { "Window open", Button::plain, "Also measures what each plugin's own window uses while it's open. Turn it off for a quicker test." }, go { "Test", Button::main, "Tests every plugin on the list, one after the other, the way each one is set now." }, most { "Find the max", Button::plain, "Also turns each plugin's knobs by itself to find its heaviest settings. Up to two minutes each. It can miss the very worst mix." },
            copy { "Copy results", Button::plain, "Copies all the numbers as text." }, clear { "Clear", Button::plain, "Empties the list." }, again { "Refresh", Button::plain, "Looks for plugins again, for when you've just installed one." };
 };
 
@@ -333,7 +366,7 @@ bool drawExample (const juce::File& file, bool filled)
     if (filled)
     {
         const double sounds[] = { 1.24, 4.41, 11.6, 27.3 };
-        for (int i = 0; i < 4; ++i) { c.add (c.found[(size_t) i], i == 2 ? "x" : ""); auto& e = *c.entries.back(); e.now = Entry::tested; e.result.sound = sounds[i]; e.result.worst = sounds[i] * 1.7; e.result.drawing = i == 1 ? 0.31 : 1.9; e.result.silent = sounds[i] * 0.4; e.result.delay = i * 64; if (i == 0) e.before = 1.61; }
+        for (int i = 0; i < 3; ++i) { c.add (c.found[(size_t) i], i == 2 ? "x" : ""); auto& e = *c.entries.back(); e.now = Entry::tested; e.result.sound = sounds[i]; e.result.worst = sounds[i] * 1.7; e.result.drawing = i == 1 ? 0.31 : 1.9; e.result.silent = sounds[i] * 0.4; e.result.delay = i * 64; if (i == 0) e.before = 1.61; if (i > 0) { e.top = Entry::found; e.peak.sound = i == 1 ? 9.7 : 17.2; e.peak.worst = i == 1 ? 11.2 : 24.8; e.peak.silent = -1; } }
         c.add (c.found[5]); c.entries.back()->now = Entry::failed; c.entries.back()->result.error = "It crashed during the test. The checker is fine, and the others carry on."; c.add (c.found[4]); c.entries.back()->now = Entry::testing;
     }
     c.rebuild(); const auto picture = c.createComponentSnapshot (c.getLocalBounds(), true, 2); file.deleteFile(); juce::FileOutputStream s (file); return s.openedOk() && juce::PNGImageFormat().writeImageToStream (picture, s);

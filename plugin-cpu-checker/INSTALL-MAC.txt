@@ -13,7 +13,9 @@ TO COMPARE PLUGINS
 1. Quit Logic or Ableton, so nothing else is using the computer.
 2. Click the plugins you want on the left, then press Test.
 3. Leave the computer alone until it's done. Each plugin takes about 15 seconds, and its
-   window opens for a few of them.
+   window opens and closes by itself. That measures what the open window uses. Don't touch it.
 
 Knobs opens a plugin so you can set it how you'd really use it. Close its window and press Test.
 Duplicate adds the plugin a second time, to compare two settings.
+Find the max also turns each plugin's knobs by itself to find its heaviest settings, and shows
+both ratings. It takes up to two minutes per plugin and can miss the very worst mix.

@@ -18,4 +18,6 @@ TO COMPARE PLUGINS
 Knobs opens a plugin so you can set it how you'd really use it. Close its window and press Test.
 Duplicate adds the plugin a second time, to compare two settings.
 Find the max also turns each plugin's knobs by itself to find its heaviest settings, and shows
-both ratings. It takes up to two minutes per plugin and can miss the very worst mix.
+both ratings. It usually takes under a minute per plugin, is quicker the next time, and can miss the very
+worst mix.
+Point at any column title or button to see what it means.

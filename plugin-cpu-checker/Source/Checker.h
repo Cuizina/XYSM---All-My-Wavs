@@ -23,6 +23,7 @@ struct Result
     int delay = 0;          // samples
     juce::String name, maker, version, error;
     juce::String how;       // after a search for the heaviest settings: which ones they were
+    juce::String mix;       // where every knob was, to start from there next time
     int tried = 0;          // and how many were tried
     juce::var toVar() const; static Result fromVar (const juce::var&);
 };
@@ -33,6 +34,7 @@ struct Job
 {
     Installed plugin; Setup setup; juce::String state;       // state: base64, empty for how it opens
     bool find = false;           // look for the heaviest settings first, then measure those
+    juce::String known, knownFor;       // the mix that an earlier search found, and the version of the plug-in it was for
     juce::var knobs;             // for checks: { "name": 0 to 1 }, set after loading
     juce::var toVar() const; static Job fromVar (const juce::var&);
 };

@@ -39,7 +39,7 @@ jobs:
           echo BEGIN-PICTURE; base64 -b 200 -i small.jpg; echo END-PICTURE
       - name: Build the installer
         run: |
-          plugin-cpu-checker/installer/build-pkg.sh "$PWD/build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app" "$PWD/upload" 1.1.0
+          plugin-cpu-checker/installer/build-pkg.sh "$PWD/build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app" "$PWD/upload" 1.2.0
           cp plugin-cpu-checker/INSTALL-MAC.txt upload/
           pkgutil --payload-files "upload/Plugin CPU Checker Installer.pkg" | head
       - uses: actions/upload-artifact@v4

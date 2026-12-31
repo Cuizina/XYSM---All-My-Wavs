@@ -67,6 +67,24 @@ struct Choice : juce::Component, Explained
     juce::StringArray options; int picked; std::function<void()> changed;
 };
 
+// The little box beside the pointer that says what something means.
+struct Bubble : juce::Component
+{
+    Bubble() { setInterceptsMouseClicks (false, false); setVisible (false); }
+    void show (juce::Point<float> at, int right, int bottom)
+    {
+        words = {}; words.append (text, Look::font (11.5f), Look::words); words.setLineSpacing (2.5f); juce::TextLayout l; l.createLayout (words, 270);
+        const int w = (int) std::ceil (l.getWidth()) + 28, h = (int) std::ceil (l.getHeight()) + 24; int x = (int) at.x - w / 2, y = (int) at.y + 24; if (y + h > bottom - 6) y = (int) at.y - h - 14;
+        setBounds (juce::jlimit (6, right - w - 6, x), y, w, h); toFront (false); setVisible (true);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (1); g.setColour (Look::rgb (0x0a3a4c)); g.fillRoundedRectangle (r, 9); g.setColour (Look::mint); g.drawRoundedRectangle (r, 9, 1.4f);
+        words.draw (g, r.reduced (13, 11));
+    }
+    Text text; juce::AttributedString words;
+};
+
 //==============================================================================
 // The rating out of 10. The steps are fixed, so a score means the same every time, whatever else is on the list.
 // Simple EQs and compressors measured 0.05 to 0.5% of a core, most reverbs 0.2 to 3%, a modeled tube amp 7%. The line is where
@@ -125,7 +143,7 @@ struct Row : juce::Component
         if (e.top == Entry::found) return numbers (g, e.peak.sound >= e.result.sound ? e.peak : e.result, below, "at its heaviest");
         if (e.top == Entry::lost) { g.setColour (Look::avoid); g.setFont (Look::font (10.5f)); g.drawFittedText (e.peak.error, juce::Rectangle<int> ((int) Column::bar, (int) below - 6, getWidth() - (int) Column::bar - 40, 44), Align::centredLeft, 3); return; }
         const Rect lane = track.translated (0, lower); g.setColour (Look::rgb (0x052a36)); g.fillRoundedRectangle (lane, 4); if (e.top == Entry::searching) sweep (g, lane);
-        Look::write (g, { Column::rating + 8, below, 420, 22 }, 11, e.top == Entry::searching ? "Trying lots of settings. This can take two minutes." : "Next: finding its heaviest settings", e.top == Entry::searching ? Look::mint : Look::off);
+        Look::write (g, { Column::rating + 8, below, 420, 22 }, 11, e.top == Entry::searching ? "Trying lots of settings. This can take a minute or so." : "Next: finding its heaviest settings", e.top == Entry::searching ? Look::mint : Look::off);
     }
     static void sweep (juce::Graphics& g, Rect lane)
     {
@@ -168,7 +186,7 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         most.setBounds (450, 658, 130, 38); most.onClick = [this] { start (true); };
         copy.setBounds (588, 658, 98, 38); clear.setBounds (694, 658, 56, 38); clear.onClick = [this] { entries.clear(); rebuild(); save(); };
         copy.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (report()); say ("Copied. Paste it anywhere with Command + V."); };
-        setSize (width, height); addMouseListener (this, true); scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Plugin CPU Checker " + Text (juce::Time::currentTimeMillis()));
+        face.addChildComponent (bubble); setSize (width, height); addMouseListener (this, true); scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Plugin CPU Checker " + Text (juce::Time::currentTimeMillis()));
         if (! practice) { scratch.createDirectory(); restore(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)] { if (safe != nullptr) safe->look_up(); }); }
         rebuild(); startTimerHz (20);
     }
@@ -180,7 +198,7 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     {
         const Rect all (0, 0, width, height); juce::ColourGradient deep (Look::rgb (0x07263c), 0, 0, Look::rgb (0x043042), 0, all.getBottom(), false);
         deep.addColour (0.06, Look::rgb (0x041a2d)); deep.addColour (0.3, Look::rgb (0x031625)); deep.addColour (0.8, Look::rgb (0x031424)); deep.addColour (0.93, Look::rgb (0x031d30)); g.setGradientFill (deep); g.fillAll();
-        Look::write (g, { 28, 26, 320, 30 }, 23, "Plugin CPU Checker", Look::name); Look::write (g, { 28, 55, 320, 16 }, 10, "Lower is lighter on your computer", Look::off);
+        Look::write (g, { 28, 26, 320, 30 }, 23, "Plugin CPU Checker", Look::name); Look::write (g, { 28, 55, 320, 16 }, 10, "Measured on this computer. Lower is lighter.", Look::off);
         Look::write (g, { 552, 20, 180, 14 }, 10, "Sample rate", Look::quiet); Look::write (g, { 752, 20, 240, 14 }, 10, "Buffer size", Look::quiet); Look::write (g, { 1012, 20, 144, 14 }, 10, "Also test with", Look::quiet);
         Look::card (g, { 24, 88, 292, 556 }); Look::card (g, { 330, 88, 826, 556 });
         Look::write (g, { 38, 94, 200, 20 }, 11, "Pick plugins", Look::name);
@@ -191,28 +209,35 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         g.fillRect (Rect (345, 570, 797, 1)); Rating::draw (g, { 352, 586, 300, 14 }, 10);
         const auto under = [&] (int from, int to, juce::Colour c) { Look::write (g, { 352 + 30.3f * (float) (from - 1) - 8, 607, 30.3f * (float) (to - from + 1) + 13, 14 }, 9.5f, Rating::word (from), c, Align::centred); }; under (1, 3, Look::light); under (4, 6, Look::medium); under (7, 8, Look::heavy); under (9, 10, Look::avoid);
         g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText ("Try to stay left of the line. Past it, a few on one track can make your music crackle.\nCPU % is how busy the plugin keeps one of your computer's " + Text (juce::SystemStats::getNumPhysicalCpus()) + " cores. At 10%, about ten of them would fill that core.", { 690, 576, 452, 60 }, Align::centredLeft, 4, 1.0f);
-        if (entries.empty()) { Look::write (g, { 338, 300, 816, 26 }, 16, "Click plugins on the left, then press Test", Look::quiet, Align::centred); Look::write (g, { 338, 328, 816, 18 }, 11, "Test takes about 15 seconds each. Find the max also looks for its heaviest settings, up to two minutes each.", Look::off, Align::centred); }
+        if (entries.empty()) { Look::write (g, { 338, 300, 816, 26 }, 16, "Click plugins on the left, then press Test", Look::quiet, Align::centred); Look::write (g, { 338, 328, 816, 18 }, 11, "Test takes about 15 seconds each. Find the max also looks for its heaviest settings, usually under a minute each.", Look::off, Align::centred); }
         if (! practice && found.empty()) Look::write (g, { 24, 380, 292, 20 }, 11, looked ? "No plugins found" : "Looking for plugins...", Look::off, Align::centred);
         g.setColour (Look::quiet); g.setFont (Look::font (10)); g.drawFittedText (line, { 764, 652, 270, 50 }, Align::centredLeft, 4, 1.0f);
         auto mark = juce::Drawable::parseSVGPath (Logo::outline); mark.setUsingNonZeroWinding (false); g.setColour (Look::rgb (0x569eac)); g.fillPath (mark, mark.getTransformToScaleToFit (1045, 668, 111, 20, true, Align::centredRight));
         g.setColour (Look::off); g.setFont (Look::font (10)); g.drawText (Text (entries.size()) + (entries.size() == 1 ? " plugin picked" : " plugins picked"), Rect (38, 660, 270, 30), Align::centredLeft, false);
     }
 
+    // What the thing under the pointer means. It shows up right beside the pointer after a moment.
+    Text meaning (const juce::MouseEvent& e)
+    {
+        for (auto* c = e.eventComponent; c != nullptr; c = c->getParentComponent()) if (auto* x = dynamic_cast<Explained*> (c)) return x->about;
+        if (auto* r = dynamic_cast<Row*> (e.eventComponent)) if (r->entry->top == Entry::found && e.y > 62 && e.x < Column::rating)
+            return r->entry->peak.sound <= r->entry->result.sound ? Text ("Nothing it tried was heavier than how it was already set.") : r->entry->peak.how.isEmpty() ? Text ("The heaviest it found.") : "Heaviest with " + shortly (r->entry->peak.how);
+        const auto p = e.getEventRelativeTo (&face).position.translated (-338, 0); if (p.y < 98 || p.y > 566 || p.x < Column::bar || p.x > Column::copies + 80 || (p.y > 128 && entries.empty())) return {};
+        return p.x < Column::sound ? "How heavy the plugin is, from 1 (lightest) to 10 (heaviest). Try to stay left of the white line, which is 8 or lower."
+             : p.x < Column::worst ? "How much of one core the plugin uses while music plays and its window is closed. 100% would be one whole core."
+             : p.x < Column::drawing ? "The plugin's hardest single moment. If this is a lot higher than its CPU, it can make your music crackle even when its CPU looks low."
+             : p.x < Column::silent ? "The extra CPU the plugin uses while you have its window open, mostly for drawing its picture. It goes away when you close the window."
+             : p.x < Column::copies ? "What the plugin still uses when no music is playing. Lower is better, because it adds up in a big song."
+             : "About how many copies of this plugin your computer could run at once, if nothing else was running. It's a rough guess.";
+    }
     void mouseMove (const juce::MouseEvent& e) override
     {
-        if (busy()) return say (usual());
-        for (auto* c = e.eventComponent; c != nullptr; c = c->getParentComponent()) if (auto* x = dynamic_cast<Explained*> (c)) return say (x->about);
-        if (auto* r = dynamic_cast<Row*> (e.eventComponent)) if (r->entry->top == Entry::found && e.y > 62)
-            return say (r->entry->peak.sound <= r->entry->result.sound ? Text ("Nothing it tried was heavier than how it was already set.") : r->entry->peak.how.isEmpty() ? Text ("The heaviest it found.") : "Heaviest with " + shortly (r->entry->peak.how));
-        const auto p = e.getEventRelativeTo (&face).position.translated (-338, 0); if (p.y < 98 || p.y > 566 || p.x < Column::bar) return say (usual());
-        say (p.x < Column::sound ? "Rating: 1 is the lightest, 10 the heaviest. The steps never change, so you can compare scores from different days."
-           : p.x < Column::worst ? "CPU: how much of one core it uses while music plays with its window closed. 100% is one full core."
-           : p.x < Column::drawing ? "Worst spike: the hardest single buffer. A plugin that spikes can crackle even when its CPU is low."
-           : p.x < Column::silent ? "Window open: how much more it uses while you're looking at it."
-           : p.x < Column::copies ? "No sound: what it still uses once everything has gone quiet."
-           : "Would fit: about how many copies this computer could run, if nothing else was running. A rough guess.");
+        const auto t = meaning (e); pointer = e.getEventRelativeTo (&face).position; if (t == bubble.text) return;
+        bubble.text = t; bubble.setVisible (false); rested = juce::Time::getMillisecondCounterHiRes();
     }
-    void mouseExit (const juce::MouseEvent&) override { say (usual()); }
+    void mouseEnter (const juce::MouseEvent& e) override { mouseMove (e); }
+    void mouseExit (const juce::MouseEvent&) override { bubble.text = {}; bubble.setVisible (false); }
+    void mouseDown (const juce::MouseEvent&) override { bubble.setVisible (false); rested = 1e18; }       // out of the way once it's clicked
     static Text shortly (const Text& how) { auto all = juce::StringArray::fromTokens (how, ",", ""); if (all.size() <= 5) return how; all.removeRange (5, all.size()); return all.joinIntoString (",") + ". Copy results has the rest."; }
     Text usual() const
     {
@@ -282,14 +307,18 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         const auto last = [] (const Entry& e) { return e.now == Entry::tested ? e.result.sound : 1e9; };
         std::stable_sort (entries.begin(), entries.end(), [&] (auto& a, auto& b) { return last (*a) < last (*b); }); rebuild(); save();
     }
+    // What was found before for this plug-in with these settings.
+    juce::Identifier nameFor (const Entry& e, const char* kindOf) const { return Text (kindOf) + Text::toHexString ((e.plugin.id + "|" + Text (rate.picked) + "|" + Text (block.picked) + "|" + e.state).hashCode64()); }
+    juce::var remembered (const Entry& e) const { return history[nameFor (e, "m")]; }
     void launch (const Text& what)
     {
-        Job job { current->plugin, setup(), current->state }; if (current->top == Entry::searching) { job.find = true; job.setup.window = false; } const auto in = scratch.getChildFile ("job.json"); out = scratch.getChildFile ("result.json"); out.deleteFile(); in.replaceWithText (juce::JSON::toString (job.toVar()));
+        Job job { current->plugin, setup(), current->state }; if (current->top == Entry::searching) { job.find = true; job.setup.window = false; const auto k = remembered (*current); job.known = k["mix"].toString(); job.knownFor = k["version"].toString(); } const auto in = scratch.getChildFile ("job.json"); out = scratch.getChildFile ("result.json"); out.deleteFile(); in.replaceWithText (juce::JSON::toString (job.toVar()));
         if (! child.start (juce::StringArray { juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName(), what, in.getFullPathName(), out.getFullPathName() }, 0)) { stop(); return; }
         began = juce::Time::getMillisecondCounterHiRes(); rebuild();
     }
     void timerCallback() override
     {
+        if (bubble.text.isNotEmpty() && ! bubble.isVisible() && juce::Time::getMillisecondCounterHiRes() - rested > 350) bubble.show (pointer, width, height);
         if (! busy() || practice) return;
         for (auto* v : views) if (v->entry == current) v->repaint ((int) Column::bar, 0, (int) Column::barWidth, v->getHeight());
         const bool searching = current->top == Entry::searching, late = ! settingUp && juce::Time::getMillisecondCounterHiRes() - began > (searching ? 300000 : 120000); if (child.isRunning() && ! late) return;
@@ -303,13 +332,13 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
         if (searching)
         {
             if (answer.isObject()) e->peak = Result::fromVar (answer); else e->peak.error = late ? "It didn't finish while its settings were being tried. The rating above still counts." : "It crashed while its settings were being tried. The rating above still counts.";
-            e->peak.silent = -1; e->top = e->peak.error.isEmpty() ? Entry::found : Entry::lost; return next();
+            e->peak.silent = -1; if (e->peak.error.isEmpty() && e->peak.mix.isNotEmpty() && e->peak.sound >= e->result.sound) { auto* o = new juce::DynamicObject(); o->setProperty ("mix", e->peak.mix); o->setProperty ("version", e->peak.version); history.getDynamicObject()->setProperty (nameFor (*e, "m"), juce::var (o)); } e->top = e->peak.error.isEmpty() ? Entry::found : Entry::lost; return next();
         }
         if (! answer.isObject()) { e->now = Entry::failed; e->result.error = late ? "It didn't finish. It may be waiting for you to sign in or register it. Click Knobs to open it and see." : "It crashed during the test. The checker is fine, and the others carry on."; }
         else
         {
             e->result = Result::fromVar (answer); if (e->result.error.isNotEmpty()) { e->now = Entry::failed; e->result.error = "Couldn't test it: " + e->result.error; }
-            else { e->now = Entry::tested; const auto key = e->plugin.id + "|" + Text (rate.picked) + "|" + Text (block.picked) + "|" + e->state; const juce::Identifier name ("t" + Text::toHexString (key.hashCode64())); e->before = history.hasProperty (name) ? (double) history[name] : -1.0; history.getDynamicObject()->setProperty (name, e->result.sound); }
+            else { e->now = Entry::tested; const auto name = nameFor (*e, "t"); e->before = history.hasProperty (name) ? (double) history[name] : -1.0; history.getDynamicObject()->setProperty (name, e->result.sound); }
         }
         next();
     }
@@ -348,12 +377,13 @@ struct Checker : juce::Component, juce::ListBoxModel, juce::Timer
     }
 
     const bool practice; Bar look; std::vector<Installed> found, shown; std::vector<std::shared_ptr<Entry>> entries; std::shared_ptr<Entry> current; bool looked = false, settingUp = false;
+    Bubble bubble; juce::Point<float> pointer; double rested = 0;       // the explanations
     juce::ChildProcess child; juce::File scratch, out; double began = 0; juce::var history { new juce::DynamicObject() }; Text line;
     juce::TextEditor search; juce::ListBox list; juce::Viewport rows; juce::Component column; juce::OwnedArray<Row> views;
     Choice kind { { "Logic (AU)", "Ableton (VST3)" }, 0, "Logic uses Audio Units. Ableton can use either one." },
            rate { { "44.1", "48", "88.2", "96" }, 1, "In kHz. Match your song: in Logic it's in File > Project Settings > Audio." },
            block { { "64", "128", "256", "512", "1024" }, 3, "Match the I/O Buffer Size in Logic's or Ableton's audio settings. Smaller ones use more CPU." };
-    Button window { "Window open", Button::plain, "Also measures what each plugin's own window uses while it's open. Turn it off for a quicker test." }, go { "Test", Button::main, "Tests every plugin on the list, one after the other, the way each one is set now." }, most { "Find the max", Button::plain, "Also turns each plugin's knobs by itself to find its heaviest settings. Up to two minutes each. It can miss the very worst mix." },
+    Button window { "Window open", Button::plain, "Also measures the extra CPU each plugin uses while its window is open. That's why plugin windows pop up during a test. Turn it off for a quicker test." }, go { "Test", Button::main, "Measures each plugin exactly how it's set right now. Anything that's switched off isn't counted. To see how heavy a plugin can get, use Find the max." }, most { "Find the max", Button::plain, "Turns each plugin's knobs by itself to find its heaviest settings, and shows that as a second rating. Usually under a minute each, and quicker the next time. It can miss the very worst mix." },
            copy { "Copy results", Button::plain, "Copies all the numbers as text." }, clear { "Clear", Button::plain, "Empties the list." }, again { "Refresh", Button::plain, "Looks for plugins again, for when you've just installed one." };
 };
 

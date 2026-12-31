@@ -10,24 +10,24 @@ juce::var Result::toVar() const
 {
     auto* o = new juce::DynamicObject();
     o->setProperty ("sound", sound); o->setProperty ("worst", worst); o->setProperty ("silent", silent); o->setProperty ("drawing", drawing); o->setProperty ("live", live);
-    o->setProperty ("delay", delay); o->setProperty ("name", name); o->setProperty ("maker", maker); o->setProperty ("version", version); o->setProperty ("error", error); o->setProperty ("how", how); o->setProperty ("tried", tried);
+    o->setProperty ("delay", delay); o->setProperty ("name", name); o->setProperty ("maker", maker); o->setProperty ("version", version); o->setProperty ("error", error); o->setProperty ("how", how); o->setProperty ("mix", mix); o->setProperty ("tried", tried);
     return o;
 }
 Result Result::fromVar (const juce::var& v)
 {
     Result r; r.sound = v["sound"]; r.worst = v["worst"]; r.silent = v["silent"]; r.drawing = v["drawing"]; r.live = v["live"]; r.delay = v["delay"];
-    r.name = v["name"].toString(); r.maker = v["maker"].toString(); r.version = v["version"].toString(); r.error = v["error"].toString(); r.how = v["how"].toString(); r.tried = v["tried"]; return r;
+    r.name = v["name"].toString(); r.maker = v["maker"].toString(); r.version = v["version"].toString(); r.error = v["error"].toString(); r.how = v["how"].toString(); r.mix = v["mix"].toString(); r.tried = v["tried"]; return r;
 }
 juce::var Job::toVar() const
 {
     auto* o = new juce::DynamicObject();
     o->setProperty ("format", plugin.format); o->setProperty ("id", plugin.id); o->setProperty ("name", plugin.name); o->setProperty ("maker", plugin.maker); o->setProperty ("version", plugin.version);
-    o->setProperty ("rate", setup.rate); o->setProperty ("block", setup.block); o->setProperty ("window", setup.window); o->setProperty ("state", state); o->setProperty ("find", find);
+    o->setProperty ("rate", setup.rate); o->setProperty ("block", setup.block); o->setProperty ("window", setup.window); o->setProperty ("state", state); o->setProperty ("find", find); o->setProperty ("known", known); o->setProperty ("knownFor", knownFor);
     return o;
 }
 Job Job::fromVar (const juce::var& v)
 {
-    return { { v["format"].toString(), v["id"].toString(), v["name"].toString(), v["maker"].toString(), v["version"].toString() }, { v["rate"], v["block"], v["window"] }, v["state"].toString(), v["find"], v["knobs"] };
+    return { { v["format"].toString(), v["id"].toString(), v["name"].toString(), v["maker"].toString(), v["version"].toString() }, { v["rate"], v["block"], v["window"] }, v["state"].toString(), v["find"], v["known"].toString(), v["knownFor"].toString(), v["knobs"] };
 }
 
 //==============================================================================
@@ -172,9 +172,9 @@ struct Meter : juce::Thread
     // knob in turn. It can miss the very worst mix, since there are far too many to try them all.
     struct Search
     {
-        using Mix = std::vector<float>;
+        using Mix = std::vector<float>; struct Load { double head = 0, all = 0; };       // the CPU of the first moment, and of the whole try
         Meter& m; std::vector<juce::AudioProcessorParameter*> knobs; std::vector<std::vector<float>> choices; std::vector<bool> steps; std::vector<std::vector<size_t>> alike;
-        Mix opening, best; std::vector<double> matters; double most = 0; int tried = 0; const double until = juce::Time::getMillisecondCounterHiRes() + 60000;
+        Mix opening, best; std::vector<double> matters; Load most; int tried = 0; double until = juce::Time::getMillisecondCounterHiRes() + 60000;
         bool out() const { return m.threadShouldExit() || juce::Time::getMillisecondCounterHiRes() > until; }
 
         // Plug-ins get their settings on the message thread, as in a DAW, while no sound is going through.
@@ -186,19 +186,29 @@ struct Meter : juce::Thread
             return mix;
         }
         Mix now() { Mix mix; m.onMessageThread ([&] { for (auto* k : knobs) mix.push_back (k->getValue()); }); mix.resize (knobs.size()); return mix; }
-        double cost()
+        // How heavy the settings are now. The first moment is compared with the same moment of what they have to beat,
+        // and most settings are clearly lighter by then, so the rest is only played for the ones that might win.
+        double timed (double length)
         {
-            ++tried; m.wait (12); m.transport.at = 0; m.fast (0.6, false);       // time for knobs to glide and for anything it loads on the side
-            const double length = most > 4 ? 1.5 : 3, all = everyone(), own = mine(), sound = m.fast (length, false), others = 100 * (everyone() - all - (mine() - own)) / length;
+            const double all = everyone(), own = mine(), sound = m.fast (length, false), others = 100 * (everyone() - all - (mine() - own)) / length;
             for (int c = 0; c < m.sound.getNumChannels(); ++c) if (! std::isfinite (m.sound.getMagnitude (c, 0, m.job.setup.block)))
             { m.onMessageThread ([&] { m.plugin->releaseResources(); m.plugin->prepareToPlay (m.job.setup.rate, m.job.setup.block); }); return 0; }       // it blew up: start it afresh
             return sound + (others > 0.1 * sound ? others : 0);
         }
-        // Better only counts if it's better twice, since something else on the computer can make one try look heavy.
-        bool attempt (const Mix& mix)
+        Load load (double toBeat = 0)
         {
-            set (mix); double c = cost(); if (c < most * 1.03) return false; c = juce::jmin (c, cost()); if (c < most * 1.03) return false;
-            most = c; best = mix; return true;
+            ++tried; m.wait (8); m.transport.at = 0; m.fast (0.35, false);       // time for knobs to glide and for anything it loads on the side
+            const double first = juce::jlimit (0.15, 0.4, 2.0 / juce::jmax (0.1, most.all)), rest = juce::jlimit (0.3, 2.0, 5.0 / juce::jmax (0.1, most.all));       // a heavy one shows it sooner
+            Load l; l.head = timed (first); if (l.head < 0.95 * toBeat) return l;
+            const double body = timed (rest); l.all = l.head > 0 && body > 0 ? (l.head * first + body * rest) / (first + rest) : 0; return l;
+        }
+        Load twice() { const auto a = load(), b = load(); return a.all < b.all ? a : b; }
+        // Better only counts if it's better twice, since something else on the computer can make one try look heavy.
+        bool attempt (const Mix& mix, double* effect = nullptr)
+        {
+            set (mix); auto l = load (most.head); if (effect != nullptr) *effect = juce::jmax (*effect, std::abs ((l.all > 0 ? l.all / most.all : l.head / juce::jmax (1e-9, most.head)) - 1));
+            if (l.all < most.all * 1.03) return false; const auto again = load (most.head); if (again.all < l.all) l = again; if (l.all < most.all * 1.03) return false;
+            most = l; best = mix; return true;
         }
 
         void run()
@@ -216,46 +226,68 @@ struct Meter : juce::Thread
                 }
                 for (auto& s : sets) if (s.second.size() > 1 && std::find (alike.begin(), alike.end(), s.second) == alike.end()) alike.push_back (s.second);
             });
-            opening = now(); best = opening; most = juce::jmin (cost(), cost()); if (knobs.empty()) return;
+            opening = now(); best = opening; most = twice(); if (knobs.empty()) return;
 
-            std::vector<std::pair<double, Mix>> starts { { most, opening } };
-            const auto start = [&] (Mix mix) { if (out()) return; mix = stepped (mix); set (mix); starts.push_back ({ cost(), mix }); };
-            const int presets = juce::jmin (24, m.plugin->getNumPrograms()); if (presets > 1) { for (int i = 0; i < presets && ! out(); ++i) { m.onMessageThread ([&] { m.plugin->setCurrentProgram (i); }); m.wait (10); start (now()); } }
+            std::vector<std::pair<double, Mix>> starts { { most.all, opening } }; double second = 0, second_head = 0; Load top = most;
+            const auto start = [&] (Mix mix) { if (out()) return; mix = stepped (mix); set (mix); const auto l = load (second_head); if (l.all <= second) return; starts.push_back ({ l.all, mix });
+                if (l.all > top.all) { second = top.all; second_head = top.head; top = l; } else { second = l.all; second_head = l.head; } };       // only the two heaviest are needed
+            // An earlier search of this version gets a head start: only what it found is looked into further, and briefly.
+            const auto told = juce::StringArray::fromTokens (m.job.known, " ", {}); const bool known = m.job.knownFor == m.result.version && told.size() == (int) knobs.size();
+            if (known) { until = juce::Time::getMillisecondCounterHiRes() + 10000; Mix mix; for (auto& v : told) mix.push_back (v.getFloatValue()); start (mix); }
+            const int presets = known ? 0 : juce::jmin (24, m.plugin->getNumPrograms()); if (presets > 1) { for (int i = 0; i < presets && ! out(); ++i) { m.onMessageThread ([&] { m.plugin->setCurrentProgram (i); }); m.wait (10); start (now()); } }
+            if (! known) {
             start (Mix (knobs.size(), 1.0f)); start (Mix (knobs.size(), 0.5f));
             Mix on = opening; for (size_t i = 0; i < on.size(); ++i) if (choices[i].size() == 2) on[i] = 1; start (on);
             for (size_t i = 0; i < on.size(); ++i) if (choices[i].size() != 2) on[i] = 0.7f; start (on);
             std::mt19937 dice (7); for (int n = 0; n < 24; ++n) { Mix mix (knobs.size()); for (size_t i = 0; i < mix.size(); ++i) mix[i] = choices[i].size() == 2 && dice() % 3 != 0 ? 1.0f : choices[i][dice() % choices[i].size()]; start (mix); }
+            }
             std::stable_sort (starts.begin(), starts.end(), [] (auto& a, auto& b) { return a.first > b.first; });
 
             // From the two heaviest, and from how it opens, turn everything one step at a time for as long as it helps.
-            Mix winner = best; double record = most; if (starts.size() > 2) starts.resize (2); starts.push_back ({ 0, opening });
+            std::vector<bool> idle (knobs.size(), false);       // a knob that made no difference gets one look
+            Mix winner = best; double record = most.all; if (starts.size() > 2) starts.resize (2); if (known) starts.resize (1); else starts.push_back ({ 0, opening });
             for (size_t n = 0; n < starts.size() && ! out(); ++n)
             {
-                best = starts[n].second; set (best); most = 0; most = juce::jmin (cost(), cost());
+                best = starts[n].second; set (best); most = twice(); const double from = juce::Time::getMillisecondCounterHiRes();
+                // A second start that stays far behind isn't worth finishing.
+                const auto out = [&] { return this->out() || (n > 0 && most.all < 0.9 * record && juce::Time::getMillisecondCounterHiRes() - from > 6000); };
                 for (bool better = true; better && ! out();)
                 {
-                    better = false;
-                    for (auto& set : alike) for (float v : choices[set[0]]) { if (out()) break; Mix mix = best; for (auto i : set) mix[i] = v; if (mix != best) better |= attempt (mix); }
-                    for (size_t i = 0; i < knobs.size(); ++i) for (float v : choices[i]) { if (out()) break; if (std::abs (best[i] - v) > 1e-4f) { Mix mix = best; mix[i] = v; better |= attempt (mix); } }
+                    better = false;                     for (auto& set : alike) for (float v : choices[set[0]]) { if (out()) break; Mix mix = best; for (auto i : set) mix[i] = v; if (mix != best) better |= attempt (mix); }
+                    for (size_t i = 0; i < knobs.size() && ! out(); ++i)
+                    {
+                        if (idle[i]) continue; double effect = 0;
+                        for (float v : choices[i]) { if (out()) break; if (std::abs (best[i] - v) > 1e-4f) { Mix mix = best; mix[i] = v; better |= attempt (mix, &effect); } }
+                        idle[i] = effect < 0.04;
+                    }
                 }
-                if (most > record) { record = most; winner = best; }
+                const bool same = n == 1 && most.all < record * 1.03; if (most.all > record) { record = most.all; winner = best; } if (same) break;       // two different starts ending up at the same place is good enough
             }
-            best = winner; most = record; tidy(); set (best);
+            best = winner; set (best); most = twice(); tidy(); set (best);
             m.onMessageThread ([&]
             {
                 juce::StringArray t; std::vector<size_t> order (knobs.size()); std::iota (order.begin(), order.end(), (size_t) 0); std::stable_sort (order.begin(), order.end(), [&] (size_t a, size_t b) { return matters[a] > matters[b]; });       // what matters most first
                 for (size_t i : order) if (std::abs (best[i] - opening[i]) > 1e-4f) { const auto v = knobs[i]->getCurrentValueAsText().trim(); t.add (knobs[i]->getName (60) + ": " + (v.isNotEmpty() ? v : juce::String (juce::roundToInt (100 * best[i])) + "%")); }
                 const int more = t.size() - 12; if (more > 0) { t.removeRange (12, more); t.add ("and " + juce::String (more) + " more"); } m.result.how = t.joinIntoString (", ");
             });
-            m.result.tried = tried;
+            for (float v : winner) m.result.mix << juce::String (v, 4) << " "; m.result.mix = m.result.mix.trim();
+            set (winner); m.result.tried = tried;       // the test itself is of the heaviest ones, before anything was put back
         }
         // Puts back every knob that made no difference, so what's left says what makes it heavy.
         void tidy()
         {
-            const double end = juce::Time::getMillisecondCounterHiRes() + 15000, floor = 0.97 * most; matters.assign (knobs.size(), 0);
-            for (size_t i = 0; i < knobs.size() && ! m.threadShouldExit() && juce::Time::getMillisecondCounterHiRes() < end; ++i)
-                if (std::abs (best[i] - opening[i]) > 1e-4f) { Mix mix = best; mix[i] = opening[i]; set (mix); const double c = cost(); matters[i] = most - c; if (c >= floor && cost() >= floor) best = mix; }
+            std::vector<size_t> turned; matters.assign (knobs.size(), 0); for (size_t i = 0; i < knobs.size(); ++i) if (std::abs (best[i] - opening[i]) > 1e-4f) turned.push_back (i);
+            end = juce::Time::getMillisecondCounterHiRes() + 5000; back (turned, 0.97 * most.all);
         }
+        // Several at a time, and only one by one where that takes something off.
+        void back (const std::vector<size_t>& some, double floor)
+        {
+            if (some.empty() || m.threadShouldExit() || juce::Time::getMillisecondCounterHiRes() > end) return;
+            Mix mix = best; for (auto i : some) mix[i] = opening[i]; set (mix); const auto l = load (most.head); if (l.all >= floor && load (most.head).all >= floor) { best = mix; return; }
+            if (some.size() == 1) { matters[some[0]] = 1 - (l.all > 0 ? l.all / most.all : l.head / juce::jmax (1e-9, most.head)); return; }
+            const auto half = some.begin() + (std::ptrdiff_t) some.size() / 2; back ({ some.begin(), half }, floor); back ({ half, some.end() }, floor);
+        }
+        double end = 0;
     };
 
     void run() override
@@ -278,10 +310,10 @@ struct Meter : juce::Thread
         // A pass is a whole number of 16384 samples, so work a plug-in only does every so often lands on the same buffers each time.
         std::vector<double> passes, each; const double pass = std::ceil (10 * job.setup.rate / 16384) * 16384 / job.setup.rate - 1e-6;
         fast (2, false); const double all = everyone(), own = mine();
-        for (int i = 0; i < 5; ++i) { transport.at = 0; passes.push_back (fast (pass, false, &each)); }
-        std::sort (passes.begin(), passes.end()); result.sound = passes[2];
+        const int count = job.find ? 3 : 5; for (int i = 0; i < count; ++i) { transport.at = 0; passes.push_back (fast (pass, false, &each)); }
+        std::sort (passes.begin(), passes.end()); result.sound = passes[(size_t) count / 2];
         // Threads a plug-in works with on the side work harder when the music goes by faster. Timers don't, so they hardly show here.
-        const double helpers = 100 * (everyone() - all - (mine() - own)) / (5 * pass); if (helpers > 0.02 * result.sound) result.sound += helpers;
+        const double helpers = 100 * (everyone() - all - (mine() - own)) / (count * pass); if (helpers > 0.02 * result.sound) result.sound += helpers;
         result.worst = 100 * *std::max_element (each.begin(), each.end()) / (job.setup.block / job.setup.rate);
 
         const auto closed = paced (2.5); result.live = closed.call;

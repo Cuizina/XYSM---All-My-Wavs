@@ -1,5 +1,9 @@
-window-cpu/run-mac.sh "$1" old "1" "1 band"
-window-cpu/run-mac.sh "$1" new "1" "1 nopage" "1.5" "1 band" "1 nopage band"
+L=$(find "$1" -type f -perm +111 -name SoundLouder | head -1); C=$(find "$1" -type f -perm +111 -name SoundCleaner | head -1)
+for r in 44100 48000 96000; do $C $r 512 5; done
+$C 48000 480 8
+for k in 2 0; do for w in d off push; do echo "louder choice $k $w"; $L 48000 $k 512 1 $w; done; done; $L 48000 2 480 6
+window-cpu/run-mac.sh "$1" old "1" "1.5" "1 band"
+window-cpu/run-mac.sh "$1" new "1" "1.5" "1 band"
 python3 window-cpu/tree.py sample-*.txt
 python3 -m venv ../v && ../v/bin/pip -q install numpy pillow
 for p in louder lowkey cleaner; do echo "== $p, old against new"; ../v/bin/python window-cpu/compare.py pictures/$p-old pictures/$p-new; done

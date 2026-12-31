@@ -1,6 +1,18 @@
+diff -ruN code/old/the-lowkey-louderer/CMakeLists.txt n/the-lowkey-louderer/CMakeLists.txt
+--- a/the-lowkey-louderer/CMakeLists.txt	2026-12-27 08:45:32.000000000 +0000
++++ b/the-lowkey-louderer/CMakeLists.txt	2026-12-31 09:51:59.472040420 +0000
+@@ -9,7 +9,7 @@
+ # No Visual C++ runtime installer needed on Windows.
+ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+ 
+-project(LowkeyLouderer VERSION 1.4.1 LANGUAGES C CXX)
++project(LowkeyLouderer VERSION 1.4.2 LANGUAGES C CXX)
+ 
+ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 diff -ruN code/old/the-lowkey-louderer/Source/PluginEditor.cpp n/the-lowkey-louderer/Source/PluginEditor.cpp
 --- a/the-lowkey-louderer/Source/PluginEditor.cpp	2026-12-27 08:45:32.000000000 +0000
-+++ b/the-lowkey-louderer/Source/PluginEditor.cpp	2026-12-31 09:40:38.320236645 +0000
++++ b/the-lowkey-louderer/Source/PluginEditor.cpp	2026-12-31 09:54:06.568117263 +0000
 @@ -383,87 +383,61 @@
      g.setColour (Look::quiet); g.setFont (Look::font (10.4f)); g.drawText (which == 0 ? "AMOUNT" : "GAIN", middle - 34, 636, 68, 20, Align::centred, false);
  
@@ -214,7 +226,7 @@ diff -ruN code/old/the-lowkey-louderer/Source/PluginEditor.cpp n/the-lowkey-loud
  {
      setLookAndFeel (&*look);
      addAndMakeVisible (page); page.setSize (designWidth, designHeight);
-+    setOpaque (true); setBufferedToImage (true);      // a Mac asks for one big box around everything that moved, and this has the rest of it ready
++    setOpaque (true);
      page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setInterceptsMouseClicks (false, false);
 -    backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
 +    backdrop.setCachedComponentImage (new Kept (backdrop)); backdrop.setOpaque (true);

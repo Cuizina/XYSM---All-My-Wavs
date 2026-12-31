@@ -14,7 +14,7 @@ target_compile_definitions(${lib} PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE
 target_include_directories(${lib} INTERFACE $<TARGET_PROPERTY:${lib},INCLUDE_DIRECTORIES>)
 endforeach()
 target_compile_definitions(CommonMetal PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
-foreach(kind old new mix)
+foreach(kind old new)
     set(from ${kind})
     set(lib Common)
     if(kind STREQUAL metal)

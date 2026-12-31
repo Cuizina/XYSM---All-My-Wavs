@@ -383,87 +383,61 @@ void StageView::paint (juce::Graphics& g)
     g.setColour (Look::quiet); g.setFont (Look::font (10.4f)); g.drawText (which == 0 ? "AMOUNT" : "GAIN", middle - 34, 636, 68, 20, Align::centred, false);
 
     if (graph.getWidth() < 38) return;        // on its way in or out
-    juce::Path box; box.addRoundedRectangle (graph, 13);
+    const bool busy = hot == scale || grabbed == scale; const float stretch = proc.stretch[which];
+    const auto above = g.getInternalContext().getPhysicalPixelScaleFactor(); const juce::Point<int> origin (getX(), getY());
+    if (quick.place (above, graph + origin.toFloat() + juce::Point<float> (0, (shown.open[which] - 1) * 528), 2, juce::String (on ? 1 : 0) + (busy ? "b" : "") + juce::String ((int) hot) + " " + juce::String (stretch, 1)))
     {
-        juce::Graphics::ScopedSaveState keep (g);
-        g.reduceClipRegion (box);
-        g.setGradientFill (fade (graph, { rgb (0x032d38), rgb (0x011e27), rgb (0x001a21), rgb (0x001a21), rgb (0x001c23) })); g.fillRect (graph);
-        if (on)
+        const auto small = graph.withPosition (0, 0);
+        quick.still (quick.under, [&] (juce::Graphics& o) { drawBehind (o, small); });
+        quick.still (quick.over, [&] (juce::Graphics& o) { drawInFront (o, small, busy, stretch); });
+        Quick::Pixels round; quick.still (round, [&] (juce::Graphics& o) { o.setColour (juce::Colours::white); o.fillRoundedRectangle (small, 13); });
+        mask.resize (round.size()); for (size_t i = 0; i < round.size(); ++i) mask[i] = (juce::uint8) (round[i] >> 24);
+        shades.clear();
+    }
+    quick.begin();
+    if (on) drawWave (graph, stretch);
+    quick.finish (g, { origin.x, origin.y + juce::roundToInt ((shown.open[which] - 1) * 528) }, mask);
+}
+
+// As many levels as fit, the round ones first.
+int StageView::marksOn (Rect graph, float (&marks)[24]) const
+{
+    int marked = 0; const float lift = graph.getY() - 150;
+    for (float db : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -3.0f, -9.0f, -1.0f, -2.0f, -4.0f, 1.0f, 3.0f, -5.0f, -7.0f, -8.0f, -10.0f, -15.0f, -30.0f })
+    {
+        const float at = levelY (dbToGain (db)) + lift; bool clear = at > graph.getY() + 12 && at < floorY + lift - 10;
+        for (int i = 0; i < marked; ++i) clear = clear && std::abs (levelY (dbToGain (marks[i])) + lift - at) > 30;
+        if (clear) marks[marked++] = db;
+    }
+    return marked;
+}
+
+void StageView::drawBehind (juce::Graphics& g, Rect graph) const
+{
+    g.setGradientFill (fade (graph, { rgb (0x032d38), rgb (0x011e27), rgb (0x001a21), rgb (0x001a21), rgb (0x001c23) })); g.fillRect (graph.expanded (3));
+    if (! isOn()) return;
+    float marks[24]; const int marked = marksOn (graph, marks);
+    g.setColour (Look::grid); for (int i = 0; i < marked; ++i) g.fillRect (graph.withTrimmedLeft (34).withY (levelY (dbToGain (marks[i])) - 150).withHeight (1));
+}
+
+void StageView::drawInFront (juce::Graphics& g, Rect graph, bool busy, float stretch) const
+{
+    juce::Path box; box.addRoundedRectangle (graph, 13); const bool on = isOn(); const float lift = -150;
+    if (on)
+    {
+        juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (box); float marks[24]; const int marked = marksOn (graph, marks);
+        // The scale. Dragging it up or down makes the wave longer or shorter.
+        g.setColour (Look::well.withAlpha (busy ? 0.8f : 0.45f)); g.fillRect (graph.withWidth (34));
+        g.setFont (Look::font (11.5f)); g.setColour (busy ? Look::change : Look::words);
+        for (int i = 0; i < marked; ++i) g.drawText (decibels (marks[i], true).upToFirstOccurrenceOf (".", false, false), Rect (graph.getX(), levelY (dbToGain (marks[i])) + lift - 8, 34, 16), Align::centred, false);
+        if (busy || stretch > 1.01f)
         {
-            // As many levels as fit, the round ones first.
-            float marks[24]; int marked = 0;
-            for (float db : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -3.0f, -9.0f, -1.0f, -2.0f, -4.0f, 1.0f, 3.0f, -5.0f, -7.0f, -8.0f, -10.0f, -15.0f, -30.0f })
-            {
-                const float at = levelY (dbToGain (db)); bool clear = at > graph.getY() + 12 && at < floorY - 10;
-                for (int i = 0; i < marked; ++i) clear = clear && std::abs (levelY (dbToGain (marks[i])) - at) > 30;
-                if (clear) marks[marked++] = db;
-            }
-            g.setColour (Look::grid);
-            for (int i = 0; i < marked; ++i) g.fillRect (graph.withTrimmedLeft (34).withY (levelY (dbToGain (marks[i]))).withHeight (1));
-
-            // New sound comes in on the right and moves to the left. Normally four slices make a point.
-            // Stretched, the points get finer, so the wave gains detail.
-            const float stretch = proc.stretch[which];
-            const int size = stretch < 1.01f ? 4 : stretch <= 2.0f ? 2 : 1;
-            const float step = 0.25f * stretch * (float) size;      // from point to point
-            const auto newest = std::min ((history.newest + 1) / size - 1, (juce::int64) (history.position / size) + 1);
-            const int count = (int) (graph.getWidth() / step) + 4;
-            std::vector<History::Slice> points; points.reserve ((size_t) count);
-            for (int i = 0; i < count; ++i) points.push_back (history.group (newest - i, size));
-            const float start = graph.getRight() + 1.0f - (float) (history.position / size - (double) newest) * step;
-            auto x = [&] (int i) { return i == 0 ? std::max (start, graph.getRight() + 1.0f) : start - (float) i * step; };
-            // The louder of left and right, and of the wave's upward and downward swings.
-            auto shape = [&] (auto&& level)
-            {
-                juce::Path p; p.startNewSubPath (x (0), floorY);
-                for (int i = 0; i < count; ++i) p.lineTo (x (i), levelY (std::min (1.5f, level (points[(size_t) i]))));
-                p.lineTo (x (count - 1), floorY); p.closeSubPath(); return p;
-            };
-            const auto lifted = shape ([this] (const History::Slice& s) { return which == 0 ? s.lifted : s.pushed; });
-            if (which == 0)             // only the sound itself: lifted parts are simply taller
-            {
-                g.setGradientFill (fade (graph, { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) })); g.fillPath (lifted);
-            }
-            else
-            {
-                // A peak that goes over the line is drawn as one solid shape, cut by the line.
-                const float roof = dbToGain ((float) ceiling->getValue()), line = levelY (roof);
-                const auto held = shape ([roof] (const History::Slice& s) { return s.pushed > roof ? s.pushed : s.limited; });
-                {
-                    juce::Graphics::ScopedSaveState below (g); g.reduceClipRegion (graph.withTop (line).getSmallestIntegerContainer());
-                    g.setColour (Look::faint); g.fillPath (lifted);
-                    g.setGradientFill (fade (graph.withTop (std::min (line, floorY - 1)), { rgb (0x14dec6), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) })); g.fillPath (held);
-                }
-                {
-                    juce::Graphics::ScopedSaveState above (g); g.reduceClipRegion (graph.withBottom (line).toNearestInt());
-                    g.setColour (rgb (0x05585b)); g.fillPath (lifted);
-                }
-                g.setColour (Look::edge.withAlpha (0.18f)); g.fillRect (Rect (graph.getX(), line - 2, graph.getWidth(), 4));
-                g.setColour (Look::bright); g.fillRect (Rect (graph.getX(), line - 0.7f, graph.getWidth(), 1.4f));
-
-                juce::Path p; p.startNewSubPath (x (0), graph.getY());      // how far it is held back, from the top
-                for (int i = 0; i < count; ++i) p.lineTo (x (i), graph.getY() + 1 + (1.0f - points[(size_t) i].reduction) * 130.0f);
-                p.lineTo (x (count - 1), graph.getY()); p.closeSubPath();
-                g.setGradientFill (fade (graph, { rgb (0x7dfbf4), rgb (0x3df3dc), rgb (0x2bd9c4) })); g.fillPath (p);
-            }
-
-            // The scale. Dragging it up or down makes the wave longer or shorter.
-            const bool busy = hot == scale || grabbed == scale;
-            g.setColour (Look::well.withAlpha (busy ? 0.8f : 0.45f)); g.fillRect (graph.withWidth (34));
-            g.setFont (Look::font (11.5f)); g.setColour (busy ? Look::change : Look::words);
-            for (int i = 0; i < marked; ++i) g.drawText (decibels (marks[i], true).upToFirstOccurrenceOf (".", false, false), Rect (graph.getX(), levelY (dbToGain (marks[i])) - 8, 34, 16), Align::centred, false);
-            if (busy || stretch > 1.01f)
-            {
-                const auto tag = Rect (graph.getX() + 40, floorY - 30, 44, 22);
-                g.setColour (Look::well.withAlpha (0.85f)); g.fillRoundedRectangle (tag, 6);
-                g.setColour (Look::words); g.drawText (juce::String (stretch, 1) + "x", tag, Align::centred, false);
-            }
-        }
-        else
-        {
-            g.setColour (Look::off); g.setFont (Look::font (15)); g.drawText ("Bypassed", graph, Align::centred, false);
+            const auto tag = Rect (graph.getX() + 40, floorY + lift - 30, 44, 22);
+            g.setColour (Look::well.withAlpha (0.85f)); g.fillRoundedRectangle (tag, 6);
+            g.setColour (Look::words); g.drawText (juce::String (stretch, 1) + "x", tag, Align::centred, false);
         }
     }
+    else { g.setColour (Look::off); g.setFont (Look::font (15)); g.drawText ("Bypassed", graph, Align::centred, false); }
     // Light along the glass: strongest at the bottom, with a soft inner edge.
     if (on)
     {
@@ -478,6 +452,40 @@ void StageView::paint (juce::Graphics& g)
         g.setColour (Look::change);
         g.fillRoundedRectangle (Rect (which == 1 ? graph.getX() - 1 : graph.getRight() - 3, graph.getCentreY() - 40, 4, 80), 2);
     }
+}
+
+void StageView::drawWave (Rect graph, float stretch)
+{
+    const float k = quick.k; auto Y = [&] (float y) { return quick.top + (y - 150) * k; };        // from the page to the screen's pixels
+    // New sound comes in on the right and moves to the left. Normally four slices make a point.
+    // Stretched, the points get finer, so the wave gains detail.
+    const int size = stretch < 1.01f ? 4 : stretch <= 2.0f ? 2 : 1;
+    const float step = 0.25f * stretch * (float) size;      // from point to point
+    const auto newest = std::min ((history.newest + 1) / size - 1, (juce::int64) (history.position / size) + 1);
+    const int count = (int) (graph.getWidth() / step) + 8;
+    points.clear(); for (int i = 0; i < count; ++i) points.push_back (history.group (newest - i, size));
+    const float start = (float) quick.w - quick.left - graph.getWidth() * k + (-1.0f + (float) (history.position / size - (double) newest) * step) * k;      // from the right
+    // The louder of left and right, and of the wave's upward and downward swings.
+    auto shape = [&] (Quick::Edge& e, auto&& level) { quick.trace (e, start, step * k, count, [&] (int i) { return Y (levelY (std::min (1.5f, level (points[(size_t) i])))); }, true); };
+    shape (lifted, [this] (const History::Slice& s) { return which == 0 ? s.lifted : s.pushed; });
+    const float roof = which == 0 ? 2.0f : dbToGain ((float) ceiling->getValue()), ceilingLine = levelY (roof);
+    if (shades.size() != 4 || shadeRoof != roof)
+    {
+        shades.resize (4); shadeRoof = roof; const auto from = which == 0 ? graph : graph.withTop (std::min (ceilingLine, floorY - 1));
+        Quick::rows (shades[0], quick.h, Y (from.getY()), from.getHeight() * k, which == 0 ? fade (from, { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) })
+                                                                                          : fade (from, { rgb (0x14dec6), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) }));
+        Quick::rows (shades[1], quick.h, Y (graph.getY()), graph.getHeight() * k, fade (graph, { rgb (0x7dfbf4), rgb (0x3df3dc), rgb (0x2bd9c4) }));
+        shades[2].assign ((size_t) quick.h, Look::faint.getARGB()); shades[3].assign ((size_t) quick.h, rgb (0x05585b).getARGB());
+    }
+    const float roofTop = Y (graph.getY()), ground = Y (floorY), line = Y (ceilingLine);
+    if (which == 0) { quick.fill (lifted, shades[0], roofTop, ground); return; }       // only the sound itself: lifted parts are simply taller
+
+    // A peak that goes over the line is drawn as one solid shape, cut by the line.
+    shape (held, [roof] (const History::Slice& s) { return s.pushed > roof ? s.pushed : s.limited; });
+    quick.fill (lifted, shades[2], line, ground); quick.fill (held, shades[0], line, ground); quick.fill (lifted, shades[3], roofTop, line);
+    quick.line (line - 2 * k, line + 2 * k, Look::edge.withAlpha (0.18f)); quick.line (line - 0.7f * k, line + 0.7f * k, Look::bright);
+    quick.trace (back, start, step * k, count, [&] (int i) { return Y (graph.getY() + 1 + (1.0f - points[(size_t) i].reduction) * 130.0f); }, true);      // how far it is held back, from the top
+    quick.fill (back, shades[1], roofTop, ground, true);
 }
 
 //==============================================================================
@@ -522,11 +530,15 @@ void LouderView::paint (juce::Graphics& g)
 //==============================================================================
 PeakView::PeakView (LowkeyProcessor& p) : proc (p) { setTitle ("Peak. Click to start over."); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
 
+static juce::String peakText (float peak) { return peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"); }
+
 void PeakView::step (double seconds)
 {
     const float was = shown;
     shown = std::max (proc.takeLevel(), shown * dbToGain (-16.0f * (float) seconds)); if (shown < 0.001f) shown = 0;
-    if (shown != was || proc.peak > 0) repaint();
+    const float peak = proc.peak; const auto text = peakText (peak);
+    if (shown != was) repaint (18, 72, 8, 166);
+    if (text != seen) { seen = text; repaint(); }
 }
 
 void PeakView::paint (juce::Graphics& g)
@@ -546,9 +558,10 @@ void PeakView::paint (juce::Graphics& g)
         if (peak > 0.126f) { g.setColour (over ? Look::red : juce::Colours::white); g.fillRect (Rect (tube.getX(), std::max (tube.getY(), y (gainToDb (peak)) - 1), tube.getWidth(), 2)); }
     }
     g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.4f), 2.8f, 0.9f);
+    if (! g.clipRegionIntersects ({ 0, 0, 18, 242 }) && ! g.clipRegionIntersects ({ 27, 0, 29, 242 })) return;      // only the bar moved
     g.setColour (Look::quiet); g.setFont (Look::font (10));
     for (int db : { 0, -3, -6, -9, -12, -15 }) g.drawText (decibels ((float) db, false).upToFirstOccurrenceOf (".", false, false), 30, juce::roundToInt (y ((float) db)) - (db == 0 ? 5 : 7), 22, 14, Align::centredLeft, false);
-    g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (12)); g.drawText (peak > 0.001f ? decibels (gainToDb (peak), true) : juce::String::fromUTF8 ("\xe2\x80\x93"), Rect (0, 33.6f, 44, 24), Align::centred, false);
+    g.setColour (over ? Look::red : Look::words); g.setFont (Look::font (12)); g.drawText (peakText (peak), Rect (0, 33.6f, 44, 24), Align::centred, false);
 }
 
 //==============================================================================
@@ -582,8 +595,9 @@ LowkeyEditor::LowkeyEditor (LowkeyProcessor& p)
 {
     setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
+    setOpaque (true);
     page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setInterceptsMouseClicks (false, false);
-    backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
+    backdrop.setCachedComponentImage (new Kept (backdrop)); backdrop.setOpaque (true);
     for (auto* s : { &limit, &lift }) page.addAndMakeVisible (s);
     for (auto* s : { &limit, &lift }) page.addAndMakeVisible (s->head);
     page.addAndMakeVisible (feel); page.addAndMakeVisible (liftInfo);

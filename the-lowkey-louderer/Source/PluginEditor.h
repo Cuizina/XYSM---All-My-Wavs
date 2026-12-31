@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "Quick.h"
 
 using Rect = juce::Rectangle<float>;
 
@@ -136,6 +137,13 @@ private:
     Part partAt (juce::Point<int>) const;
     void setHot (Part);
     float levelY (float level) const { return floorY - unit * level; }
+    int marksOn (Rect graph, float (&marks)[24]) const;
+    void drawBehind (juce::Graphics&, Rect graph) const;
+    void drawInFront (juce::Graphics&, Rect graph, bool busy, float stretch) const;
+    void drawWave (Rect graph, float stretch);
+    Quick quick; Quick::Edge lifted, held, back;
+    std::vector<juce::uint8> mask; std::vector<History::Slice> points;
+    std::vector<std::vector<juce::uint32>> shades; float shadeRoof = 0;
     float value (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
 
     LowkeyProcessor& proc;
@@ -188,6 +196,7 @@ struct PeakView : juce::Component
     void mouseDown (const juce::MouseEvent&) override { proc.restartPeak(); }
     void step (double seconds);
     LowkeyProcessor& proc;
+    juce::String seen;
     float shown = 0;                 // jumps up with the level and falls back evenly
 };
 

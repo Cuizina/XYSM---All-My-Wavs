@@ -1,0 +1,23 @@
+PLUGIN CPU CHECKER - INSTALL ON A MAC
+
+1. Double-click "Plugin CPU Checker Installer.pkg".
+   A box says it can't be opened because Apple can't check it. Click Done.
+2. Click the Apple menu (top-left corner) > System Settings... > Privacy & Security.
+   Scroll down to Security and click Open Anyway next to the installer's name.
+   Type your Mac password, then click Open Anyway again if it asks.
+3. In the installer click Continue, then Install, then Close.
+4. Open Plugin CPU Checker from your Applications folder.
+
+TO COMPARE PLUGINS
+
+1. Quit Logic or Ableton, so nothing else is using the computer.
+2. Click the plugins you want on the left, then press Test.
+3. Leave the computer alone until it's done. Each plugin takes about 15 seconds, and its
+   window opens and closes by itself. That measures what the open window uses. Don't touch it.
+
+Knobs opens a plugin so you can set it how you'd really use it. Close its window and press Test.
+Duplicate adds the plugin a second time, to compare two settings.
+Find the max also turns each plugin's knobs by itself to find its heaviest settings, and shows
+both ratings. It usually takes under a minute per plugin, is quicker the next time, and can miss the very
+worst mix.
+Point at any column title or button to see what it means.

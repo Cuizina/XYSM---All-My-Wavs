@@ -1,0 +1,63 @@
+name: Plugin CPU Checker
+on:
+  push:
+    paths: ["plugin-cpu-checker/**", ".github/workflows/plugin-cpu-checker.yml"]
+# A newer push takes over from the one before it.
+concurrency:
+  group: plugin-cpu-checker-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  mac:
+    name: Mac app and installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S plugin-cpu-checker -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+      - name: Sign for local use
+        run: |
+          APP="build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app"
+          lipo -info "$APP/Contents/MacOS/Plugin CPU Checker"
+          # No hardened runtime here: that only matters once Apple checks the app, and it could keep plug-ins from loading.
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+      - name: Measure one of Apple's Audio Units
+        run: |
+          APP="build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker"
+          "$APP" --list
+          "$APP" --try AUMatrixReverb
+          "$APP" --picture picture.png
+          sips -Z 1000 -s format jpeg -s formatOptions 60 picture.png --out small.jpg > /dev/null
+          echo BEGIN-PICTURE; base64 -b 200 -i small.jpg; echo END-PICTURE
+      - name: Build the installer
+        run: |
+          plugin-cpu-checker/installer/build-pkg.sh "$PWD/build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app" "$PWD/upload" 1.2.0
+          cp plugin-cpu-checker/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/Plugin CPU Checker Installer.pkg" | head
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plugin-CPU-Checker-Mac-${{ matrix.os }}
+          path: upload
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/project-thread-blh3tp
+          path: plugin
+      - name: Measure a real Audio Unit with a window
+        run: |
+          cmake -S plugin/shreverb -B b2 -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=$(uname -m)" -DFETCHCONTENT_SOURCE_DIR_JUCE="$PWD/build/_deps/juce-src" > log.txt
+          cmake --build b2 --target ShReverb_AU -j4 > log.txt || (tail -50 log.txt; false)
+          codesign --force --deep --sign - b2/ShReverb_artefacts/Release/AU/ShReverb.component
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R b2/ShReverb_artefacts/Release/AU/ShReverb.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          "build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker" --try "Sh'Reverb"
+          "build/PluginCPUChecker_artefacts/Release/Plugin CPU Checker.app/Contents/MacOS/Plugin CPU Checker" --try "Sh'Reverb" 512 max

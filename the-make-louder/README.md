@@ -19,6 +19,7 @@ Windows. Works in Logic Pro and Ableton Live.
 | Drag the scale on the left of a graph up or down | Makes the wave longer, up to 4x: from about 7 seconds across the graph to less than 2. The levels stay where they are. Double-click for normal length. |
 | Preset box | A click opens the ten presets, the arrows step through them. A preset picks the panels, their character and Protect 808, and sets Inflate's amount and both gains to zero. Everything else stays. A star means something it set was moved. They are listed in `Source/Presets.h`. |
 | Headphones | Hear the difference: plays only what the plug-in changes, with the loudness difference taken out. Rest the mouse on it for an explanation. |
+| Oversampling | Off, 4x, 8x or 16x for Inflate, Clip and Limit, centered at the bottom. New ones start at Off, which uses the least CPU. Songs saved before 1.4.0 open at 8x, which is what they were made with. The figures are for 44.1 and 48 kHz: at 88.2 and 96 kHz the same choice runs half as high, above that a quarter. |
 | dB added | The mint box: the gain dialled in, which is Inflate's "Added" reading plus Clip's and Limit's gain. A panel that is off counts 0. Ceilings and the output don't count. |
 | LUFS | Bar: 400 ms. Big number: 3 s. White line and "Song": since playback started. Click to start over. |
 
@@ -34,10 +35,10 @@ Rest the mouse on the small "i" by a character slider for what both ends do.
   note. Whatever is turned down is turned down as a whole, so the lows keep their place in the mix.
   With Protect 808 on, Clip eases the whole sound down when the bass alone is well over the line,
   then clips the rest.
-- **Inflate and Clip run at about 384 kHz**, and only the change they make is brought back
+- **With oversampling at 8x, Inflate and Clip run at about 384 kHz**, and only the change they make is brought back
   down. What they don't touch passes through bit for bit.
 - **Limit** is three steps. It rides the gain, looking 3 ms ahead, reading peaks between samples
-  (8x) and letting go quickly. It leaves part of each peak to be shaved off at about 384 kHz, a
+  (8x) and letting go quickly. It leaves part of each peak to be shaved off (oversampled too), a
   small part at first and more the harder it is pushed, so the body keeps rising. A last guard
   catches the little that grows back, so the true-peak ceiling holds. Bass is shaved less.
   Smooth shaves nothing. Punchy comes down up to 6 ms later, so the attack gets through. The
@@ -45,7 +46,9 @@ Rest the mouse on the small "i" by a character slider for what both ends do.
 - With Limit off, its guard still trims the little that clipped peaks grow back when the
   ultrasonics are filtered out, so Clip's ceiling holds.
 
-Latency is 354 samples at 48 kHz, reported to the host.
+With oversampling on, it rests by itself while there is nothing for it to do, and the sound comes out the same.
+
+Latency at 48 kHz is 238 samples at Off, 346 at 4x, 354 at 8x and 358 at 16x, reported to the host.
 
 ## Install
 The first versions were called The Make Louder. The installer removes those. Songs that used them open with this one.

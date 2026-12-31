@@ -59,7 +59,7 @@ struct Limit
         for (auto* g : { &gain, &ceiling, &punch, &on }) g->snap();
         for (auto* d : { &sound, &ceilings, &power, &wanted, &history }) std::fill (d->begin(), d->end(), 0.0f);
         std::fill (box1.begin(), box1.end(), 0.0); std::fill (box2.begin(), box2.end(), 0.0);
-        sum1 = sum2 = 0; at1 = at2 = 0; first = count = 0; now = 0; write = hist = 0; quick = slow = 0;
+        sum1 = sum2 = 0; at1 = at2 = 0; first = count = 0; now = 0; write = hist = 0; quick = slow = 0; sinceOver = 0;
     }
 
     // The detector's delay plus the hold and both smoothing windows.
@@ -89,6 +89,7 @@ struct Limit
                 peak = std::max (peak, std::abs (y));
             }
         hist = (hist + 1) % taps;
+        sinceOver = peak > line && ! on.settledAt (0) ? 0 : std::min (sinceOver + 1, 1 << 28);
 
         const float need = peak > line ? gainToDb (peak / line) : 0.0f;
         const float bassNeed = bassPeak > line ? gainToDb (bassPeak / line) : 0.0f;
@@ -120,6 +121,7 @@ struct Limit
     }
 
     Glide gain, ceiling, punch, on;
+    int sinceOver = 0;      // samples since a peak last needed anything
 
 private:
     float hold (float v)        // highest value, held for the whole look-ahead

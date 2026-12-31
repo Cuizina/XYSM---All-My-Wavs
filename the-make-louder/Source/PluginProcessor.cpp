@@ -8,9 +8,14 @@ MakeLouderProcessor::MakeLouderProcessor()
 {
     using namespace ParamIDs;
     const char* ids[] = { inflate, inflateStyle, clipGain, clipCeiling, clipStyle, limitGain, limitCeiling, limitStyle,
-                          inflateOn, clipOn, limitOn, clipFirst, difference, input, protect, output };
-    for (int i = 0; i < 16; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
+                          inflateOn, clipOn, limitOn, clipFirst, difference, input, protect, output, oversampling };
+    for (int i = 0; i < 17; ++i) values[i] = apvts.getRawParameterValue (ids[i]);
+    apvts.addParameterListener (oversampling, this);
 }
+
+MakeLouderProcessor::~MakeLouderProcessor() { apvts.removeParameterListener (ParamIDs::oversampling, this); }
+
+void MakeLouderProcessor::parameterChanged (const juce::String&, float choice) { if (prepared) setLatencySamples (engine.latencyOf (juce::jlimit (0, 3, juce::roundToInt (choice)))); }
 
 juce::AudioProcessorValueTreeState::ParameterLayout MakeLouderProcessor::createLayout()
 {
@@ -49,14 +54,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout MakeLouderProcessor::createL
     button (protect,      "Clip Protect 808", false);
     // Down only, so nothing goes back over Limit's ceiling. Version 2 keeps older songs' automation in place.
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { output, 2 }, "Output Gain", juce::NormalisableRange<float> (-18, 0, 0.01f), s.output, decibels));
+    // Not for automation, because it changes the delay. Songs from before 1.4.0 are always 8x: see setStateInformation.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { oversampling, 3 }, "Oversampling", juce::StringArray { "Off", "4x", "8x", "16x" }, s.oversampling,
+                                                              juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     return layout;
 }
 
 Settings MakeLouderProcessor::readSettings() const
 {
-    float v[16]; for (int i = 0; i < 16; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
+    float v[17]; for (int i = 0; i < 17; ++i) v[i] = values[i]->load (std::memory_order_relaxed);
     auto on = [&v] (int i) { return v[i] > 0.5f; };
-    return { v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], on (8), on (9), on (10), on (11), on (12), v[13], on (14), v[15] };
+    return { v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], on (8), on (9), on (10), on (11), on (12), v[13], on (14), v[15], juce::jlimit (0, 3, juce::roundToInt (v[16])) };
 }
 
 bool MakeLouderProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -70,7 +78,7 @@ void MakeLouderProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     preparedBlock = juce::jmax (1, samplesPerBlock);
     engine.set (readSettings());
     engine.prepare (sampleRate, preparedBlock, juce::jlimit (1, 2, getTotalNumOutputChannels()));
-    setLatencySamples (engine.getLatency());
+    prepared = true; setLatencySamples (engine.getLatency());
 }
 
 void MakeLouderProcessor::reset() { engine.set (readSettings()); engine.reset(); }
@@ -152,6 +160,8 @@ void MakeLouderProcessor::setStateInformation (const void* data, int size)
             preset = juce::jlimit (-1, presetCount - 1, xml->getIntAttribute ("preset", -1)); xml->removeAttribute ("preset");
             fits = fits && std::abs (sum - panelsWidth) < 1;
             for (int i = 0; i < 3; ++i) width[i] = fits ? w[i] : panelsWidth / 3;
+            if (xml->getChildByAttribute ("id", ParamIDs::oversampling) == nullptr)      // up to 1.3.2 it was always 8x, so that song stays as it was
+            { auto* was = xml->createNewChildElement ("PARAM"); was->setAttribute ("id", ParamIDs::oversampling); was->setAttribute ("value", 2); }
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
         }
 }

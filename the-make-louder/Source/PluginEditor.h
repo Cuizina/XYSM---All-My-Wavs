@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "Quick.h"
 
 using Rect = juce::Rectangle<float>;
 
@@ -59,7 +60,7 @@ struct FlatButton : juce::Button
 // A small "i". The card beside it explains both ends of a character slider while the mouse is on it.
 struct InfoCard : juce::Component
 {
-    static constexpr int difference = 3;      // instead of a stage
+    static constexpr int difference = 3, oversampling = 4;      // instead of a stage
     explicit InfoCard (int stage);
     void paint (juce::Graphics&) override;
     const int stage;
@@ -81,6 +82,25 @@ struct ListenButton : FlatButton, private juce::Timer
     void mouseExit (const juce::MouseEvent& e) override { FlatButton::mouseExit (e); stopTimer(); card.setVisible (false); }
     void timerCallback() override { stopTimer(); card.setVisible (true); card.toFront (false); }
     InfoCard card { InfoCard::difference };
+};
+
+// Off, 4x, 8x and 16x in a row. Resting the mouse on it for a moment brings up a card.
+struct OversamplingBox : juce::Component, private juce::Timer
+{
+    explicit OversamplingBox (MakeLouderProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent& e) override { point (at (e.getPosition())); if (hot >= 0 && ! card.isVisible() && ! isTimerRunning()) startTimer (400); }
+    void mouseExit (const juce::MouseEvent&) override { point (-1); stopTimer(); card.setVisible (false); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void refresh() { const int now = juce::roundToInt (value->load()); if (now != shown) { shown = now; repaint(); } }
+    static constexpr int label = 114, each = 42;        // widths
+    InfoCard card { InfoCard::oversampling };
+
+private:
+    int at (juce::Point<int> p) const { return p.x < label ? -1 : juce::jmin (3, (p.x - label) / each); }
+    void point (int which) { if (which != hot) { hot = which; setMouseCursor (which >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } if (which < 0) { stopTimer(); card.setVisible (false); } }
+    void timerCallback() override { stopTimer(); card.setVisible (true); card.toFront (false); }
+    MakeLouderProcessor& proc; std::atomic<float>* value; int shown = -1, hot = -1;
 };
 
 // What is on the screen while panels glide to a new width and graphs slide in or out.
@@ -169,6 +189,13 @@ private:
     int extra() const { return std::max (0, narrow() ? getWidth() - 120 - (244 - 2 * beside()) : getWidth() - 360); }
     bool narrow() const { return getWidth() < 322; }
     float levelY (float level) const;
+    int marksOn (Rect graph, float (&marks)[24]) const;
+    void drawBehind (juce::Graphics&, Rect graph) const;
+    void drawInFront (juce::Graphics&, Rect graph, bool busy, float stretch) const;
+    void drawWave (Rect graph, float stretch, float roof);
+    Quick quick; Quick::Edge in, out, held;
+    std::vector<juce::uint8> mask; std::vector<History::Slice> points;
+    std::vector<std::vector<juce::uint32>> shades; float shadeRoof = 0;
     void setOrder (bool clipFirst);
     float value (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
 
@@ -244,7 +271,10 @@ struct MeterView : juce::Component
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { proc.restartLoudness(); }
     MakeLouderProcessor& proc;
+    void refresh();
     float added = 0;                 // by the three panels together
+private:
+    juce::String seen[4]; int seenBar = -1, seenMark = -1;
 };
 
 class MakeLouderEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -260,6 +290,7 @@ public:
     ListenButton listen;
     PresetMenu presetMenu;
     PresetBox presetBox;
+    OversamplingBox oversampling;
     void step (double seconds);         // brings everything up to date. Public for tests.
 
 private:

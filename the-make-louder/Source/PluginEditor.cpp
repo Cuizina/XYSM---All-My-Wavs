@@ -246,7 +246,12 @@ void InfoCard::paint (juce::Graphics& g)
     g.setGradientFill (fade (r, { rgb (0x0b3a4e), rgb (0x06283a), rgb (0x07303f) })); g.fillRoundedRectangle (r, 11);
     g.setGradientFill (fade (r, { Look::edge, Look::line, rgb (0x6cc6d2) })); g.drawRoundedRectangle (r.reduced (0.5f), 11, 1.1f);
     juce::AttributedString text; text.setWordWrap (juce::AttributedString::byWord); text.setLineSpacing (3);
-    if (stage == difference)
+    if (stage == oversampling)
+    {
+        text.append ("Oversampling\n", Look::font (14), Look::name);
+        text.append ("Oversampling may result in higher CPU usage.", Look::font (13), Look::words);
+    }
+    else if (stage == difference)
     {
         text.append ("Hear the difference\n", Look::font (14), Look::name);
         text.append ("Plays only what the plug-in changes, with the volume boost taken out.\n", Look::font (13), Look::words);
@@ -280,6 +285,27 @@ void InfoMark::paint (juce::Graphics& g)
     const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (16, 16);
     g.setColour (over ? Look::change : rgb (0xa9e3ec)); g.drawEllipse (r, 1.4f);
     g.setFont (Look::font (11)); g.drawText ("i", r, Align::centred, false);
+}
+
+OversamplingBox::OversamplingBox (MakeLouderProcessor& p) : proc (p), value (p.apvts.getRawParameterValue (ParamIDs::oversampling)) { setTitle ("Oversampling"); refresh(); }
+void OversamplingBox::mouseDown (const juce::MouseEvent& e)
+{
+    const int which = at (e.getPosition()); if (which < 0 || which == shown) return;
+    auto* q = proc.apvts.getParameter (ParamIDs::oversampling); q->beginChangeGesture(); q->setValueNotifyingHost (q->convertTo0to1 ((float) which)); q->endChangeGesture(); refresh();
+}
+void OversamplingBox::paint (juce::Graphics& g)
+{
+    static const char* const names[] = { "Off", "4x", "8x", "16x" };
+    const auto body = getLocalBounds().toFloat().withTrimmedLeft ((float) label).reduced (1.0f); const float wide = body.getWidth() / 4;
+    g.setColour (Look::words); g.setFont (Look::font (13)); g.drawText ("Oversampling", 0, 0, label - 12, getHeight(), Align::centredRight, false);
+    glass (g, body, 9, 1.0f);
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto r = body.withWidth (wide).translated (wide * (float) i, 0).reduced (2.5f);
+        if (i == shown) { g.setGradientFill (fade (r, { rgb (0x7dffdf), rgb (0x55ebc6) })); g.fillRoundedRectangle (r, 6.5f); }
+        else if (i == hot) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillRoundedRectangle (r, 6.5f); }
+        g.setColour (i == shown ? Look::ink : Look::words); g.setFont (Look::font (12)); g.drawText (names[i], r, Align::centred, false);
+    }
 }
 
 StageHead::StageHead (StageView& s, const juce::String& name) : power (name + " on", FlatButton::power), stage (s) { addAndMakeVisible (power); }
@@ -619,100 +645,61 @@ void StageView::paint (juce::Graphics& g)
     g.setColour (Look::quiet); g.setFont (Look::font (13)); g.drawText (w.unit, 0, 634, 84, 24, Align::centred, false);
 
     if (width < 130) return;        // on its way in or out
-    juce::Path box; box.addRoundedRectangle (graph, 13);
+    const bool busy = hot == scale || grabbed == scale; const float stretch = proc.stretch[which], roof = which > 0 ? dbToGain ((float) ceiling.getValue()) : 2.0f;
+    const auto above = g.getInternalContext().getPhysicalPixelScaleFactor(); const juce::Point<int> origin (getX(), getY());
+    if (quick.place (above, graph + origin.toFloat() + juce::Point<float> (0, (shown.open[which] - 1) * 528), 2, juce::String (on ? 1 : 0) + (busy ? "b" : "") + juce::String ((int) hot) + " " + juce::String (stretch, 1)))
     {
-        juce::Graphics::ScopedSaveState keep (g);
-        g.reduceClipRegion (box);
-        g.setGradientFill (fade (graph, { rgb (0x032d38), rgb (0x011e27), rgb (0x001a21), rgb (0x001a21), rgb (0x001c23) })); g.fillRect (graph);
-        if (on)
-        {
-            // As many levels as fit, the round ones first.
-            float marks[24]; int marked = 0;
-            for (float db : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -3.0f, -9.0f, -1.0f, -2.0f, -4.0f, 1.0f, 3.0f, -5.0f, -7.0f, -8.0f, -10.0f, -15.0f, -30.0f })
-            {
-                const float at = levelY (dbToGain (db)); bool clear = at > graph.getY() + 12 && at < floorY - 10;
-                for (int i = 0; i < marked; ++i) clear = clear && std::abs (levelY (dbToGain (marks[i])) - at) > 30;
-                if (clear) marks[marked++] = db;
-            }
-            g.setColour (Look::grid);
-            for (int i = 0; i < marked; ++i) g.fillRect (graph.withTrimmedLeft (34).withY (levelY (dbToGain (marks[i]))).withHeight (1));
+        const auto small = graph.withPosition (0, 0);
+        quick.still (quick.under, [&] (juce::Graphics& o) { drawBehind (o, small); });
+        quick.still (quick.over, [&] (juce::Graphics& o) { drawInFront (o, small, busy, stretch); });
+        Quick::Pixels round; quick.still (round, [&] (juce::Graphics& o) { o.setColour (juce::Colours::white); o.fillRoundedRectangle (small, 13); });
+        mask.resize (round.size()); for (size_t i = 0; i < round.size(); ++i) mask[i] = (juce::uint8) (round[i] >> 24);
+        shades.clear();
+    }
+    quick.begin();
+    if (on) drawWave (graph, stretch, roof);
+    quick.finish (g, { origin.x, origin.y + juce::roundToInt ((shown.open[which] - 1) * 528) }, mask);
+}
 
-            // Normally four slices make a point. Stretched, the points get finer, so the wave gains detail.
-            const float stretch = proc.stretch[which];
-            const int size = stretch < 1.01f ? 4 : stretch <= 2.0f ? 2 : 1;
-            const float step = 0.25f * stretch * (float) size;      // from point to point
-            const auto newest = std::min ((history.newest + 1) / size - 1, (juce::int64) (history.position / size) + 1);
-            const int count = (int) (graph.getWidth() / step) + 4;
-            std::vector<History::Slice> points; points.reserve ((size_t) count);
-            for (int i = 0; i < count; ++i) points.push_back (history.group (newest - i, size));
-            const float start = graph.getX() - 1.0f + (float) (history.position / size - (double) newest) * step;
-            auto x = [&] (int i) { return i == 0 ? std::min (start, graph.getX() - 1.0f) : start + (float) i * step; };
-            auto slice = [&] (int i) -> const History::Slice& { return points[(size_t) i]; };
-            // The louder of left and right, and of the wave's upward and downward swings.
-            enum { incoming, outgoing, cut };
-            const float roof = which > 0 ? dbToGain ((float) ceiling.getValue()) : 2.0f;
-            auto shape = [&] (int kind)
-            {
-                juce::Path p; p.startNewSubPath (x (0), floorY);
-                for (int i = 0; i < count; ++i) { const auto& s = slice (i); p.lineTo (x (i), levelY (std::min (1.5f, kind == incoming || (kind == cut && s.in[which] > roof) ? s.in[which] : s.out[which]))); }
-                p.lineTo (x (count - 1), floorY); p.closeSubPath(); return p;
-            };
-            const auto in = shape (incoming), out = shape (which == 0 ? outgoing : cut);
-            // Lit from above: the loudest peaks are the brightest, in Clip and Limit right at the line.
-            const auto body = fade (which == 0 ? graph : graph.withTop (std::min (levelY (roof), floorY - 1)), which == 0 ? std::initializer_list<juce::Colour> { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) }
-                                                      : std::initializer_list<juce::Colour> { rgb (0x14dec6), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) });
-            const auto light = fade (graph, which == 2 ? std::initializer_list<juce::Colour> { rgb (0x7dfbf4), rgb (0x3df3dc), rgb (0x2bd9c4) }
-                                                       : std::initializer_list<juce::Colour> { rgb (0x1fd9c0), rgb (0x8ffbf2), rgb (0x55ffe8), rgb (0x3dfbe0) });
-            if (which == 0)             // what is added, on top of what came in
-            {
-                g.setGradientFill (light); g.fillPath (out);
-                if (diff) g.setColour (Look::well); else g.setGradientFill (body);
-                g.fillPath (in);
-            }
-            else
-            {
-                // A peak that goes over the line is drawn as one solid shape, cut by the line. What came out
-                // can end a little below it, and drawing that left a dim gap between the two parts.
-                const float line = levelY (roof);
-                if (! diff)
-                {
-                    juce::Graphics::ScopedSaveState below (g); g.reduceClipRegion (graph.withTop (line).getSmallestIntegerContainer());
-                    g.setColour (Look::faint); g.fillPath (in); g.setGradientFill (body); g.fillPath (out);
-                }
-                {
-                    juce::Graphics::ScopedSaveState above (g);      // over the line: shaved off by Clip
-                    g.reduceClipRegion (graph.withBottom (line).toNearestInt());
-                    if (which == 1) g.setGradientFill (light); else g.setColour (rgb (0x05585b));
-                    g.fillPath (which == 1 ? out : in);
-                }
-                g.setColour (Look::edge.withAlpha (0.18f)); g.fillRect (Rect (graph.getX(), line - 2, graph.getWidth(), 4));
-                g.setColour (Look::bright); g.fillRect (Rect (graph.getX(), line - 0.7f, graph.getWidth(), 1.4f));
-            }
-            if (which == 2)
-            {
-                juce::Path p; p.startNewSubPath (x (0), graph.getY());
-                for (int i = 0; i < count; ++i) p.lineTo (x (i), graph.getY() + 1 + (1.0f - slice (i).reduction) * 130.0f);
-                p.lineTo (x (count - 1), graph.getY()); p.closeSubPath();
-                g.setGradientFill (light); g.fillPath (p);
-            }
+// As many levels as fit, the round ones first.
+int StageView::marksOn (Rect graph, float (&marks)[24]) const
+{
+    int marked = 0; const float lift = graph.getY() - 150;
+    for (float db : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -3.0f, -9.0f, -1.0f, -2.0f, -4.0f, 1.0f, 3.0f, -5.0f, -7.0f, -8.0f, -10.0f, -15.0f, -30.0f })
+    {
+        const float at = levelY (dbToGain (db)) + lift; bool clear = at > graph.getY() + 12 && at < floorY + lift - 10;
+        for (int i = 0; i < marked; ++i) clear = clear && std::abs (levelY (dbToGain (marks[i])) + lift - at) > 30;
+        if (clear) marks[marked++] = db;
+    }
+    return marked;
+}
 
-            // The scale. Dragging it up or down makes the wave longer or shorter.
-            const bool busy = hot == scale || grabbed == scale;
-            g.setColour (Look::well.withAlpha (busy ? 0.8f : 0.45f)); g.fillRect (graph.withWidth (34));
-            g.setFont (Look::font (11.5f)); g.setColour (busy ? Look::change : Look::words);
-            for (int i = 0; i < marked; ++i) g.drawText (decibels (marks[i], true).upToFirstOccurrenceOf (".", false, false), Rect (graph.getX(), levelY (dbToGain (marks[i])) - 8, 34, 16), Align::centred, false);
-            if (busy || stretch > 1.01f)
-            {
-                const auto tag = Rect (graph.getX() + 40, floorY - 30, 44, 22);
-                g.setColour (Look::well.withAlpha (0.85f)); g.fillRoundedRectangle (tag, 6);
-                g.setColour (Look::words); g.drawText (juce::String (stretch, 1) + "x", tag, Align::centred, false);
-            }
-        }
-        else
+void StageView::drawBehind (juce::Graphics& g, Rect graph) const
+{
+    g.setGradientFill (fade (graph, { rgb (0x032d38), rgb (0x011e27), rgb (0x001a21), rgb (0x001a21), rgb (0x001c23) })); g.fillRect (graph.expanded (3));
+    if (! isOn()) return;
+    float marks[24]; const int marked = marksOn (graph, marks);
+    g.setColour (Look::grid); for (int i = 0; i < marked; ++i) g.fillRect (graph.withTrimmedLeft (34).withY (levelY (dbToGain (marks[i])) - 150).withHeight (1));
+}
+
+void StageView::drawInFront (juce::Graphics& g, Rect graph, bool busy, float stretch) const
+{
+    juce::Path box; box.addRoundedRectangle (graph, 13); const bool on = isOn(); const float lift = -150;
+    if (on)
+    {
+        juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (box); float marks[24]; const int marked = marksOn (graph, marks);
+        // The scale. Dragging it up or down makes the wave longer or shorter.
+        g.setColour (Look::well.withAlpha (busy ? 0.8f : 0.45f)); g.fillRect (graph.withWidth (34));
+        g.setFont (Look::font (11.5f)); g.setColour (busy ? Look::change : Look::words);
+        for (int i = 0; i < marked; ++i) g.drawText (decibels (marks[i], true).upToFirstOccurrenceOf (".", false, false), Rect (graph.getX(), levelY (dbToGain (marks[i])) + lift - 8, 34, 16), Align::centred, false);
+        if (busy || stretch > 1.01f)
         {
-            g.setColour (Look::off); g.setFont (Look::font (15)); g.drawText ("Bypassed", graph, Align::centred, false);
+            const auto tag = Rect (graph.getX() + 40, floorY + lift - 30, 44, 22);
+            g.setColour (Look::well.withAlpha (0.85f)); g.fillRoundedRectangle (tag, 6);
+            g.setColour (Look::words); g.drawText (juce::String (stretch, 1) + "x", tag, Align::centred, false);
         }
     }
+    else { g.setColour (Look::off); g.setFont (Look::font (15)); g.drawText ("Bypassed", graph, Align::centred, false); }
     // Light along the glass: strongest at the bottom, with a soft inner edge.
     if (on)
     {
@@ -726,6 +713,52 @@ void StageView::paint (juce::Graphics& g)
     {
         g.setColour (Look::change);
         g.fillRoundedRectangle (Rect (hot == leftEdge ? graph.getX() - 1 : graph.getRight() - 3, graph.getCentreY() - 40, 4, 80), 2);
+    }
+}
+
+void StageView::drawWave (Rect graph, float stretch, float roof)
+{
+    const bool diff = value (ParamIDs::difference) > 0.5f; const float k = quick.k;
+    auto Y = [&] (float y) { return quick.top + (y - 150) * k; };        // from the page to the screen's pixels
+    // Normally four slices make a point. Stretched, the points get finer, so the wave gains detail.
+    const int size = stretch < 1.01f ? 4 : stretch <= 2.0f ? 2 : 1;
+    const float step = 0.25f * stretch * (float) size;      // from point to point
+    const auto newest = std::min ((history.newest + 1) / size - 1, (juce::int64) (history.position / size) + 1);
+    const int count = (int) (graph.getWidth() / step) + 4;
+    points.clear(); for (int i = 0; i < count; ++i) points.push_back (history.group (newest - i, size));
+    const float start = quick.left + (-1.0f + (float) (history.position / size - (double) newest) * step) * k;
+    // The louder of left and right, and of the wave's upward and downward swings.
+    enum { incoming, outgoing, cut };
+    auto shape = [&] (Quick::Edge& e, int kind)
+    { quick.trace (e, start, step * k, count, [&] (int i) { const auto& s = points[(size_t) i]; return Y (levelY (std::min (1.5f, kind == incoming || (kind == cut && s.in[which] > roof) ? s.in[which] : s.out[which]))); }); };
+    shape (in, incoming); shape (out, which == 0 ? outgoing : cut);
+
+    const float ceilingLine = levelY (roof);
+    if (shades.size() != 5 || shadeRoof != roof)
+    {
+        shades.resize (5); shadeRoof = roof;
+        // Lit from above: the loudest peaks are the brightest, in Clip and Limit right at the line.
+        const auto from = which == 0 ? graph : graph.withTop (std::min (ceilingLine, floorY - 1));
+        Quick::rows (shades[0], quick.h, Y (from.getY()), from.getHeight() * k, which == 0 ? fade (from, { rgb (0x22f0d6), rgb (0x16e6cc), rgb (0x0cc9b5), rgb (0x028a83), rgb (0x00585c), rgb (0x004f55) })
+                                                                                          : fade (from, { rgb (0x14dec6), rgb (0x04b8a8), rgb (0x02958c), rgb (0x016d6b), rgb (0x00575b), rgb (0x004f55) }));
+        Quick::rows (shades[1], quick.h, Y (graph.getY()), graph.getHeight() * k, which == 2 ? fade (graph, { rgb (0x7dfbf4), rgb (0x3df3dc), rgb (0x2bd9c4) }) : fade (graph, { rgb (0x1fd9c0), rgb (0x8ffbf2), rgb (0x55ffe8), rgb (0x3dfbe0) }));
+        shades[2].assign ((size_t) quick.h, Look::faint.getARGB()); shades[3].assign ((size_t) quick.h, rgb (0x05585b).getARGB()); shades[4].assign ((size_t) quick.h, Look::well.getARGB());
+    }
+    const auto &body = shades[0], &light = shades[1], &faint = shades[2], &over = shades[3], &well = shades[4];
+    const float roofTop = Y (graph.getY()), ground = Y (floorY), line = Y (ceilingLine);
+    if (which == 0) { quick.fill (out, light, roofTop, ground); quick.fill (in, diff ? well : body, roofTop, ground); }        // what is added, on top of what came in
+    else
+    {
+        // A peak that goes over the line is drawn as one solid shape, cut by the line. What came out
+        // can end a little below it, and drawing that left a dim gap between the two parts.
+        if (! diff) { quick.fill (in, faint, line, ground); quick.fill (out, body, line, ground); }
+        if (which == 1) quick.fill (out, light, roofTop, line); else quick.fill (in, over, roofTop, line);       // over the line: shaved off by Clip
+        quick.line (line - 2 * k, line + 2 * k, Look::edge.withAlpha (0.18f)); quick.line (line - 0.7f * k, line + 0.7f * k, Look::bright);
+    }
+    if (which == 2)
+    {
+        quick.trace (held, start, step * k, count, [&] (int i) { return Y (graph.getY() + 1 + (1.0f - points[(size_t) i].reduction) * 130.0f); });
+        quick.fill (held, light, roofTop, ground, true);
     }
 }
 
@@ -815,8 +848,26 @@ MeterView::MeterView (MakeLouderProcessor& p) : proc (p)
     setTitle ("Loudness. Click to start over."); setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
+static juce::String loudness (float v) { return v <= Loudness::silence ? juce::String::fromUTF8 ("\xe2\x80\x93") : decibels (v, false); }
+static juce::String peakText (float v) { return v > 0.0001f ? decibels (gainToDb (v), true) : loudness (-99); }
+
+// Draws again only what looks different.
+void MeterView::refresh()
+{
+    const auto step = [] (float lufs) { return juce::roundToInt (juce::jlimit (0.0f, 30.0f, -lufs) * 40); };
+    const juce::String gain = added < 0.05f ? juce::String ("0.0") : decibels (added, true), recent = loudness (proc.shortTerm), whole = loudness (proc.whole), peak = peakText (proc.peak);
+    const int bar = step (proc.momentary), mark = step (proc.whole);
+    if (gain != seen[0]) repaint (17, 0, 86, 57);
+    if (bar != seenBar || mark != seenMark) repaint (42, 105, 36, 362);
+    if (recent != seen[1]) repaint (0, 474, 120, 36);
+    if (whole != seen[2]) repaint (58, 538, 46, 18);
+    if (peak != seen[3]) repaint (58, 560, 46, 18);
+    seen[0] = gain; seen[1] = recent; seen[2] = whole; seen[3] = peak; seenBar = bar; seenMark = mark;
+}
+
 void MeterView::paint (juce::Graphics& g)
 {
+    if (g.clipRegionIntersects ({ 17, 0, 86, 57 }))
     {   // The gain dialled in: Inflate's lift, Clip's gain and Limit's gain.
         const Rect box (18, 0, 84, 56);
         g.setGradientFill (fade (box, { rgb (0x7dffdf), rgb (0x62f6d0), rgb (0x55ebc6) })); g.fillRoundedRectangle (box, 9);
@@ -829,6 +880,7 @@ void MeterView::paint (juce::Graphics& g)
     auto y = [] (float lufs) { return 8.0f + 344.0f * juce::jlimit (0.0f, 1.0f, -lufs / 30.0f); };
     const float now = proc.momentary, recent = proc.shortTerm, whole = proc.whole, peak = proc.peak;
     juce::Path shape; shape.addRoundedRectangle (tube, 7);
+    if (g.clipRegionIntersects ({ 42, -1, 36, 362 }))
     {
         juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (shape);
         g.setGradientFill (fade (tube, { rgb (0x0a3246), rgb (0x04202f), rgb (0x02212b) })); g.fillRect (tube);
@@ -840,7 +892,7 @@ void MeterView::paint (juce::Graphics& g)
         }
         if (whole > -30) { g.setColour (juce::Colours::white); g.fillRect (Rect (tube.getX(), y (whole) - 1.2f, tube.getWidth(), 2.4f)); }
     }
-    g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 7, 1.1f);
+    if (g.clipRegionIntersects ({ 42, -1, 36, 362 })) { g.setGradientFill (fade (tube, { rgb (0x4d92a6), rgb (0x2a6379), rgb (0x4fd6cc) })); g.drawRoundedRectangle (tube.reduced (0.5f), 7, 1.1f); }
     const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
     g.setColour (Look::quiet); g.setFont (Look::font (12));
     for (int l : { 0, -6, -9, -14, -20, -30 })
@@ -880,13 +932,14 @@ void MakeLouderEditor::Backdrop::paint (juce::Graphics& g)
 }
 
 MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
-    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), inflate (0, p, history, shown), clip (1, p, history, shown), limit (2, p, history, shown), presetMenu (p), presetBox (p, presetMenu), meter (p),
+    : AudioProcessorEditor (p), proc (p), input (p, ParamIDs::input, "Input"), output (p, ParamIDs::output, "Output"), inflate (0, p, history, shown), clip (1, p, history, shown), limit (2, p, history, shown), presetMenu (p), presetBox (p, presetMenu), oversampling (p), meter (p),
       listenAttachment (p.apvts, ParamIDs::difference, listen)
 {
     setLookAndFeel (&*look);
     addAndMakeVisible (page); page.setSize (designWidth, designHeight);
+    setOpaque (true);
     page.addAndMakeVisible (backdrop); backdrop.setBounds (page.getLocalBounds()); backdrop.setInterceptsMouseClicks (false, false);
-    backdrop.setBufferedToImage (true); backdrop.setOpaque (true);
+    backdrop.setCachedComponentImage (new Kept (backdrop)); backdrop.setOpaque (true);
     for (auto* s : { &limit, &clip, &inflate }) page.addAndMakeVisible (s);
     for (auto* s : { &limit, &clip, &inflate }) page.addAndMakeVisible (s->head);
     for (auto* s : { &limit, &clip, &inflate }) page.addChildComponent (s->card);
@@ -896,6 +949,8 @@ MakeLouderEditor::MakeLouderEditor (MakeLouderProcessor& p)
     page.addAndMakeVisible (listen); listen.setBounds (1213, 101, 31, 31);      // in line with the power buttons
     page.addChildComponent (listen.card); listen.card.setBounds (1066, 146, 268, 214);
     page.addAndMakeVisible (presetBox); presetBox.setBounds (575, 28, 220, 29);
+    page.addAndMakeVisible (oversampling); const int wide = OversamplingBox::label + 4 * OversamplingBox::each; oversampling.setBounds ((designWidth - wide) / 2, 766, wide, 27);
+    page.addChildComponent (oversampling.card); oversampling.card.setBounds ((designWidth - 268) / 2, 682, 268, 76);
     page.addChildComponent (presetMenu); presetMenu.setBounds (page.getLocalBounds());
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / designHeight);
@@ -959,7 +1014,7 @@ void MakeLouderEditor::step (double seconds)
     }
     placeHeads();
     for (auto* v : { &input, &output }) if (readings || v->gain.isMouseButtonDown()) v->repaint();
-    presetBox.refresh();
+    presetBox.refresh(); oversampling.refresh();
     meter.added = inflate.added() + clip.added() + limit.added();
-    meter.repaint();
+    meter.refresh();
 }

@@ -10,13 +10,14 @@ namespace ParamIDs
         *clipGain = "clipGain", *clipCeiling = "clipCeiling", *clipStyle = "clipStyle", *clipOn = "clipOn",
         *limitGain = "limitGain", *limitCeiling = "limitCeiling", *limitStyle = "limitStyle", *limitOn = "limitOn",
         *clipFirst = "clipFirst", *input = "input", *output = "output", *difference = "difference",
-        *protect = "protect808";
+        *protect = "protect808", *oversampling = "oversampling";
 }
 
-class MakeLouderProcessor : public juce::AudioProcessor
+class MakeLouderProcessor : public juce::AudioProcessor, private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     MakeLouderProcessor();
+    ~MakeLouderProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -68,10 +69,12 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     Settings readSettings() const;
+    void parameterChanged (const juce::String&, float) override;       // oversampling, which changes the delay
 
-    std::atomic<float>* values[16] = {};
+    std::atomic<float>* values[17] = {};
     Engine engine;
     int preparedBlock = 512;
+    bool prepared = false;
     bool wasPlaying = false;
     std::atomic<bool> restart { false };
     juce::AbstractFifo fifo { 4096 };

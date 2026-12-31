@@ -15,6 +15,8 @@ void check (bool ok, const juce::String& what) { std::cout << (ok ? "  ok    " :
 void note (const juce::String& what) { std::cout << "        " << what << std::endl; }
 juce::String f (double v, int d = 1) { return juce::String (v, d); }
 
+int over = 2;        // the oversampling that everything below runs at: 8x, which is what the sound was tuned with
+
 void apply (MakeLouderProcessor& p, const Settings& s)
 {
     auto set = [&p] (const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
@@ -22,7 +24,7 @@ void apply (MakeLouderProcessor& p, const Settings& s)
     set (input, s.input); set (inflate, s.inflate); set (inflateStyle, s.inflateStyle); set (inflateOn, s.inflateOn);
     set (clipGain, s.clipGain); set (clipCeiling, s.clipCeiling); set (clipStyle, s.clipStyle); set (clipOn, s.clipOn);
     set (limitGain, s.limitGain); set (limitCeiling, s.limitCeiling); set (limitStyle, s.limitStyle); set (limitOn, s.limitOn);
-    set (clipFirst, s.clipFirst); set (difference, s.difference); set (protect, s.protect); set (output, s.output);
+    set (clipFirst, s.clipFirst); set (difference, s.difference); set (protect, s.protect); set (output, s.output); set (oversampling, (float) over);
 }
 Settings off() { Settings s; s.inflateOn = s.clipOn = s.limitOn = false; return s; }
 Settings only (int which, float amount, float style = 0.5f)
@@ -259,13 +261,54 @@ void sound()
         for (auto* id : { ParamIDs::clipFirst, ParamIDs::inflateOn, ParamIDs::clipOn, ParamIDs::limitOn, ParamIDs::clipGain }) { auto after = s; if (juce::String (id) == ParamIDs::clipGain) after.clipGain = 12; const double t = tick (flip (id), s); check (t < std::max (-55.0, tick ({}, after) + 1), juce::String ("no tick when changing ") + id + " (" + f (t) + " dB)"); }
     }
 
-    std::cout << "Rates and blocks\n";
-    for (double fs : { 44100.0, 88200.0, 96000.0, 192000.0 }) for (int block : { 1, 33, 1024 })
+    std::cout << "Oversampling\n";
     {
-        if (block == 1 && fs > 50000) continue;
+        Settings push; push.inflate = 0.5f; push.clipGain = 5; push.limitGain = 5; push.clipStyle = 1;
+        const char* names[] = { "Off", "4x", "8x", "16x" }; Buffer at8;
+        for (int k : { 2, 0, 1, 3 })
+        {
+            over = k; const auto o = run (push, song); if (k == 2) at8 = o.out; const juce::String name (names[k]);
+            check (truePeakDb (o.out) <= -0.95, name + ": the ceiling holds, true peak " + f (truePeakDb (o.out), 2) + ", " + f (o.whole) + " LUFS, latency " + juce::String (o.latency));
+            check (worstDifference (run (off(), song).out, song) < -120, name + ": everything off is bit-exact");
+            check (std::abs (loudness (o.out) - loudness (at8)) < 0.15, name + ": as loud as 8x");
+            note (name + ": alias of a clipped 5 kHz tone " + f (aliasDb (run (only (1, 6, 1), sine (5003, 0.9f)).out, 5003)) + " dB, of 1 kHz " + f (aliasDb (run (only (1, 6, 1), sine (997, 0.9f)).out, 997)) + " dB; Limit +8, 5 kHz " + f (aliasDb (run (only (2, 8, 1), sine (5003, 0.9f)).out, 5003)) + " dB");
+            const auto t = juce::Time::getMillisecondCounterHiRes(); run (push, song); const double busy = (juce::Time::getMillisecondCounterHiRes() - t) / 80; const auto u = juce::Time::getMillisecondCounterHiRes(); run (off(), song); note (name + ": " + f (busy, 2) + "% of one core pushed, " + f ((juce::Time::getMillisecondCounterHiRes() - u) / 80, 2) + "% with everything off");
+        }
+        over = 2;
+        {   // Quiet parts let it rest. It has to be back in time when the loud part comes, as if it had never stopped.
+            auto parts = song; for (int c = 0; c < 2; ++c) { parts.applyGain (c, 2 * sec, 2 * sec, 0.15f); parts.applyGain (c, 5 * sec, sec, 0.0f); }
+            Settings s; auto a = run (s, parts).out; auto loud = run (s, song).out; double worst = 0;
+            for (int c = 0; c < 2; ++c) for (int i = 4 * sec + sec / 2; i < 5 * sec - 4800; ++i) worst = std::max (worst, (double) std::abs (a.getSample (c, i) - loud.getSample (c, i)));
+            check (gainToDb ((float) worst) < -60, "back from a quiet part in time (" + f (gainToDb ((float) worst)) + " dB)"); check (truePeakDb (a) <= -0.95, "with the ceiling holding");
+        }
+        {   // Changing it while music plays: no clicks, and the host hears about the new delay.
+            auto tone = sine (200, 0.3f, 3 * sec); Settings s; s.inflate = 0.6f; s.clipGain = 6; s.clipCeiling = -4; s.limitGain = 3;
+            for (int to : { 0, 1, 3 })
+            {
+                int late = 0; auto o = run (s, tone, sec, 480, [&] (MakeLouderProcessor& p, int i) { if (i == 72000) { auto* q = p.apvts.getParameter (ParamIDs::oversampling); q->setValueNotifyingHost (q->convertTo0to1 ((float) to)); late = p.getLatencySamples(); } }).out;
+                over = to; const int now = run (s, tone).latency; over = 2; double m = 0; for (int i = sec; i < 2 * sec; ++i) m = std::max (m, (double) std::abs (o.getSample (0, i + 2) - 3 * o.getSample (0, i + 1) + 3 * o.getSample (0, i) - o.getSample (0, i - 1)));
+                check (20 * std::log10 (m + 1e-12) < -55, juce::String ("no tick when going from 8x to ") + names[to] + " (" + f (20 * std::log10 (m + 1e-12)) + " dB)"); check (late == now, "and its delay is passed on");
+            }
+        }
+        {   // New ones start at Off. A song from before there was a choice stays at 8x.
+            MakeLouderProcessor p; auto choice = [] (MakeLouderProcessor& q) { return juce::roundToInt (q.apvts.getRawParameterValue (ParamIDs::oversampling)->load()); }; check (choice (p) == 0, "starts at Off");
+            juce::MemoryBlock kept; p.getStateInformation (kept); auto xml = juce::AudioProcessor::getXmlFromBinary (kept.getData(), (int) kept.getSize());
+            xml->removeChildElement (xml->getChildByAttribute ("id", ParamIDs::oversampling), true); juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
+            MakeLouderProcessor q; q.setPlayConfigDetails (2, 2, sec, 480); q.prepareToPlay (sec, 480); q.setStateInformation (old.getData(), (int) old.getSize()); over = 2; check (choice (q) == 2 && q.getLatencySamples() == run (off(), sine (200, 0.3f, sec)).latency, "a song from 1.3.2 opens at 8x, with its delay");
+            q.setStateInformation (kept.getData(), (int) kept.getSize()); check (choice (q) == 0, "one saved at Off opens at Off");
+            for (int k = 0; k < 4; ++k) { auto* c = p.apvts.getParameter (ParamIDs::oversampling); c->setValueNotifyingHost (c->convertTo0to1 ((float) k)); p.getStateInformation (kept); q.setStateInformation (kept.getData(), (int) kept.getSize()); if (choice (q) != k) check (false, "is saved with the song"); }
+        }
+    }
+
+    std::cout << "Rates and blocks\n";
+    for (int k : { 0, 2, 3 }) for (double fs : { 44100.0, 88200.0, 96000.0, 192000.0 }) for (int block : { 1, 33, 1024 })
+    {
+        if (block == 1 && (fs > 50000 || k == 3)) continue;
+        over = k;
         Settings s; s.inflate = 0.5f; s.clipGain = 6; s.limitGain = 6; auto o = run (s, sine (440, 0.8f, 40000, fs), fs, block).out;
         const float m = o.getMagnitude (0, 40000); check (m > 0.5f && m <= dbToGain (-1) + 0.001f, f (fs, 0) + " Hz, blocks of " + juce::String (block) + ": peak " + f (gainToDb (m), 2));
     }
+    over = 2;
     std::cout << "Speed\n";
     { Settings s; s.inflate = 0.5f; s.clipGain = 6; s.limitGain = 6; const auto t = juce::Time::getMillisecondCounterHiRes(); run (s, song); const double pc = (juce::Time::getMillisecondCounterHiRes() - t) / 80.0; check (pc < 15, f (pc, 2) + "% of one core at 48 kHz stereo"); }
 }
@@ -420,6 +463,7 @@ void pictures (const juce::File& folder)
         if (name == "away-gliding") { p.folded[0] = false; p.folded[2] = true; dynamic_cast<MakeLouderEditor*> (e.get())->step (0.05); }
         if (name == "info") dynamic_cast<MakeLouderEditor*> (e.get())->showInfo();
         if (name == "menu") { auto& m = dynamic_cast<MakeLouderEditor*> (e.get())->presetMenu; m.point (3); m.setVisible (true); m.toFront (false); }
+        if (name == "oversampling") { auto& o = dynamic_cast<MakeLouderEditor*> (e.get())->oversampling; o.card.setVisible (true); o.card.toFront (false); }
         if (name == "difference") dynamic_cast<MakeLouderEditor*> (e.get())->listen.timerCallback();
         e->createComponentSnapshot (e->getLocalBounds(), true, scale);        // the background is drawn once and kept
         const auto t = juce::Time::getMillisecondCounterHiRes(); auto image = e->createComponentSnapshot (e->getLocalBounds(), true, scale);
@@ -429,7 +473,7 @@ void pictures (const juce::File& folder)
     Settings s; s.inflate = 0.45f; s.clipGain = 3; s.clipCeiling = -2; s.limitGain = 3; s.input = 2; snap ("all-on", s, 2);
     auto stage = [] (MakeLouderProcessor& p) { const float was[] = { 0.45f, 0.25f, 0.25f }; p.usePreset (1); int i = 0; for (auto* id : { ParamIDs::inflate, ParamIDs::clipGain, ParamIDs::limitGain }) p.apvts.getParameter (id)->setValueNotifyingHost (was[i++]); };
     snap ("preset", s, 2, stage); snap ("menu", s, 2, stage); snap ("longest", s, 1, [] (MakeLouderProcessor& p) { p.usePreset (3); p.apvts.getParameter (ParamIDs::clipStyle)->setValueNotifyingHost (0); });
-    snap ("info", s, 2);
+    snap ("info", s, 2); over = 0; snap ("oversampling", s, 2); over = 2;
     snap ("away", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; });
     snap ("away-filled", s, 2, [] (MakeLouderProcessor& p) { p.folded[0] = true; p.width[0] = 0; p.width[1] = 720; });
     snap ("away-two", s, 2, [] (MakeLouderProcessor& p) { p.folded[1] = p.folded[2] = true; p.width[1] = p.width[2] = 0; p.width[0] = 1080; });

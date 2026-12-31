@@ -4,7 +4,7 @@ app() { echo "$b/$1-$2_artefacts/Release/$1-$2.app/Contents/MacOS/$1-$2"; }
 for round in 1 2 3 4 5; do
   for c in "louder live 1" "lowkey live 1" "cleaner live 1" "cleaner live 1 band"; do
     set -- $c; p=$1; shift
-    for k in old metal; do "$(app $p $k)" "$@" 2>&1 | grep RESULT | sed "s/^/$p $k /"; done
+    for k in old new metal; do "$(app $p $k)" "$@" 2>&1 | grep RESULT | sed "s/^/$p $k /"; done
   done
 done | tee all.txt
 python3 - <<'P'

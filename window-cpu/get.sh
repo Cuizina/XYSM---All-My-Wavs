@@ -1,10 +1,12 @@
 #!/bin/bash
-# Puts the plug-ins as they are in $1/old, and with the lighter drawing in $1/new.
+# Puts the plug-ins as they were before the lighter drawing in $1/old, at fixed commits, and as they are now in $1/new.
 set -e
-here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1/old" "$1/new"
-for x in "5iwrrl the-make-louder" "8hbpax the-lowkey-louderer" "b521vp the-make-er-cleanerer"; do
-  set -- "$1" $x
-  git fetch -q --depth 1 origin "claude/project-thread-$2"
-  git archive FETCH_HEAD "$3" | tar x -C "$1/old"
-  if [ -e "$here/$3.patch" ]; then git archive FETCH_HEAD "$3" | tar x -C "$1/new"; (cd "$1/new" && patch -s -p1 < "$here/$3.patch"); fi
-done
+mkdir -p "$1/old" "$1/new"; to=$(cd "$1" && pwd)
+while read -r branch before folder; do
+  git fetch -q --depth 1 origin "$before"; git archive FETCH_HEAD "$folder" | tar x -C "$to/old"
+  git fetch -q --depth 1 origin "claude/project-thread-$branch"; git archive FETCH_HEAD "$folder" | tar x -C "$to/new"
+  [ ! -e "$to/old/$folder/Source/Quick.h" ] && [ -e "$to/new/$folder/Source/Quick.h" ] || { echo "old and new are mixed up"; exit 1; }
+done <<< "5iwrrl a950d01880c797d88cdd11f4e83f3035ec18fb92 the-make-louder
+8hbpax 374fda615bae6304015e59a022ea3dd756715186 the-lowkey-louderer
+b521vp 781c759dbf6af4a72c5cf994e8c489e4dad575a0 the-make-er-cleanerer"
+grep -h "^project" "$to"/old/*/CMakeLists.txt "$to"/new/*/CMakeLists.txt

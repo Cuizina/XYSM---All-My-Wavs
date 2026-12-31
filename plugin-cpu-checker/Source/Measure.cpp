@@ -173,12 +173,18 @@ struct Meter : juce::Thread
     struct Search
     {
         using Mix = std::vector<float>;
-        Meter& m; std::vector<juce::AudioProcessorParameter*> knobs; std::vector<std::vector<float>> choices; std::vector<std::vector<size_t>> alike;
+        Meter& m; std::vector<juce::AudioProcessorParameter*> knobs; std::vector<std::vector<float>> choices; std::vector<bool> steps; std::vector<std::vector<size_t>> alike;
         Mix opening, best; std::vector<double> matters; double most = 0; int tried = 0; const double until = juce::Time::getMillisecondCounterHiRes() + 60000;
         bool out() const { return m.threadShouldExit() || juce::Time::getMillisecondCounterHiRes() > until; }
 
         // Plug-ins get their settings on the message thread, as in a DAW, while no sound is going through.
         void set (const Mix& mix) { m.onMessageThread ([&] { for (size_t i = 0; i < knobs.size(); ++i) if (std::abs (knobs[i]->getValue() - mix[i]) > 1e-4f) knobs[i]->setValue (mix[i]); }); }
+        // Switches only have a few places to stand, and halfway between two of them reads as the wrong one.
+        Mix stepped (Mix mix) const
+        {
+            for (size_t i = 0; i < mix.size(); ++i) if (steps[i]) { float near = 2; for (float c : choices[i]) if (std::abs (c - mix[i]) <= std::abs (near - mix[i]) + 1e-4f) near = c; mix[i] = near; }
+            return mix;
+        }
         Mix now() { Mix mix; m.onMessageThread ([&] { for (auto* k : knobs) mix.push_back (k->getValue()); }); mix.resize (knobs.size()); return mix; }
         double cost()
         {
@@ -204,7 +210,7 @@ struct Meter : juce::Thread
                 {
                     const auto name = k->getName (100); const auto kind = (int) k->getCategory();
                     if (k == bypass || name.containsIgnoreCase ("bypass") || name.startsWith ("MIDI CC") || ! k->isAutomatable() || kind >= (2 << 16)) continue;       // the last ones are meters
-                    std::vector<float> c; const int steps = k->getNumSteps(); if (steps >= 2 && steps <= 9) for (int i = 0; i < steps; ++i) c.push_back ((float) i / (float) (steps - 1)); else c = { 1, 0, 0.5f };
+                    std::vector<float> c; const int places = k->getNumSteps(); const bool few = places >= 2 && places <= 9; steps.push_back (few); if (few) for (int i = 0; i < places; ++i) c.push_back ((float) i / (float) (places - 1)); else c = { 1, 0, 0.5f };
                     // The same knob on every band or section is worth turning on all of them at once.
                     const size_t i = knobs.size(); knobs.push_back (k); choices.push_back (c); sets["n " + name.removeCharacters ("0123456789")].push_back (i); if (name.containsChar (' ')) sets["w " + name.fromFirstOccurrenceOf (" ", false, false)].push_back (i);
                 }
@@ -213,7 +219,7 @@ struct Meter : juce::Thread
             opening = now(); best = opening; most = juce::jmin (cost(), cost()); if (knobs.empty()) return;
 
             std::vector<std::pair<double, Mix>> starts { { most, opening } };
-            const auto start = [&] (const Mix& mix) { if (out()) return; set (mix); starts.push_back ({ cost(), mix }); };
+            const auto start = [&] (Mix mix) { if (out()) return; mix = stepped (mix); set (mix); starts.push_back ({ cost(), mix }); };
             const int presets = juce::jmin (24, m.plugin->getNumPrograms()); if (presets > 1) { for (int i = 0; i < presets && ! out(); ++i) { m.onMessageThread ([&] { m.plugin->setCurrentProgram (i); }); m.wait (10); start (now()); } }
             start (Mix (knobs.size(), 1.0f)); start (Mix (knobs.size(), 0.5f));
             Mix on = opening; for (size_t i = 0; i < on.size(); ++i) if (choices[i].size() == 2) on[i] = 1; start (on);

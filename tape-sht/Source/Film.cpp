@@ -116,26 +116,87 @@ void Film::layOver (const juce::Image& below, juce::Image& target) const
 {
     if (decoder->frame == nullptr)
         return;
+    jassert (below.getBounds() == target.getBounds());
     const auto& f = *decoder->frame;
-    const int half = height / 2, w = juce::jmin (width, target.getWidth(), below.getWidth()), h = juce::jmin (half, target.getHeight(), below.getHeight());
+    const int half = height / 2, w = target.getWidth(), h = target.getHeight();
+    const bool sameSize = w == width && h == half;
     const juce::Image::BitmapData in (below, juce::Image::BitmapData::readOnly);
     juce::Image::BitmapData out (target, juce::Image::BitmapData::writeOnly);
+
+    // A smaller window gets a smaller picture straight away: which clip pixels each of its
+    // columns falls between, and how far along.
+    struct Column { int at, part; };
+    std::vector<Column> columns ((size_t) w);
+    for (int x = 0; x < w; ++x)
+    {
+        const float p = juce::jlimit (0.0f, (float) width - 1.01f, ((float) x + 0.5f) * (float) width / (float) w - 0.5f);
+        columns[(size_t) x] = { (int) p, (int) ((p - std::floor (p)) * 64.0f) };
+    }
+    std::vector<uint8_t> lines ((size_t) (width + w) * 2);
+    auto *tallL = lines.data(), *tallA = tallL + width, *lineL = tallA + width, *lineA = lineL + w;
+    std::vector<int16_t> work ((size_t) (w + 2) * 3);
+    auto *addR = work.data(), *addG = addR + w + 2, *addB = addG + w + 2;
+    int chromaRow = -1;
+
+    // Plain loops over small whole numbers, which the compiler turns into eight or sixteen
+    // pixels at a time.
     for (int y = 0; y < h; ++y)
     {
-        const auto* l = f.y.data + (size_t) y * f.y.width;
-        const auto* a = f.y.data + (size_t) (y + half) * f.y.width;
-        const auto* cb = f.cb.data + (size_t) (y >> 1) * f.cb.width;
-        const auto* cr = f.cr.data + (size_t) (y >> 1) * f.cr.width;
-        const auto* s = reinterpret_cast<const juce::PixelARGB*> (in.getLinePointer (y));
-        auto* d = reinterpret_cast<juce::PixelARGB*> (out.getLinePointer (y));
+        const float q = juce::jlimit (0.0f, (float) half - 1.01f, ((float) y + 0.5f) * (float) half / (float) h - 0.5f);
+        const int row = (int) q, part = (int) ((q - (float) row) * 64.0f);
+        const auto* l = f.y.data + (size_t) row * f.y.width;
+        const auto* a = f.y.data + (size_t) (row + half) * f.y.width;
+        if (! sameSize)
+        {
+            auto blendRows = [this, part, &f] (const uint8_t* s, uint8_t* d)
+            {
+                const auto* next = s + f.y.width;
+                for (int x = 0; x < width; ++x)
+                    d[x] = (uint8_t) ((s[x] * (64 - part) + next[x] * part + 32) >> 6);
+            };
+            blendRows (l, tallL);
+            blendRows (a, tallA);
+            for (int x = 0; x < w; ++x)
+            {
+                const auto c = columns[(size_t) x];
+                lineL[x] = (uint8_t) ((tallL[c.at] * (64 - c.part) + tallL[c.at + 1] * c.part + 32) >> 6);
+                lineA[x] = (uint8_t) ((tallA[c.at] * (64 - c.part) + tallA[c.at + 1] * c.part + 32) >> 6);
+            }
+            l = lineL;
+            a = lineA;
+        }
+
+        if (const int c = (row + (part >= 32 ? 1 : 0)) >> 1; c != chromaRow)
+        {
+            chromaRow = c;
+            const auto* cb = f.cb.data + (size_t) c * f.cb.width;
+            const auto* cr = f.cr.data + (size_t) c * f.cr.width;
+            for (int x = 0; x < w; ++x)
+            {
+                const int at = (columns[(size_t) x].at + (columns[(size_t) x].part >= 32 ? 1 : 0)) >> 1;
+                const int u = cb[at] - 128, v = cr[at] - 128;
+                addR[x] = (int16_t) ((102 * v + 32) >> 6);
+                addG[x] = (int16_t) ((32 - 25 * u - 52 * v) >> 6);
+                addB[x] = (int16_t) ((129 * u + 32) >> 6);
+            }
+        }
+        const auto* s = reinterpret_cast<const uint32_t*> (in.getLinePointer (y));
+        auto* d = reinterpret_cast<uint32_t*> (out.getLinePointer (y));
         for (int x = 0; x < w; ++x)
         {
             // Almost clear counts as clear and almost shut as shut, so the clip's packing doesn't show.
-            const int through = Decoder::clip (((a[x] - 16) * 19077 >> 14) * 266 / 256 - 4);
-            const auto c = Decoder::colours (cb[x >> 1], cr[x >> 1]);
-            const int v = (l[x] - 17) * 19077 + 8192;
-            auto mix = [through] (int under, int over) { return (juce::uint8) juce::jmin (255, Decoder::clip (over >> 14) + (under * through + 127) / 255); };
-            d[x].setARGB (255, mix (s[x].getRed(), v + c.r), mix (s[x].getGreen(), v + c.g), mix (s[x].getBlue(), v + c.b));
+            int through = (a[x] * 155 >> 7) - 23;
+            through = through < 0 ? 0 : through > 256 ? 256 : through;
+            const int light = l[x] > 17 ? ((l[x] - 17) * 149 + 64) >> 7 : 0;
+            const uint32_t under = s[x];
+            int r = light + addR[x], g = light + addG[x], b = light + addB[x];
+            r = (r < 0 ? 0 : r) + ((int) ((under >> 16) & 255) * through >> 8);
+            g = (g < 0 ? 0 : g) + ((int) ((under >> 8) & 255) * through >> 8);
+            b = (b < 0 ? 0 : b) + ((int) (under & 255) * through >> 8);
+            r = r > 255 ? 255 : r;
+            g = g > 255 ? 255 : g;
+            b = b > 255 ? 255 : b;
+            d[x] = 0xff000000u | (uint32_t) r << 16 | (uint32_t) g << 8 | (uint32_t) b;
         }
     }
 }

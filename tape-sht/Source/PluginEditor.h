@@ -150,10 +150,11 @@ private:
     void drawRadio();
     void drawRadioFilm();
     void layFilmOnFace (const juce::Image& film, float strength);
-    void shrinkFace (juce::Image& target, int width, int height) const;
+    void shrinkFace (juce::Image& target) const;
     static constexpr const char* radioIds[2] = { ParamIDs::radioMix, ParamIDs::radioFilter };
     bool songIsRolling();
-    juce::AffineTransform knocked() const;
+    juce::Point<float> knock() const;
+    void drawKnocked (juce::Graphics&, const juce::Component&, const juce::Image&) const;
     void drawKnob (int index, float value);
     void drawTitle();
     void drawSlider (float value);
@@ -189,8 +190,7 @@ private:
     SceneLayer sceneLayer { *this };
     std::unique_ptr<Scene, SceneRemover> scene;
     float radioThere = 0.0f;
-    juce::Point<float> shake;                           // how far the window is knocked, in panel pixels
-    float shakeRoom = 0.0f;                             // how much bigger it is drawn meanwhile, to hide the edges
+    juce::Point<int> shake;                             // how far the window is knocked aside, in screen pixels
     bool faceChanged = true;
 
     juce::uint32 lastBlockCount = 0, lastBlockTime = 0, lastTick = 0;

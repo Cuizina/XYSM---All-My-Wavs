@@ -543,7 +543,7 @@ void TapeShtEditor::timerCallback()
     if (scene != nullptr)
     {
         // A computer that can't keep up plays it slower rather than jumping.
-        stepScene (juce::jmin (0.05f, seconds));
+        stepScene (juce::jmin (0.1f, seconds));
         return;
     }
     if (watcher.update (readCode(), now * 0.001, juce::Component::isMouseButtonDownAnywhere()))
@@ -578,9 +578,9 @@ bool TapeShtEditor::songIsRolling()
     return processor.isSongPlaying() && blocks != 0 && now - lastBlockTime < 300;
 }
 
-void TapeShtEditor::shrinkFace (juce::Image& target, int w, int h) const
+void TapeShtEditor::shrinkFace (juce::Image& target) const
 {
-    target = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
+    const int w = target.getWidth(), h = target.getHeight();
     const float sx = (float) face.getWidth() / (float) w, sy = (float) face.getHeight() / (float) h;
     const Sampler in (face, sx);
     juce::Image::BitmapData out (target, juce::Image::BitmapData::writeOnly);
@@ -828,8 +828,15 @@ void TapeShtEditor::drawRadio()
 
     const float there = shownRadio[2];
     const juce::Image::BitmapData bare (panel, box.getX(), box.getY(), box.getWidth(), box.getHeight());
+    if (there <= 0.0f)
+    {
+        juce::Image::BitmapData out (face, box.getX(), box.getY(), box.getWidth(), box.getHeight(), juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < box.getHeight(); ++y)
+            std::copy (pixels (bare, 0, y), pixels (bare, 0, y) + box.getWidth(), pixels (out, 0, y));
+        repaintFace (box);
+        return;
+    }
     juce::Image work = radioStill.createCopy();
-    if (there > 0.0f)
     {
         struct Small { float amount, sign, c, s, row, ringRadius; bool twoWay; };
         Small small[2];
@@ -1057,8 +1064,7 @@ void TapeShtEditor::paint (juce::Graphics& g)
         matchScreen();
 
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    g.drawImageTransformed (face, juce::AffineTransform::scale ((float) getWidth()  / (float) face.getWidth(),
-                                                                (float) getHeight() / (float) face.getHeight()).followedBy (knocked()));
+    drawKnocked (g, *this, face);
 }
 
 void TapeShtEditor::resized()

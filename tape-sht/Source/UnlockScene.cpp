@@ -9,9 +9,9 @@ using namespace Layout;
 namespace
 {
     constexpr double snap = 2.4, tapeStill = 6.0, knobsBack = 6.2, pull = 6.4, wound = 9.2, rise = 9.55, settled = 13.85, over = 14.25;
-    constexpr int tapeW = 1232, tapeH = 712;           // the clip covers the whole window at this size
+    constexpr int tapeW = 1232, tapeH = 712;           // the clip covers the whole window at up to this size
     constexpr double tapeRate = 30.0, radioRate = 60.0;
-    constexpr float shutter = 1.0f / 95.0f;            // of the camera that isn't there
+    constexpr float shutter = 1.0f / 60.0f;            // of the camera that isn't there
 
     float ease (double e0, double e1, double x)
     {
@@ -24,7 +24,7 @@ namespace
 
 struct TapeShtEditor::Scene
 {
-    double time = 0.0;
+    double time = 0.0, waiting = 0.0, machineWaiting = 0.0;
     float startSpeed = 0.0f, radioAtStart = 0.0f;
     bool knobsAreBack = false;
     CodeWatcher::Values home {};
@@ -32,7 +32,7 @@ struct TapeShtEditor::Scene
     std::unique_ptr<Film> tape, radio;
     std::unique_ptr<TapeMachine> bare;
     juce::Point<int> bareSpot;
-    juce::Image face, below, picture, radioFrame;
+    juce::Image below, picture, radioFrame;
     float overlay = 0.0f;                              // how much of the clip covers the window
 
     // How fast things run, as a multiple of their normal speed.
@@ -107,14 +107,15 @@ void TapeShtEditor::startScene()
     scene->tape  = std::make_unique<Film> (BinaryData::tape_m1v,  BinaryData::tape_m1vSize);
     scene->radio = std::make_unique<Film> (BinaryData::radio_m1v, BinaryData::radio_m1vSize);
     const auto type = juce::SoftwareImageType();
-    scene->below      = juce::Image (juce::Image::ARGB, tapeW, tapeH, true, type);
-    scene->picture    = juce::Image (juce::Image::ARGB, tapeW, tapeH, true, type);
+    const int across = juce::jmin (tapeW, face.getWidth()), down = juce::jmin (tapeH, face.getHeight());
+    scene->below      = juce::Image (juce::Image::ARGB, across, down, true, type);
+    scene->picture    = juce::Image (juce::Image::ARGB, across, down, true, type);
     scene->radioFrame = juce::Image (juce::Image::ARGB, (int) (radio.w * artDetail), (int) (radio.h * artDetail), true, type);
 
     // The machine without its tape, small, to go under the clip.
     const auto window = juce::SoftwareImageType().convert (juce::ImageFileFormat::loadFrom (BinaryData::windowbare_jpg, (size_t) BinaryData::windowbare_jpgSize))
                             .convertedToFormat (juce::Image::ARGB);
-    const float s = (float) tapeW / viewW;
+    const float s = (float) across / viewW;
     const auto shrink = juce::AffineTransform::scale (machineSize, machineSize, machineMiddle.x, machineMiddle.y);
     const auto area = juce::Rectangle<float> (Layout::machine.x, Layout::machine.y, Layout::machine.w, Layout::machine.h).transformedBy (shrink)
                           .translated (-viewX, -viewY).transformedBy (juce::AffineTransform::scale (s)).toNearestInt();
@@ -138,6 +139,14 @@ void TapeShtEditor::stepScene (double seconds)
         return;
 
     auto& sc = *scene;
+    // The machine and the tape move thirty times a second, like the reels always do. Only the
+    // slow rise of the Radio gets every frame.
+    sc.waiting += seconds;
+    if (sc.time < rise && sc.waiting < 1.0 / tapeRate - 0.004)
+        return;
+    seconds = sc.waiting;
+    sc.waiting = 0.0;
+
     const double before = sc.time, t = sc.time += seconds;
     if (t >= over)
     {
@@ -156,14 +165,11 @@ void TapeShtEditor::stepScene (double seconds)
         putKnobsBack();
     refresh();
 
-    // Knocks and rattles.
-    const float amount = Scene::shaking (t);
+    // Knocks and rattles, in whole pixels of the screen: those are quick to draw and stay sharp.
+    const float amount = Scene::shaking (t) * detail;
     const auto oldShake = shake;
-    shakeRoom = amount * 1.4f;
-    shake = amount < 0.02f ? juce::Point<float>() : juce::Point<float> (amount * (float) (std::sin (t * 131.0) + 0.4 * std::sin (t * 307.0)),
-                                                                       amount * (float) (std::sin (t * 157.0 + 1.0) + 0.4 * std::sin (t * 283.0)));
-    if (shake.isOrigin())
-        shakeRoom = 0.0f;
+    shake = { juce::roundToInt (amount * (float) (std::sin (t * 131.0) + 0.4 * std::sin (t * 307.0))),
+              juce::roundToInt (amount * (float) (std::sin (t * 157.0 + 1.0) + 0.4 * std::sin (t * 283.0))) };
 
     // Before the tape snaps and after it is wound back in, the real machine is on show.
     const bool loose = t >= snap && t < wound;
@@ -183,9 +189,8 @@ void TapeShtEditor::stepScene (double seconds)
         {
             if (faceChanged)
             {
-                shrinkFace (sc.face, tapeW, tapeH);
+                shrinkFace (sc.below);
                 faceChanged = false;
-                sc.below = sc.face.createCopy();
             }
             sc.bare->render();
             const auto& m = sc.bare->getPicture();
@@ -216,7 +221,8 @@ void TapeShtEditor::stepScene (double seconds)
         machine.render();
         machine.repaint();
     }
-    else if (machine.advance ((float) seconds, songIsRolling(), processor.apvts.getRawParameterValue (ParamIDs::wobble)->load()))
+    else if ((sc.machineWaiting += seconds) >= 1.0 / tapeRate - 0.004
+             && machine.advance ((float) std::exchange (sc.machineWaiting, 0.0), songIsRolling(), processor.apvts.getRawParameterValue (ParamIDs::wobble)->load()))
     {
         machine.render();                              // the song goes on, and so does the tape
         machine.repaint (machine.getMovingArea());
@@ -224,7 +230,7 @@ void TapeShtEditor::stepScene (double seconds)
 
     if (oldShake != shake)
     {
-        machine.setTransform (juce::AffineTransform::translation (shake * ((float) getWidth() / viewW)));
+        machine.setTransform (juce::AffineTransform::translation (knock()));
         repaint();
     }
 
@@ -260,9 +266,8 @@ void TapeShtEditor::drawRadioFilm()
     for (int i = 0; i < 2; ++i)
         shownRadio[i] = processor.apvts.getRawParameterValue (radioIds[i])->load();
     drawRadio();                                       // the plain panel, or the real knobs
-    if (live >= 1.0f)
-        return;
-    layFilmOnFace (scene->radioFrame, 1.0f - live);
+    if (live < 1.0f)
+        layFilmOnFace (scene->radioFrame, 1.0f - live);
 }
 
 void TapeShtEditor::endScene()
@@ -276,7 +281,6 @@ void TapeShtEditor::endScene()
     scene.reset();
 
     shake = {};
-    shakeRoom = 0.0f;
     machine.setTransform ({});
     machine.rest (true);
     machine.render();
@@ -294,16 +298,21 @@ void TapeShtEditor::SceneLayer::paint (juce::Graphics& g)
         return;
     g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
     g.setOpacity (sc->overlay);
-    g.drawImageTransformed (sc->picture, juce::AffineTransform::scale ((float) getWidth() / (float) tapeW, (float) getHeight() / (float) tapeH)
-                                             .followedBy (editor.knocked()));
+    editor.drawKnocked (g, *this, sc->picture);
 }
 
-// A knocked window is drawn a hair bigger, so that nothing shows past its edges.
-juce::AffineTransform TapeShtEditor::knocked() const
+// Draws a picture over the whole component, knocked aside. The picture itself, standing still,
+// fills the slivers left open at the edges.
+void TapeShtEditor::drawKnocked (juce::Graphics& g, const juce::Component& c, const juce::Image& image) const
 {
-    if (shakeRoom <= 0.0f)
-        return {};
-    const float s = (float) getWidth() / viewW, w = (float) getWidth(), h = (float) getHeight();
-    const float bigger = 1.0f + 2.0f * shakeRoom * s / h;
-    return juce::AffineTransform::scale (bigger, bigger, w * 0.5f, h * 0.5f).translated (shake * s);
+    const auto fit = juce::AffineTransform::scale ((float) c.getWidth() / (float) image.getWidth(), (float) c.getHeight() / (float) image.getHeight());
+    if (! shake.isOrigin())
+    {
+        const juce::Graphics::ScopedSaveState state (g);
+        g.excludeClipRegion (c.getLocalBounds().toFloat().translated (knock().x, knock().y).getSmallestIntegerContainer().reduced (1));
+        g.drawImageTransformed (image, fit);
+    }
+    g.drawImageTransformed (image, fit.translated (knock()));
 }
+
+juce::Point<float> TapeShtEditor::knock() const { return shake.toFloat() / screenScale; }

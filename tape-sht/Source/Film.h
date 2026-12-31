@@ -21,7 +21,7 @@ public:
     void copyTo (juce::Image& target) const;
 
     // For a frame with colour on top and how much shows through it underneath:
-    // lays it over a picture half as high as the frame.
+    // lays it over a picture, which sets the size.
     void layOver (const juce::Image& below, juce::Image& target) const;
 
 private:

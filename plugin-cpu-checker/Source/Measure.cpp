@@ -209,7 +209,7 @@ struct Meter : juce::Thread
                 for (auto* k : m.plugin->getParameters())
                 {
                     const auto name = k->getName (100); const auto kind = (int) k->getCategory();
-                    if (k == bypass || name.containsIgnoreCase ("bypass") || name.startsWith ("MIDI CC") || ! k->isAutomatable() || kind >= (2 << 16)) continue;       // the last ones are meters
+                    if (k == bypass || name.containsIgnoreCase ("bypass") || name.startsWith ("MIDI CC") || name.equalsIgnoreCase ("Program") || name.containsIgnoreCase ("preset") || ! k->isAutomatable() || kind >= (2 << 16)) continue;       // presets move all the other knobs, and get their own turn below; the last ones are meters
                     std::vector<float> c; const int places = k->getNumSteps(); const bool few = places >= 2 && places <= 9; steps.push_back (few); if (few) for (int i = 0; i < places; ++i) c.push_back ((float) i / (float) (places - 1)); else c = { 1, 0, 0.5f };
                     // The same knob on every band or section is worth turning on all of them at once.
                     const size_t i = knobs.size(); knobs.push_back (k); choices.push_back (c); sets["n " + name.removeCharacters ("0123456789")].push_back (i); if (name.containsChar (' ')) sets["w " + name.fromFirstOccurrenceOf (" ", false, false)].push_back (i);

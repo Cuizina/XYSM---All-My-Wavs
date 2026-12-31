@@ -3,7 +3,6 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "PluginProcessor.h"
-#include "Quick.h"
 
 using Rect = juce::Rectangle<float>;
 using Point = juce::Point<float>;
@@ -128,6 +127,11 @@ struct GraphView : juce::Component, Explained
 {
     GraphView (CleanerProcessor&, Moving&);
     void paint (juce::Graphics&) override;
+    void paintAreas (juce::Graphics&) const;
+    void paintDots (juce::Graphics&) const;
+    struct Layer { juce::Image picture; juce::String then; float scale = 0; };
+    void keep (juce::Graphics&, Layer&, const juce::String& now, const std::function<void (juce::Graphics&)>& draw) const;
+    Layer areas, dots;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -149,13 +153,9 @@ struct GraphView : juce::Component, Explained
     std::function<void()> onSelect;
     std::function<void (int band, Point)> onMenu;
     juce::uint32 selected = 0;
-    std::function<void (juce::Graphics&)> drawBack, drawFront;       // what is behind and in front of it
 
 private:
     void point (Dot);
-    void paintAreas (juce::Graphics&) const;
-    void paintDots (juce::Graphics&) const;
-    Quick quick; Quick::Pixels areas; Quick::Edge song; std::vector<juce::uint8> mask; juce::String bandsThen, dotsThen;
     CleanerProcessor& proc;
     Moving& moving;
     Dot hot, grabbed;

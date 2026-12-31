@@ -14,6 +14,9 @@ namespace
     const juce::Colour ringColours[numKnobs] = { juce::Colour (255, 62, 40), juce::Colour (0, 255, 225),
                                                  juce::Colour (255, 130, 20), juce::Colour (245, 225, 40) };
 
+    // The tuning light of an old radio.
+    const juce::Colour radioGreen (120, 255, 95);
+
     // Color is neon turquoise on the bright side and deep blue on the dark side.
     const juce::Colour darkSide (0, 26, 235);
 
@@ -40,6 +43,12 @@ namespace
     }
 
     juce::uint8 toByte (float v) { return (juce::uint8) juce::jlimit (0, 255, (int) (v + 0.5f)); }
+
+    juce::PixelARGB blend (juce::PixelARGB from, juce::PixelARGB to, float amount)
+    {
+        auto mix = [amount] (int a, int b) { return toByte ((float) a + amount * (float) (b - a)); };
+        return { 255, mix (from.getRed(), to.getRed()), mix (from.getGreen(), to.getGreen()), mix (from.getBlue(), to.getBlue()) };
+    }
 
     juce::Image load (const char* data, int size, juce::Image::PixelFormat format = juce::Image::ARGB)
     {
@@ -121,6 +130,12 @@ TapeMachine::TapeMachine()
     rollerArt = load (BinaryData::rollers_jpg, BinaryData::rollers_jpgSize);
 }
 
+TapeMachine::TapeMachine (const TapeMachine& withTape, juce::Image bareWindow)
+    : windowArt (bareWindow), shineArt (withTape.shineArt), reelArt (withTape.reelArt),
+      metalArt (withTape.metalArt), rollerArt (withTape.rollerArt), threaded (false)
+{
+}
+
 void TapeMachine::setView (float newScale, juce::Point<float> panelPositionOfCorner)
 {
     scale = newScale;
@@ -159,14 +174,15 @@ void TapeMachine::build (float pixelsPerPanelPixel)
     base  = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
     shine = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
     {
-        const Sampler still (windowArt, step * windowDetail), glint (shineArt, step * windowDetail);
+        const float windowSize = (float) windowArt.getWidth() / (float) shineArt.getWidth();
+        const Sampler still (windowArt, step * windowDetail * windowSize), glint (shineArt, step * windowDetail);
         juce::Image::BitmapData b (base, juce::Image::BitmapData::writeOnly), s (shine, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
             {
                 const float ax = (corner.x + ((float) x + 0.5f) * step - windowX) * windowDetail;
                 const float ay = (corner.y + ((float) y + 0.5f) * step - windowY) * windowDetail;
-                *pixels (b, x, y) = still.at (ax, ay);
+                *pixels (b, x, y) = still.at (ax * windowSize, ay * windowSize);
                 *pixels (s, x, y) = glint.at (ax, ay);
             }
     }
@@ -186,10 +202,11 @@ void TapeMachine::build (float pixelsPerPanelPixel)
         const float cell = (isReel ? 2.0f * reelRadius : rollerCell) * windowDetail;
         const float cellY = ((float) (isReel ? i : i - numReels) + 0.5f) * cell;
         const int rows = (int) std::ceil (place.radius * detail * over) + 1;
-        const int angles = juce::jlimit (360, 65000, juce::roundToInt (twoPi * place.radius * detail * over));
+        const int angles = juce::jlimit (384, 65024, 64 * juce::roundToInt (twoPi * place.radius * detail * over / 64.0f));
         auto& texture = discs[i].texture;
         auto& dots = discs[i].dots;
         discs[i].angles = angles;
+        discs[i].softer.clear();
 
         texture.resize ((size_t) (rows * angles));
         for (int a = 0; a < angles; ++a)
@@ -250,6 +267,61 @@ bool TapeMachine::advance (float seconds, bool running, float wobble)
     return true;
 }
 
+void TapeMachine::turnBy (int disc, float turns, float blur)
+{
+    auto& d = discs[disc];
+    d.turn += turns;
+    d.turn -= std::floor (d.turn);
+    d.blur = std::abs (blur);
+}
+
+void TapeMachine::moveTape (float panelPixels, float multiple)
+{
+    tapePosition = std::fmod (tapePosition + panelPixels, 1.02e4f);
+    glintStrength = 1.0f - smoothstep (1.5f, 5.0f, multiple);        // too fast to see
+}
+
+void TapeMachine::rest (bool forgetBlur)
+{
+    speed = 0.0f;
+    glintStrength = 1.0f;
+    for (auto& d : discs)
+    {
+        d.blur = 0.0f;
+        if (forgetBlur)
+            d.softer = {};
+    }
+}
+
+void TapeMachine::copyTurnsFrom (const TapeMachine& other)
+{
+    for (int i = 0; i < numTurning; ++i)
+        discs[i].turn = other.discs[i].turn;
+}
+
+// Copies of each unrolled surface, smeared along the way it turns.
+void TapeMachine::prepareToBlur()
+{
+    for (auto& d : discs)
+    {
+        if (! d.softer.empty() || d.texture.empty())
+            continue;
+        const std::vector<Texel>* from = &d.texture;
+        d.softer.resize (6);
+        for (auto& to : d.softer)
+        {
+            to.resize (from->size() / 2);
+            const auto* in = from->data();
+            for (size_t i = 0; i < to.size(); ++i, in += 2)
+            {
+                auto mean = [] (int a, int b) { return (juce::uint8) ((a + b + 1) / 2); };
+                to[i] = { mean (in[0].b, in[1].b), mean (in[0].g, in[1].g), mean (in[0].r, in[1].r), mean (in[0].shiny, in[1].shiny) };
+            }
+            from = &to;
+        }
+    }
+}
+
 void TapeMachine::render()
 {
     if (picture.isNull())
@@ -274,11 +346,38 @@ void TapeMachine::render()
             // Turning clockwise by t shows, at each angle, what used to be t earlier.
             const int angles = disc.angles, offset = juce::jlimit (0, angles - 1, (int) (disc.turn * (float) angles));
             const auto* tex = disc.texture.data();
+
+            // A fast reel is a smear: six looks at a softer copy, spread over the blur.
+            const float smear = juce::jmin (0.5f, disc.blur) * (float) angles;
+            const bool blurred = smear > 2.0f && ! disc.softer.empty();
+            int level = -1, taps[6] {};
+            if (blurred)
+            {
+                while (level + 1 < (int) disc.softer.size() && (float) (4 << (level + 1)) * 2.0f <= smear * 0.8f) ++level;
+                if (level >= 0) tex = disc.softer[(size_t) level].data();
+                for (int k = 0; k < 6; ++k)
+                    taps[k] = juce::roundToInt (smear * ((float) k - 2.5f) / 6.0f) + angles;
+            }
+
             for (const auto& d : disc.dots)
             {
                 int a = d.angle - offset;
                 if (a < 0) a += angles;
-                const auto t = tex[d.row + a];
+                Texel t;
+                if (blurred)
+                {
+                    int r = 3, gr = 3, b = 3, sh = 3;
+                    for (const int tap : taps)
+                    {
+                        const auto& q = tex[(d.row >> (level + 1)) + (((a + tap) % angles) >> (level + 1))];
+                        r += q.r; gr += q.g; b += q.b; sh += q.shiny;
+                    }
+                    t = { (juce::uint8) (b / 6), (juce::uint8) (gr / 6), (juce::uint8) (r / 6), (juce::uint8) (sh / 6) };
+                }
+                else
+                {
+                    t = tex[d.row + a];
+                }
                 const auto& light = in[d.target];
                 const auto& glint = gl[d.target];
 
@@ -294,6 +393,9 @@ void TapeMachine::render()
             }
         }
     }
+
+    if (! threaded || glintStrength <= 0.0f)
+        return;
 
     // Glints and scuffs riding along the tape, past every roller.
     juce::Graphics g (picture);
@@ -313,9 +415,9 @@ void TapeMachine::render()
         last = &p;
         along += 2.0f;
     }
-    g.setColour (juce::Colour (205, 150, 105).withAlpha (0.30f));
+    g.setColour (juce::Colour (205, 150, 105).withAlpha (0.30f * glintStrength));
     g.fillPath (bright);
-    g.setColour (juce::Colours::black.withAlpha (0.40f));
+    g.setColour (juce::Colours::black.withAlpha (0.40f * glintStrength));
     g.fillPath (dark);
 }
 
@@ -343,6 +445,8 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
     capArt    = load (BinaryData::caps_jpg,   BinaryData::caps_jpgSize);
     handleArt = load (BinaryData::slider_jpg, BinaryData::slider_jpgSize);
     titleArt  = load (BinaryData::title_png,  BinaryData::title_pngSize);
+    radioArt    = load (BinaryData::radio_png,    BinaryData::radio_pngSize);
+    radioLitArt = load (BinaryData::radiolit_jpg, BinaryData::radiolit_jpgSize);
     std::fill (std::begin (shown), std::end (shown), 99.0f);
 
     addAndMakeVisible (machine);
@@ -373,6 +477,15 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
     aggression.setSliderStyle (juce::Slider::LinearHorizontal);
     setUp (aggression, ParamIDs::aggression, attachments[numKnobs]);
 
+    for (int i = 0; i < 2; ++i)
+    {
+        radioKnobs[i].setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        radioKnobs[i].setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
+        radioKnobs[i].setMouseDragSensitivity (220);
+        setUp (radioKnobs[i], radioIds[i], attachments[numKnobs + 1 + i]);
+        radioKnobs[i].setVisible (false);
+    }
+
     for (int i = 0; i < 3; ++i)
     {
         words[i].setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -387,6 +500,7 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
         };
         addAndMakeVisible (words[i]);
     }
+    addChildComponent (sceneLayer);
 
     refresh();
 
@@ -399,13 +513,16 @@ TapeShtEditor::TapeShtEditor (TapeShtProcessor& p)
     setSize (880, juce::roundToInt (880.0f * viewH / viewW));
 
     lastTick = juce::Time::getMillisecondCounter();
+    watcher.start (readCode(), lastTick * 0.001);
     startTimerHz (30);
 }
 
 TapeShtEditor::~TapeShtEditor()
 {
     stopTimer();
+    putKnobsBack();          // if the window is closed in the middle of the scene
     for (auto& k : knobs) k.setLookAndFeel (nullptr);
+    for (auto& k : radioKnobs) k.setLookAndFeel (nullptr);
     aggression.setLookAndFeel (nullptr);
 }
 
@@ -423,16 +540,19 @@ void TapeShtEditor::timerCallback()
     const float seconds = juce::jmin (0.1f, (float) (now - lastTick) * 0.001f);
     lastTick = now;
 
-    // Some hosts simply stop sending audio when the song stops.
-    const auto blocks = processor.getBlockCount();
-    if (blocks != lastBlockCount)
+    if (scene != nullptr)
     {
-        lastBlockCount = blocks;
-        lastBlockTime = now;
+        // A computer that can't keep up plays it slower rather than jumping.
+        stepScene (juce::jmin (0.05f, seconds));
+        return;
     }
-    const bool running = processor.isSongPlaying() && blocks != 0 && now - lastBlockTime < 300;
+    if (watcher.update (readCode(), now * 0.001, juce::Component::isMouseButtonDownAnywhere()))
+    {
+        startScene();
+        return;
+    }
 
-    const bool moved = machine.advance (seconds, running, processor.apvts.getRawParameterValue (ParamIDs::wobble)->load());
+    const bool moved = machine.advance (seconds, songIsRolling(), processor.apvts.getRawParameterValue (ParamIDs::wobble)->load());
     if (settled && machine.matchScreen())
         machine.repaint();
     else if (moved && (renderTime < 0.010 || (skipFrame = ! skipFrame) == false))
@@ -443,6 +563,48 @@ void TapeShtEditor::timerCallback()
         renderTime += 0.1 * (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start) - renderTime);
         machine.repaint (machine.getMovingArea());
     }
+}
+
+bool TapeShtEditor::songIsRolling()
+{
+    // Some hosts simply stop sending audio when the song stops.
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto blocks = processor.getBlockCount();
+    if (blocks != lastBlockCount)
+    {
+        lastBlockCount = blocks;
+        lastBlockTime = now;
+    }
+    return processor.isSongPlaying() && blocks != 0 && now - lastBlockTime < 300;
+}
+
+void TapeShtEditor::shrinkFace (juce::Image& target, int w, int h) const
+{
+    target = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
+    const float sx = (float) face.getWidth() / (float) w, sy = (float) face.getHeight() / (float) h;
+    const Sampler in (face, sx);
+    juce::Image::BitmapData out (target, juce::Image::BitmapData::writeOnly);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            *pixels (out, x, y) = in.at (((float) x + 0.5f) * sx, ((float) y + 0.5f) * sy);
+}
+
+// Lays a picture of the Radio's corner over the face, fading out towards its edges.
+void TapeShtEditor::layFilmOnFace (const juce::Image& film, float strength)
+{
+    const auto box = facePixels (radio);
+    const Sampler in (film, artDetail / detail);
+    juce::Image::BitmapData out (face, box.getX(), box.getY(), box.getWidth(), box.getHeight(), juce::Image::BitmapData::readWrite);
+    for (int y = 0; y < box.getHeight(); ++y)
+        for (int x = 0; x < box.getWidth(); ++x)
+        {
+            const float px = ((float) (box.getX() + x) + 0.5f) / detail + viewX - radio.x, py = ((float) (box.getY() + y) + 0.5f) / detail + viewY - radio.y;
+            const float fromEdge = juce::jmin (px, radio.w - px, juce::jmin (py, radio.h - py));
+            const float a = strength * smoothstep (0.0f, 5.0f, fromEdge);
+            auto& d = *pixels (out, x, y);
+            d = blend (d, in.at (px * artDetail, py * artDetail), a);
+        }
+    repaintFace (box);
 }
 
 void TapeShtEditor::matchScreen()
@@ -475,12 +637,16 @@ void TapeShtEditor::matchScreen()
         const auto box = ringBox (i);
         rings[i] = resample (ringArt, facePixels (box), box.x - (float) (i * ringCrop), box.y);
     }
+    radioStill = resample (radioArt, facePixels (radio), radio.x, radio.y);
+    radioLit   = resample (radioLitArt, facePixels (radio), radio.x, radio.y);
     titleInk = resample (titleArt, facePixels (title), title.x, title.y);
     caps   = std::make_unique<Sampler> (capArt,    step * capDetail);
+    radioCaps = std::make_unique<Sampler> (capArt, step * capDetail / radioSize);
     handle = std::make_unique<Sampler> (handleArt, step * handleDetail);
 
     std::fill (std::begin (shown), std::end (shown), 99.0f);
     shownMode = -1;
+    shownRadio[2] = 99.0f;
     refresh();
     repaint();
 }
@@ -488,6 +654,17 @@ void TapeShtEditor::matchScreen()
 void TapeShtEditor::refresh()
 {
     presetBar.refresh();
+    if (scene == nullptr)
+    {
+        const bool there = processor.showsRadio() || radioThere > 0.0f;     // never vanishes under somebody's hand
+        radioThere = there ? 1.0f : 0.0f;
+        for (int i = 0; i < 2; ++i)
+            if (radioKnobs[i].isVisible() != there)
+            {
+                radioKnobs[i].setVisible (there);
+                radioKnobs[i].setTitle (processor.apvts.getParameter (radioIds[i])->getName (64));
+            }
+    }
     if (face.isNull())
         return;
 
@@ -521,6 +698,17 @@ void TapeShtEditor::refresh()
         shown[numKnobs] = a;
         drawSlider (a);
     }
+
+    const float radioNow[3] = { processor.apvts.getRawParameterValue (radioIds[0])->load(),
+                                processor.apvts.getRawParameterValue (radioIds[1])->load(), radioThere };
+    bool changed = false;
+    for (int i = 0; i < 3; ++i)
+    {
+        changed = changed || (std::abs (radioNow[i] - shownRadio[i]) > 0.0005f && (i == 2 || radioThere > 0.0f));
+        if (i == 2 || radioThere > 0.0f) shownRadio[i] = radioNow[i];
+    }
+    if (changed)
+        drawRadio();
 }
 
 // Redraws one knob: its light, then the turned cap on top.
@@ -631,6 +819,113 @@ void TapeShtEditor::drawKnob (int index, float value)
     repaintFace (box);
 }
 
+// The Radio's corner: its two small knobs are lit and turned the same way as the big ones.
+void TapeShtEditor::drawRadio()
+{
+    const auto box = facePixels (radio);
+    if (box.isEmpty())
+        return;
+
+    const float there = shownRadio[2];
+    const juce::Image::BitmapData bare (panel, box.getX(), box.getY(), box.getWidth(), box.getHeight());
+    juce::Image work = radioStill.createCopy();
+    if (there > 0.0f)
+    {
+        struct Small { float amount, sign, c, s, row, ringRadius; bool twoWay; };
+        Small small[2];
+        juce::AffineTransform spin[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            const bool twoWay = i == 1;
+            const float v = shownRadio[i], turned = twoWay ? 0.5f * v : v - 0.5f;
+            const float turn = turned * twoPi * 0.75f, twist = turn + (twoWay ? -0.8f : 1.9f);   // the metal's own marks, so they aren't twins of the big ones
+            small[i] = { std::abs (v), v < 0 ? -1.0f : 1.0f, std::cos (twist), std::sin (twist), twoWay ? 2.5f : 0.5f, ringRadius[twoWay ? 2 : 0], twoWay };
+            spin[i] = juce::AffineTransform::rotation (turn).scaled (radioSize).translated (radioCentre[i].x, radioCentre[i].y);
+        }
+
+        {
+            const juce::Image::BitmapData lit (radioLit, juce::Image::BitmapData::readOnly);
+            juce::Image::BitmapData out (work, juce::Image::BitmapData::readWrite);
+            for (int y = 0; y < box.getHeight(); ++y)
+                for (int x = 0; x < box.getWidth(); ++x)
+                {
+                    const float px = viewX + ((float) (box.getX() + x) + 0.5f) / detail - 0.5f, py = viewY + ((float) (box.getY() + y) + 0.5f) / detail - 0.5f;
+                    const int i = px < 0.5f * (radioCentre[0].x + radioCentre[1].x) ? 0 : 1;
+                    const auto& k = small[i];
+                    const float dx = (px - radioCentre[i].x) / radioSize, dy = (py - radioCentre[i].y) / radioSize;      // as if full size
+                    const float rr = std::sqrt (dx * dx + dy * dy);
+                    if (rr > 120.0f)
+                        continue;
+
+                    auto& d = *pixels (out, x, y);
+                    float r = d.getRed(), g = d.getGreen(), b = d.getBlue();
+                    const float edge = juce::jlimit (0.0f, 1.0f, (capRadius - rr) * detail * radioSize + 0.5f);
+                    if (edge > 0.0f)
+                    {
+                        const auto t = radioCaps->at ((capCell * 0.5f + dx * k.c + dy * k.s) * capDetail, (capCell * k.row - dx * k.s + dy * k.c) * capDetail);
+                        auto apply = [edge] (float light, float metal) { return light * (1.0f + edge * (metal / 128.0f - 1.0f)); };
+                        r = apply (r, t.getRed());
+                        g = apply (g, t.getGreen());
+                        b = apply (b, t.getBlue());
+                    }
+                    if (k.amount > 0.0f && edge < 1.0f)
+                    {
+                        const float off = std::abs (rr - k.ringRadius);
+                        const float fromTop = juce::radiansToDegrees (std::atan2 (dx, -dy));
+                        const float at = k.twoWay ? fromTop * k.sign : fromTop + 180.0f, reach = k.amount * (k.twoWay ? 180.0f : 360.0f);
+                        const float soft = 5.0f + 14.0f * smoothstep (3.0f, 20.0f, off);
+                        float on = smoothstep (at - soft, at + soft, reach * (1.0f + soft / 180.0f));
+                        if (k.twoWay)
+                            on *= smoothstep (-soft, soft, at) * (1.0f - smoothstep (180.0f - soft, 180.0f + soft * 0.3f, at));
+                        else
+                            on *= smoothstep (-soft * 0.5f, soft * 0.5f, at) + smoothstep (360.0f - soft, 360.0f, reach) * (1.0f - smoothstep (0.0f, soft * 0.5f, at));
+
+                        const float m = juce::jmin (1.0f, on) * smoothstep (68.5f, 71.0f, rr) * (1.0f - smoothstep (112.0f, 120.0f, rr));
+                        const float inside = juce::jlimit (0.0f, 1.0f, (92.3f - rr) * detail * radioSize + 0.5f);
+                        const auto& l = *pixels (lit, x, y);
+                        const float gain = (0.5f + 0.5f * k.amount) * (1.0f + 0.25f * k.amount);
+                        const float glow = k.amount * (0.55f * std::exp (-off * off / 30.0f) + 0.26f * std::exp (-off / 11.0f));
+                        const float spill = m * juce::jmin (1.0f, k.amount * 0.75f * std::exp (-juce::jmax (rr - 91.0f, 0.0f) / 9.0f)) * 70.0f;
+                        auto light = [&] (float dark, float bright, float tint)
+                        {
+                            const float v = dark + m * (juce::jmax (dark * 0.8f, bright * gain) - dark);
+                            const float ring = v + (255.0f - v) * m * glow * tint;
+                            const float metal = dark + spill * tint;             // green cast on the panel around it
+                            return metal + inside * (ring - metal);
+                        };
+                        r = light (r, l.getRed(),   radioGreen.getFloatRed());
+                        g = light (g, l.getGreen(), radioGreen.getFloatGreen());
+                        b = light (b, l.getBlue(),  radioGreen.getFloatBlue());
+                    }
+                    d.setARGB (255, toByte (r), toByte (g), toByte (b));
+                }
+        }
+
+        juce::Graphics g (work);
+        g.addTransform (toFace (detail).translated (-(float) box.getX(), -(float) box.getY()));
+        juce::Path shade, mark, glint;
+        shade.addRoundedRectangle (-3.6f, -52.0f, 7.2f, 28.5f, 3.4f);
+        mark.addRoundedRectangle (-2.7f, -51.1f, 5.4f, 26.7f, 2.6f);
+        glint.addRoundedRectangle (-1.6f, -49.8f, 1.2f, 24.0f, 0.6f);
+        for (const auto& s : spin)
+        {
+            g.setColour (juce::Colour (28, 10, 4).withAlpha (0.75f));
+            g.fillPath (shade, s);
+            g.setColour (juce::Colour (232, 92, 22));
+            g.fillPath (mark, s);
+            g.setColour (juce::Colour (255, 176, 110).withAlpha (0.55f));
+            g.fillPath (glint, s);
+        }
+    }
+
+    const juce::Image::BitmapData in (work, juce::Image::BitmapData::readOnly);
+    juce::Image::BitmapData out (face, box.getX(), box.getY(), box.getWidth(), box.getHeight(), juce::Image::BitmapData::readWrite);
+    for (int y = 0; y < box.getHeight(); ++y)
+        for (int x = 0; x < box.getWidth(); ++x)
+            *pixels (out, x, y) = blend (*pixels (bare, x, y), *pixels (in, x, y), there);
+    repaintFace (box);
+}
+
 // Colours the title's paint towards whichever knobs are up.
 void TapeShtEditor::drawTitle()
 {
@@ -671,7 +966,7 @@ void TapeShtEditor::drawTitle()
 
 void TapeShtEditor::drawSlider (float value)
 {
-    const auto area = facePixels ({ slotX0 - 40.0f, 815.0f, slotX1 - slotX0 + 80.0f, 84.0f });
+    const auto area = facePixels (slider);
     const float x = slotX0 + value * (slotX1 - slotX0);
     {
         juce::Graphics g (face);
@@ -748,6 +1043,7 @@ juce::Rectangle<int> TapeShtEditor::facePixels (Area area) const
 
 void TapeShtEditor::repaintFace (juce::Rectangle<int> area)
 {
+    faceChanged = true;
     repaint (area.toFloat().transformedBy (juce::AffineTransform::scale ((float) getWidth()  / (float) face.getWidth(),
                                                                          (float) getHeight() / (float) face.getHeight()))
                  .getSmallestIntegerContainer().expanded (1));
@@ -762,7 +1058,7 @@ void TapeShtEditor::paint (juce::Graphics& g)
 
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     g.drawImageTransformed (face, juce::AffineTransform::scale ((float) getWidth()  / (float) face.getWidth(),
-                                                                (float) getHeight() / (float) face.getHeight()));
+                                                                (float) getHeight() / (float) face.getHeight()).followedBy (knocked()));
 }
 
 void TapeShtEditor::resized()
@@ -770,15 +1066,21 @@ void TapeShtEditor::resized()
     const auto view = toView();
     auto place = [&view] (juce::Component& c, juce::Rectangle<float> area) { c.setBounds (area.transformedBy (view).toNearestInt()); };
 
-    place (machine, { Layout::machine.x, Layout::machine.y, Layout::machine.w, Layout::machine.h });
-    machine.setView ((float) getWidth() / viewW, machine.getPosition().toFloat().transformedBy (view.inverted()));
+    // The machine is drawn at a little under its full size, round its own middle.
+    const auto shrink = juce::AffineTransform::scale (machineSize, machineSize, machineMiddle.x, machineMiddle.y);
+    place (machine, juce::Rectangle<float> (Layout::machine.x, Layout::machine.y, Layout::machine.w, Layout::machine.h).transformedBy (shrink));
+    machine.setView ((float) getWidth() / viewW * machineSize,
+                     machine.getPosition().toFloat().transformedBy (view.inverted()).transformedBy (shrink.inverted()));
+    sceneLayer.setBounds (getLocalBounds());
     place (presetBar, { Layout::presetBar.x, Layout::presetBar.y, Layout::presetBar.w, Layout::presetBar.h });
 
     for (int i = 0; i < numKnobs; ++i)
         place (knobs[i], juce::Rectangle<float> (180.0f, 176.0f).withCentre ({ ringCentre[i].x, ringCentre[i].y - (i == 3 ? 4.0f : 0.0f) }));
 
     const float pad = 27.0f;
-    place (aggression, { slotX0 - pad, 816.0f, slotX1 - slotX0 + 2.0f * pad, 84.0f });
+    for (int i = 0; i < 2; ++i)
+        place (radioKnobs[i], juce::Rectangle<float> (96.0f, 96.0f).withCentre ({ radioCentre[i].x + 0.5f, radioCentre[i].y + 0.5f }));
+    place (aggression, { slotX0 - pad, 802.0f, slotX1 - slotX0 + 2.0f * pad, 84.0f });
     for (int i = 0; i < 3; ++i)
         place (words[i], { modeWords[i].x, modeWords[i].y, modeWords[i].w, modeWords[i].h });
 }

@@ -9,9 +9,9 @@ Works in Logic Pro and Ableton Live.
 | Color | deep blue / neon turquoise | Tone, dark (blue) to bright (turquoise). Neutral in the middle. Adds a very light touch of saturation at the ends. |
 | Rust | orange | Gritty, aggressive distortion that also wears off the top end and makes the level sag, like an old cassette. No hiss. |
 | Wobble | yellow | Wow and flutter, moving 50% faster at full. No saturation. Mono: both sides together. Stereo: slightly apart. Wide: opposite directions. |
-| Aggression | slider | Transient shaper: more attack and punch. No saturation. |
+| Punch | slider | Transient shaper: more attack and punch. No saturation. |
 
-Signal order: Aggression > Warm > Rust > Color > Wobble.
+Signal order: Punch > Warm > Rust > Color > Wobble.
 
 - Nothing under 150 Hz is saturated: the lows pass straight through.
 - All curves are smooth and run at 4x oversampling.
@@ -31,8 +31,9 @@ Wide Azz Sht (guitars and synths), Dusty Sht (lo-fi keys and beats), Seasick Sht
 ## Artwork
 `tools/design.png` is the original design. `tools/enlarge.py` made it
 twice the size; the knobs, slider handle, reels and tape are drawn by the script below. `tools/prepare-art.py` cuts it into the
-moving layers in `Resources/`. `tools/Roboto-Regular.ttf` (Apache License 2.0) sets the
-word AGGRESSION. Run it again if the design changes.
+moving layers in `Resources/`, and `tools/new-layout.py`, run once straight after it, moves them into
+the current layout and sets the words in `tools/Roboto-Regular.ttf` (Apache License 2.0).
+`ThirdParty/pl_mpeg.h` (MIT licence, notice inside) unpacks the short clips.
 
 ## Install
 See `INSTALL-MAC.txt` and `INSTALL-WINDOWS.txt` (included in each download).

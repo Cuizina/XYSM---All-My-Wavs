@@ -9,7 +9,7 @@ endif()
 # No Visual C++ runtime installer needed on Windows.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(TapeSht VERSION 1.3.1 LANGUAGES C CXX)
+project(TapeSht VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,11 +57,18 @@ juce_add_binary_data(TapeShtAssets SOURCES
     Resources/metal.png
     Resources/rollers.jpg
     Resources/slider.jpg
-    Resources/title.png)
+    Resources/title.png
+    Resources/radio.png
+    Resources/radio-lit.jpg
+    Resources/window-bare.jpg
+    Resources/tape.m1v
+    Resources/radio.m1v)
 
 target_sources(TapeSht PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/UnlockScene.cpp
+    Source/Film.cpp)
 
 target_include_directories(TapeSht PRIVATE Source)
 
@@ -86,7 +93,9 @@ if(TAPE_SHT_TESTS)
     target_sources(TapeShtTests PRIVATE
         Tests/TestMain.cpp
         Source/PluginProcessor.cpp
-        Source/PluginEditor.cpp)
+        Source/PluginEditor.cpp
+        Source/UnlockScene.cpp
+        Source/Film.cpp)
     target_include_directories(TapeShtTests PRIVATE Source)
     target_compile_definitions(TapeShtTests PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 TAPE_SHT_TEST_BUILD=1)

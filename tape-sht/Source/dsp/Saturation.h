@@ -7,7 +7,7 @@
 #include <vector>
 
 // Everything that distorts: Warm and Rust, plus a light touch from Color.
-// Wobble and Aggression never come through here.
+// Wobble and Punch never come through here.
 //
 // Nothing under 150 Hz is saturated. The sound is high-passed on the way in, and
 // only what the saturation *changed* is added back to the untouched original:

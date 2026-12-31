@@ -3,7 +3,8 @@
 // Where things sit on the design (1678 x 937 "panel pixels"). The pictures are bigger:
 // artDetail times for panel.jpg, rings.jpg and title.png.
 //
-// tools/prepare-art.py uses the same numbers.
+// tools/prepare-art.py and then tools/new-layout.py make the pictures to match. The first
+// one works with version 1.3's places, the second moves everything to the ones below.
 namespace Layout
 {
     struct Spot { float x, y; };
@@ -16,14 +17,24 @@ namespace Layout
 
     // In this order everywhere: Warm, Color, Rust, Wobble.
     inline constexpr int numKnobs = 4;
-    inline constexpr Spot  ringCentre[numKnobs] = { { 235.4f, 297.7f }, { 234.6f, 575.8f }, { 1442.6f, 297.3f }, { 1443.4f, 574.3f } };
+    inline constexpr Spot  ringCentre[numKnobs] = { { 235.4f, 283.7f }, { 234.6f, 561.8f }, { 1442.6f, 283.3f }, { 1443.4f, 560.3f } };
     inline constexpr float ringRadius[numKnobs] = { 84.2f, 85.7f, 84.2f, 85.2f };
-    inline constexpr Spot  capCentre[numKnobs]  = { { 229.5f, 295.0f }, { 230.0f, 575.5f }, { 1450.0f, 295.5f }, { 1450.5f, 575.5f } };
+    inline constexpr Spot  capCentre[numKnobs]  = { { 229.5f, 281.0f }, { 230.0f, 561.5f }, { 1450.0f, 281.5f }, { 1450.5f, 561.5f } };
     inline constexpr int   ringCrop = 240;
     inline constexpr float capRadius = 68.5f;                    // with the grips round it
     inline constexpr float capCell = 144.0f, capDetail = 3.0f;   // each square in caps.jpg
 
+    // The Radio: a picture of the corner with its words and two half-size knobs on it.
+    inline constexpr Area  radio { 118.0f, 728.0f, 256.0f, 198.0f };
+    inline constexpr Spot  radioCentre[2] = { { 180.0f, 825.0f }, { 292.0f, 825.0f } };     // Mix, Filter
+    inline constexpr float radioSize = 0.5f;
+
     inline constexpr float reelRadius = 196.0f, reelTop = 279.0f;
+
+    // The tape machine is drawn smaller than its pictures, round this point. All its numbers
+    // here are the full-size ones.
+    inline constexpr float machineSize = 0.9025f;
+    inline constexpr Spot  machineMiddle { 840.5f, 526.25f };
 
     // The tape runs left to right at one speed, and everything it touches turns with
     // it. tapeRadius is where the tape sits; direction is -1 for anticlockwise (the
@@ -54,10 +65,12 @@ namespace Layout
     inline constexpr Area title { 512.0f, 76.0f, 640.0f, 176.0f };     // title.png
     inline constexpr Area presetBar { 667.0f, 45.0f, 348.0f, 40.0f };
 
-    // Aggression: first and last mark on the slot, and the handle in slider.jpg.
-    inline constexpr float slotX0 = 664.1f, slotX1 = 1014.7f, slotY = 857.5f;
+    // Punch: first and last mark on the slot, and the handle in slider.jpg.
+    inline constexpr float slotX0 = 664.1f, slotX1 = 1014.7f, slotY = 843.5f;
     inline constexpr float handleW = 38.0f, handleH = 64.0f, handleCorner = 9.5f;
     inline constexpr float handleCellW = 44.0f, handleCellH = 72.0f, handleDetail = 4.0f;
 
-    inline constexpr Area modeWords[3] = { { 1332, 652, 72, 34 }, { 1408, 658, 76, 32 }, { 1490, 652, 66, 34 } };
+    inline constexpr Area slider { slotX0 - 40.0f, 801.0f, slotX1 - slotX0 + 80.0f, 84.0f };
+
+    inline constexpr Area modeWords[3] = { { 1334, 666, 72, 31 }, { 1408, 666, 80, 31 }, { 1490, 666, 66, 31 } };
 }

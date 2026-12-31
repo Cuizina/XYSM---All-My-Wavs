@@ -3,13 +3,15 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <algorithm>
+#include <array>
 
 namespace
 {
     using Buffer = juce::AudioBuffer<float>;
     constexpr double twoPi = juce::MathConstants<double>::twoPi;
 
-    struct Settings { float warm = 0, color = 0, rust = 0, wobble = 0, aggression = 0; int mode = 1; };
+    struct Settings { float warm = 0, color = 0, rust = 0, wobble = 0, aggression = 0; int mode = 1; float radio = 0, filter = 0; };
 
     void apply (TapeShtProcessor& p, const Settings& s)
     {
@@ -17,6 +19,7 @@ namespace
         set (ParamIDs::warm, s.warm);     set (ParamIDs::color, s.color);
         set (ParamIDs::rust, s.rust);     set (ParamIDs::wobble, s.wobble);
         set (ParamIDs::aggression, s.aggression); set (ParamIDs::wobbleMode, (float) s.mode);
+        set (ParamIDs::radioMix, s.radio); set (ParamIDs::radioFilter, s.filter);
     }
 
     int lastLatency = 0;
@@ -173,6 +176,66 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (argc > 2 && juce::String (argv[2]) == "look")
+    {
+        // The whole window at twice its size, before and after the hidden controls are found.
+        Secret::folder() = outDir.getChildFile ("found-look");
+        for (int i = 0; i < 4; ++i)
+        {
+            Secret::forgetForTests();
+            if (i > 0) Secret::setFound();
+            TapeShtProcessor p;
+            TapeShtEditor editor (p);
+            if (i == 2) apply (p, { 0.6f, -0.6f, 0.4f, 0.7f, 0.5f, 2, 0.7f, 0.55f });
+            if (i == 3) apply (p, { 0, 0, 0, 0, 0, 1, 1.0f, -0.6f });
+            editor.setSize ((int) Layout::viewW, (int) Layout::viewH);
+            editor.createComponentSnapshot (editor.getLocalBounds(), true, 2.0f);
+            editor.matchScreen();
+            editor.getMachine().matchScreen();
+            editor.refresh();
+            writePng (editor.createComponentSnapshot (editor.getLocalBounds(), true, 2.0f), outDir.getChildFile ("look-" + juce::String (i) + ".png"));
+        }
+        Secret::forgetForTests();
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "scene")
+    {
+        // The hidden scene, every so many frames of sixty a second: scene <every> <width> <screen scale> <radio>
+        const int every = argc > 3 ? juce::String (argv[3]).getIntValue() : 30, width = argc > 4 ? juce::String (argv[4]).getIntValue() : 880;
+        const float screenScale = argc > 5 ? juce::String (argv[5]).getFloatValue() : 1.0f;
+        Secret::folder() = outDir.getChildFile ("found-scene");
+        Secret::forgetForTests();
+        TapeShtProcessor p;
+        TapeShtEditor editor (p);
+        apply (p, { 1, 1, 1, 1, 1, 2, argc > 6 ? 0.8f : 0.0f });
+        editor.setSize (width, juce::roundToInt ((float) width * Layout::viewH / Layout::viewW));
+        editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale);
+        editor.startScene();
+        double busy = 0, worst = 0;
+        int f = 0;
+        for (; editor.isScenePlaying() && f < 1000; ++f)
+        {
+            if (f % every == 0)
+            {
+                juce::FileOutputStream os (outDir.getChildFile ("scene-" + juce::String (f).paddedLeft ('0', 4) + ".jpg"));
+                os.setPosition (0);
+                os.truncate();
+                juce::JPEGImageFormat jpeg;
+                jpeg.setQuality (0.95f);
+                jpeg.writeImageToStream (editor.createComponentSnapshot (editor.getLocalBounds(), true, screenScale).convertedToFormat (juce::Image::RGB), os);
+            }
+            const auto start = juce::Time::getHighResolutionTicks();
+            editor.stepScene (1.0 / 60.0);
+            const double took = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start);
+            busy += took;
+            worst = juce::jmax (worst, took);
+        }
+        std::cout << f << " frames, " << juce::String (busy / f * 6000, 1) << "% of a core without drawing on screen, longest step " << juce::String (worst * 1000, 1) << " ms" << std::endl;
+        Secret::forgetForTests();
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "still")
     {
         // The same moment three times, a twentieth of a second apart, to check which way things turn.
@@ -190,6 +253,8 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    Secret::folder() = outDir.getChildFile ("found-test");
+    Secret::forgetForTests();
     int failures = 0;
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "PASS " : "FAIL ") << what << std::endl; if (! ok) ++failures; };
 
@@ -301,6 +366,121 @@ int main (int argc, char** argv)
         }
     }
 
+    // ---- Radio -----------------------------------------------------------------------
+    {
+        auto radio = [] (float mix, float filter) { Settings s; s.radio = mix; s.filter = filter; return s; };
+
+        // What it does to a level across the range, measured with noise through the finished sound
+        // against the same sound at 1 kHz, so the squeezing doesn't hide the cuts.
+        const double bands[] = { 50, 100, 200, 400, 700, 1000, 1400, 2000, 3000, 4500, 7000, 12000 };
+        Buffer noise (2, sec * 6);
+        juce::Random rng (11);
+        float pink[2] {};
+        for (int i = 0; i < noise.getNumSamples(); ++i)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                pink[ch] += 0.03f * (rng.nextFloat() * 2 - 1 - pink[ch]);
+                noise.setSample (ch, i, 0.5f * pink[ch] + 0.03f * (rng.nextFloat() * 2 - 1));
+            }
+        auto bandDb = [&] (const Buffer& b, double hz)
+        {
+            Biquad one, two;
+            for (auto* f : { &one, &two }) { f->setPeak (48000.0, hz, 4.0, 40.0); }
+            double p = 0;
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const float v = two.process (one.process (b.getSample (0, i)));
+                if (i > sec) p += (double) v * v;
+            }
+            return 10.0 * std::log10 (p / b.getNumSamples()) - 80.0;
+        };
+        auto response = [&] (const Settings& s)
+        {
+            const auto out = run (s, noise);
+            std::vector<double> r;
+            for (double hz : bands) r.push_back (bandDb (out, hz) - bandDb (noise, hz));
+            return r;
+        };
+        std::cout << "     Radio, level by band:    ";
+        for (double hz : bands) std::cout << juce::String ((int) hz).paddedLeft (' ', 7);
+        std::cout << "\n";
+        std::vector<std::vector<double>> table;
+        for (auto [mix, filter] : { std::pair { 0.5f, 0.0f }, std::pair { 1.0f, 0.0f }, std::pair { 1.0f, 0.1f }, std::pair { 1.0f, 0.5f }, std::pair { 1.0f, 1.0f },
+                                    std::pair { 1.0f, -0.1f }, std::pair { 1.0f, -0.5f }, std::pair { 1.0f, -1.0f } })
+        {
+            table.push_back (response (radio (mix, filter)));
+            std::cout << "       mix " << juce::String (mix, 1) << " filter " << juce::String (filter, 1).paddedLeft (' ', 4) << ":  ";
+            for (double v : table.back()) std::cout << juce::String (v, 1).paddedLeft (' ', 7);
+            std::cout << "\n";
+        }
+        const auto &half_ = table[0], &full = table[1], &up = table[4], &down = table[7];
+        check (full[0] < full[5] - 20 && full[11] < full[5] - 20, "Radio cuts the lows and the highs");
+        check (*std::min_element (half_.begin(), half_.end()) > -11.0, "Mix halfway leaves no hole in the sound");
+        check (up[2] < full[2] - 20 && std::abs ((up[8] - full[8]) - (up[9] - full[9])) < 3.0, "Filter up cuts lows, not highs");
+        check (down[9] < full[9] - 20 && down[2] > full[2] - 2.0, "Filter down cuts highs, not lows");
+
+        // Stereo: nothing crosses over, and both sides get the same treatment.
+        Buffer left (song);
+        left.clear (1, 0, left.getNumSamples());
+        check (rmsDb (run (radio (1, 0), left), 1, 0) < -140.0, "Radio lets nothing cross from left to right");
+        auto alike = [&] (const Buffer& b) { double lr = 0, ll = 0, rr = 0; for (int i = half; i < b.getNumSamples(); ++i) { const double l = b.getSample (0, i), r = b.getSample (1, i); lr += l * r; ll += l * l; rr += r * r; } return lr / std::sqrt (ll * rr); };
+        Buffer wide (noise);          // independent sides
+        std::cout << "     left/right alike: before " << juce::String (alike (wide), 3) << ", through Radio " << juce::String (alike (run (radio (1, 0), wide)), 3) << "\n";
+        check (std::abs (alike (run (radio (1, 0), wide)) - alike (wide)) < 0.05, "Radio leaves the stereo as it was");
+
+        // Loudness as heard: BS.1770 weighting.
+        auto loud = [&] (const Buffer& b)
+        {
+            double p = 0;
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                Biquad shelf, low;
+                shelf.setShelf (48000.0, 1500.0, 0.7071, 4.0, true);
+                low.setHighPass (48000.0, 38.0, 0.5);
+                for (int i = 0; i < b.getNumSamples(); ++i) { const float v = low.process (shelf.process (b.getSample (ch, i))); if (i > sec) p += (double) v * v; }
+            }
+            return 10.0 * std::log10 (p / (b.getNumSamples() - sec));
+        };
+        const auto longer = music (sec * 8);
+        for (float gain : { 1.0f, 0.1f })
+        {
+            Buffer in (longer);
+            in.applyGain (gain);
+            std::cout << "     Radio loudness, song at " << db (loud (in)) << ":";
+            for (float m : { 0.25f, 0.5f, 0.75f, 1.0f })
+            {
+                const double d = loud (run (radio (m, 0), in)) - loud (in);
+                std::cout << "  mix " << m << " " << db (d);
+                check (std::abs (d) < 2.5, "Radio holds its loudness at mix " + juce::String (m));
+            }
+            std::cout << "\n";
+        }
+
+        // Turning either knob while it plays.
+        const auto in = sine (900.0, 0.25f, sec * 2);
+        TapeShtProcessor p;
+        p.setPlayConfigDetails (2, 2, sec, 256);
+        p.prepareToPlay (sec, 256);
+        Buffer out (in);
+        juce::MidiBuffer midi;
+        for (int i = 0, k = 0; i < out.getNumSamples(); i += 256, ++k)
+        {
+            apply (p, radio (0.5f - 0.5f * (float) std::cos (k * 0.05), (float) std::sin (k * 0.07)));
+            Buffer view (out.getArrayOfWritePointers(), 2, i, juce::jmin (256, out.getNumSamples() - i));
+            p.processBlock (view, midi);
+        }
+        const double steady = juce::jmax (worstStep (in, half), worstStep (run (radio (1, 0), in), half));
+        std::cout << "     moving Mix and Filter: roughest step " << worstStep (out, half) << " vs held " << steady << "\n";
+        check (worstStep (out, half) < 3 * steady + 0.002, "turning Mix and Filter doesn't click");
+
+        Buffer silence (2, sec * 2); silence.clear();
+        check (rmsDb (run (radio (1, 0), silence), 0, 0) < -140.0, "Radio adds no hiss");
+        writeWav (run (radio (1, 0), longer), outDir.getChildFile ("5-radio.wav"));
+        writeWav (run (radio (0.5f, 0), longer), outDir.getChildFile ("5-radio-half.wav"));
+        writeWav (run (radio (1, 0.6f), longer), outDir.getChildFile ("5-radio-lows-cut.wav"));
+        writeWav (run (radio (1, -0.6f), longer), outDir.getChildFile ("5-radio-highs-cut.wav"));
+    }
+
     // ---- Smooth knobs, odd sizes, all sample rates -----------------------------------
     {
         const auto in = sine (200.0, 0.25f, sec * 2);
@@ -324,7 +504,7 @@ int main (int argc, char** argv)
         for (int block : { 1, 37, 1024 })
         {
             if (block == 1 && fs > 90000.0) continue;
-            check (finite (run ({ 1, 1, 1, 1, 1, 2 }, music ((int) fs / 2, fs), fs, block)), "stable at " + juce::String (fs) + " Hz, blocks of " + juce::String (block));
+            check (finite (run ({ 1, 1, 1, 1, 1, 2, 1, -0.5f }, music ((int) fs / 2, fs), fs, block)), "stable at " + juce::String (fs) + " Hz, blocks of " + juce::String (block));
         }
     {
         Buffer silence (2, sec * 2); silence.clear();
@@ -332,7 +512,7 @@ int main (int argc, char** argv)
     }
     {
         TapeShtProcessor p, q;
-        apply (p, { 0.3f, -0.4f, 0.5f, 0.6f, 0.7f, 2 });
+        apply (p, { 0.3f, -0.4f, 0.5f, 0.6f, 0.7f, 2, 0.4f, -0.3f });
         juce::MemoryBlock saved;
         p.getStateInformation (saved);
         q.setStateInformation (saved.getData(), (int) saved.getSize());
@@ -358,7 +538,7 @@ int main (int argc, char** argv)
     }
 
     // ---- CPU ---------------------------------------------------------------------------
-    for (auto [name, s] : { std::pair { "all at zero", Settings {} }, std::pair { "warm only", Settings { 1 } }, std::pair { "everything full", Settings { 1, 1, 1, 1, 1, 2 } } })
+    for (auto [name, s] : { std::pair { "all at zero", Settings {} }, std::pair { "warm only", Settings { 1 } }, std::pair { "Radio only", Settings { 0, 0, 0, 0, 0, 1, 1, 0.5f } }, std::pair { "everything full", Settings { 1, 1, 1, 1, 1, 2, 1, 0.5f } } })
     {
         const auto t0 = juce::Time::getHighResolutionTicks();
         run (s, music (sec * 10), 48000.0, 256);
@@ -440,6 +620,109 @@ int main (int argc, char** argv)
         editor.refresh();
         for (int i = 0; i < 300; ++i) reels.advance (0.033f, false, 0);
         check (! reels.advance (0.033f, false, 0), "reels come to rest and stop drawing when the song stops");
+    }
+
+    // ---- The code, the scene and the hidden controls -----------------------------------------
+    {
+        Secret::folder() = outDir.getChildFile ("found-test");
+        Secret::forgetForTests();
+        const CodeWatcher::Values home { 0.3f, -0.2f, 0.1f, 0.4f, 0.2f, 1.0f };
+
+        // Every order of the six controls, and nothing short of all six.
+        std::array<int, 6> order { 0, 1, 2, 3, 4, 5 };
+        bool always = true, early = false, putBack = true;
+        do
+        {
+            CodeWatcher w;
+            w.start (home, 0.0);
+            auto now = home;
+            double t = 10.0;
+            for (int i : order)
+            {
+                now[(size_t) i] = CodeWatcher::code[(size_t) i];
+                const bool last = i == order.back();
+                bool hit = false;
+                for (int k = 0; k < 20; ++k, t += 0.05) hit = w.update (now, t, k < 5) || hit;
+                (last ? always : early) = last ? always && hit : early || hit;
+            }
+            putBack = putBack && w.whereTheyWere() == home;
+        }
+        while (std::next_permutation (order.begin(), order.end()));
+        check (always, "the code works in all 720 orders");
+        check (! early, "nothing happens before all six are in place");
+        check (putBack, "the knobs' places from before the code are remembered");
+
+        CodeWatcher w;
+        w.start (CodeWatcher::code, 0.0);
+        bool opened = false;
+        for (double t = 0; t < 5; t += 0.05) opened = w.update (CodeWatcher::code, t, false) || opened;
+        check (! opened, "a song saved with the code already in place opens quietly");
+
+        TapeShtProcessor p;
+        check (p.apvts.getParameter (ParamIDs::radioMix)->getName (64) == "??? 1", "hosts don't give the hidden controls away");
+        check (p.apvts.getParameter (ParamIDs::aggression)->getName (64) == "Punch", "the slider is called Punch");
+        const Settings before { 0.3f, -0.2f, 0.1f, 0.4f, 0.2f, 0 };
+        auto matches = [&p] (const Settings& s)
+        {
+            auto near = [&p] (const char* id, float v) { return std::abs (p.apvts.getRawParameterValue (id)->load() - v) < 0.001f; };
+            return near (ParamIDs::warm, s.warm) && near (ParamIDs::color, s.color) && near (ParamIDs::rust, s.rust) && near (ParamIDs::wobble, s.wobble)
+                && near (ParamIDs::aggression, s.aggression) && near (ParamIDs::wobbleMode, (float) s.mode) && near (ParamIDs::radioMix, 0.0f);
+        };
+        auto play = [&] (TapeShtEditor& e, double until)
+        {
+            CodeWatcher::Values v { before.warm, before.color, before.rust, before.wobble, before.aggression, (float) before.mode };
+            e.getWatcher().start (v, 0.0);
+            apply (p, { 1, 1, 1, 1, 1, 2 });
+            e.startScene();
+            for (double t = 0; t < until && e.isScenePlaying(); t += 1.0 / 30.0) e.stepScene (1.0 / 30.0);
+        };
+        {
+            apply (p, before);
+            TapeShtEditor e (p);
+            check (! e.showsRadioKnobs(), "the Radio is hidden at first");
+            play (e, 3.0);
+            check (e.isScenePlaying() && Secret::isFound(), "found as soon as the scene starts");
+        }
+        check (matches (before), "closing the window in mid-scene puts the knobs back");
+        {
+            TapeShtEditor e (p);
+            check (e.showsRadioKnobs(), "the Radio is there from then on");
+            play (e, 20.0);
+            check (! e.isScenePlaying() && e.showsRadioKnobs() && matches (before), "the scene ends by itself with the knobs back and the Radio out");
+            play (e, 1.0);
+            e.endScene();
+            check (! e.isScenePlaying() && matches (before), "a click skips it");
+        }
+        check (p.apvts.getParameter (ParamIDs::radioMix)->getName (64) != "??? 1", "hosts show the names once found");
+        Secret::forgetForTests();
+        {
+            // The real thing: the window's own clock notices the code and plays the scene.
+            TapeShtProcessor q;
+            TapeShtEditor e (q);
+            auto wait = [&e] (int ms, bool untilPlaying)
+            {
+                const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms;
+                while (juce::Time::getMillisecondCounter() < end && ! (untilPlaying && e.isScenePlaying()))
+                {
+                    juce::Thread::sleep (5);
+                    juce::Timer::callPendingTimersSynchronously();
+                }
+            };
+            wait (300, true);
+            check (! e.isScenePlaying(), "nothing starts on its own");
+            apply (q, { 1, 1, 1, 1, 1, 2 });
+            wait (3000, true);
+            check (e.isScenePlaying(), "the window notices the code by itself");
+            wait (500, false);
+            check (e.isScenePlaying(), "and the scene keeps running");
+        }
+        Secret::forgetForTests();
+        {
+            TapeShtProcessor q;
+            apply (q, { 0, 0, 0, 0, 0, 1, 0.5f });
+            TapeShtEditor e (q);
+            check (e.showsRadioKnobs(), "a song that uses the Radio shows it on any computer");
+        }
     }
 
     std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << std::endl;

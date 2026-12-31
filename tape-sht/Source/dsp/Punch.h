@@ -3,7 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <cmath>
 
-// Aggression: a transient shaper, nothing else. It lifts the front edge of each hit. It compares a
+// Punch: a transient shaper, nothing else. It lifts the front edge of each hit. It compares a
 // fast and a slow reading of the level; while the fast one is ahead, a hit is
 // starting. Because it compares rather than using a threshold, quiet and loud hits
 // get the same lift. This is only a gain change, there is no saturation or drive.

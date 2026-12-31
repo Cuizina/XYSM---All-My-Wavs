@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "dsp/Punch.h"
+#include "dsp/Radio.h"
 #include "dsp/Saturation.h"
 #include "dsp/Tone.h"
 #include "dsp/Wobble.h"
@@ -13,7 +14,9 @@ namespace ParamIDs
     inline constexpr const char* rust       = "rust";
     inline constexpr const char* wobble     = "wobble";
     inline constexpr const char* wobbleMode = "wobbleMode";
-    inline constexpr const char* aggression = "aggression";
+    inline constexpr const char* aggression = "aggression";      // shown as Punch; the old id keeps old songs working
+    inline constexpr const char* radioMix    = "radioMix";
+    inline constexpr const char* radioFilter = "radioFilter";
 }
 
 struct FactoryPreset
@@ -72,6 +75,10 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // The hidden Radio shows once it has been found on this computer, or when the song already uses it.
+    bool showsRadio() const;
+    void radioWasFound() { updateHostDisplay (ChangeDetails().withParameterInfoChanged (true)); }
+
     // For the reels: is the song rolling, and is the host still sending audio?
     bool isSongPlaying() const { return songPlaying.load (std::memory_order_relaxed); }
     juce::uint32 getBlockCount() const { return blockCount.load (std::memory_order_relaxed); }
@@ -88,6 +95,8 @@ private:
     std::atomic<float>* wobbleParam     = nullptr;
     std::atomic<float>* wobbleModeParam = nullptr;
     std::atomic<float>* aggressionParam = nullptr;
+    std::atomic<float>* radioMixParam    = nullptr;
+    std::atomic<float>* radioFilterParam = nullptr;
 
     std::atomic<int> currentPreset { 0 };
     std::atomic<bool> songPlaying { false };
@@ -99,6 +108,7 @@ private:
     Saturation saturation;
     Tone tone;
     Wobble wobble;
+    Radio radio;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TapeShtProcessor)
 };

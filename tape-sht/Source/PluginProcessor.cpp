@@ -1,5 +1,18 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Secret.h"
+
+namespace
+{
+    // Hosts list every parameter by name, so these keep their names to themselves until they're found.
+    struct HiddenParameter : juce::AudioParameterFloat
+    {
+        template <typename... Rest>
+        HiddenParameter (const char* before, Rest&&... rest) : AudioParameterFloat (std::forward<Rest> (rest)...), unknown (before) {}
+        juce::String getName (int length) const override { return Secret::isFound() ? AudioParameterFloat::getName (length) : unknown; }
+        const juce::String unknown;
+    };
+}
 
 TapeShtProcessor::TapeShtProcessor()
     : AudioProcessor (BusesProperties()
@@ -13,6 +26,8 @@ TapeShtProcessor::TapeShtProcessor()
     wobbleParam     = apvts.getRawParameterValue (ParamIDs::wobble);
     wobbleModeParam = apvts.getRawParameterValue (ParamIDs::wobbleMode);
     aggressionParam = apvts.getRawParameterValue (ParamIDs::aggression);
+    radioMixParam    = apvts.getRawParameterValue (ParamIDs::radioMix);
+    radioFilterParam = apvts.getRawParameterValue (ParamIDs::radioFilter);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout TapeShtProcessor::createLayout()
@@ -46,7 +61,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout TapeShtProcessor::createLayo
     addKnob (ParamIDs::wobble,     "Wobble",     0.0f,  percent);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ParamIDs::wobbleMode, 1 }, "Wobble Mode",
                                                               juce::StringArray { "Mono", "Stereo", "Wide" }, 1));
-    addKnob (ParamIDs::aggression, "Aggression", 0.0f,  percent);
+    addKnob (ParamIDs::aggression, "Punch",      0.0f,  percent);
+
+    auto cuts = juce::AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int)
+                    {
+                        const int p = juce::roundToInt (v * 100.0f);
+                        return p == 0 ? juce::String ("No cut") : (p > 0 ? "Lows cut " : "Highs cut ") + juce::String (std::abs (p)) + "%";
+                    })
+                    .withValueFromStringFunction ([] (const juce::String& s)
+                    {
+                        const float v = s.retainCharacters ("0123456789.").getFloatValue() / 100.0f;
+                        const bool highs = s.containsIgnoreCase ("high") || s.trimStart().startsWithChar ('-');
+                        return juce::jlimit (-1.0f, 1.0f, highs ? -v : v);
+                    });
+    // New in 1.4, so they come after everything older versions had.
+    layout.add (std::make_unique<HiddenParameter> ("??? 1", juce::ParameterID { ParamIDs::radioMix, 2 }, "Radio Mix",
+                                                   juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
+    layout.add (std::make_unique<HiddenParameter> ("??? 2", juce::ParameterID { ParamIDs::radioFilter, 2 }, "Radio Filter",
+                                                   juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f, cuts));
     return layout;
 }
 
@@ -69,6 +102,7 @@ void TapeShtProcessor::readParameters()
     saturation.setAmounts ({ warmParam->load(), rustParam->load(), std::abs (color) });
     tone.setAmount (color, warmParam->load());
     wobble.setAmount (wobbleParam->load());
+    radio.setAmounts (radioMixParam->load(), radioFilterParam->load());
     // On a mono track there is only one side, so nothing can drift apart.
     wobble.setMode (getTotalNumOutputChannels() < 2 ? (int) Wobble::mono : juce::roundToInt (wobbleModeParam->load()));
 }
@@ -85,6 +119,7 @@ void TapeShtProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     saturation.snapToTarget();
     tone.prepare (sampleRate);
     wobble.prepare (sampleRate);
+    radio.prepare (sampleRate);
     setLatencySamples (saturation.getLatencySamples() + Wobble::latency);
 }
 
@@ -94,6 +129,7 @@ void TapeShtProcessor::reset()
     saturation.reset();
     tone.reset();
     wobble.reset();
+    radio.reset();
 }
 
 void TapeShtProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -126,6 +162,7 @@ void TapeShtProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         saturation.process (work, n);
         tone.process (chans, n);
         wobble.process (chans, n);
+        radio.process (chans, n);
 
         for (int ch = 0; ch < juce::jmin (2, numOut); ++ch)
             buffer.copyFrom (ch, start, work, ch, 0, n);
@@ -145,6 +182,7 @@ void TapeShtProcessor::setCurrentProgram (int index)
     const std::pair<const char*, float> values[] = { { ParamIDs::warm, p.warm }, { ParamIDs::color, p.color },
                                                      { ParamIDs::rust, p.rust }, { ParamIDs::wobble, p.wobble },
                                                      { ParamIDs::aggression, p.aggression },
+                                                     { ParamIDs::radioMix, 0.0f }, { ParamIDs::radioFilter, 0.0f },
                                                      { ParamIDs::wobbleMode, (float) p.mode } };
     for (const auto& [id, value] : values)
         if (auto* param = apvts.getParameter (id))
@@ -165,7 +203,13 @@ bool TapeShtProcessor::presetIsModified() const
     const auto& p = factoryPresets[juce::jlimit (0, numFactoryPresets - 1, currentPreset.load())];
     auto differs = [] (const std::atomic<float>* now, float then) { return std::abs (now->load() - then) > 0.005f; };
     return differs (warmParam, p.warm) || differs (colorParam, p.color) || differs (rustParam, p.rust)
-        || differs (wobbleParam, p.wobble) || differs (aggressionParam, p.aggression) || differs (wobbleModeParam, (float) p.mode);
+        || differs (wobbleParam, p.wobble) || differs (aggressionParam, p.aggression) || differs (wobbleModeParam, (float) p.mode)
+        || differs (radioMixParam, 0.0f) || differs (radioFilterParam, 0.0f);
+}
+
+bool TapeShtProcessor::showsRadio() const
+{
+    return Secret::isFound() || radioMixParam->load() > 0.0f;
 }
 
 void TapeShtProcessor::getStateInformation (juce::MemoryBlock& destData)

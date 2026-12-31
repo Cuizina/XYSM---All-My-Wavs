@@ -1,0 +1,104 @@
+name: The Lowkey Louderer plugin
+
+on:
+  push:
+    paths:
+      - "the-lowkey-louderer/**"
+      - ".github/workflows/the-lowkey-louderer.yml"
+  pull_request:
+    paths:
+      - "the-lowkey-louderer/**"
+      - ".github/workflows/the-lowkey-louderer.yml"
+  workflow_dispatch:
+
+# A newer push takes over from the one before it.
+concurrency:
+  group: the-lowkey-louderer-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Sound and picture checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxcomposite-dev libxi-dev libxext-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake -S the-lowkey-louderer -B build -DCMAKE_BUILD_TYPE=Release -DLOWKEY_TESTS=ON
+          cmake --build build --target LowkeyLoudererTests -j4
+      - name: Run checks
+        run: xvfb-run -a build/LowkeyLoudererTests_artefacts/Release/LowkeyLoudererTests "$PWD/test-output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Lowkey-Louderer-test-output
+          path: test-output
+
+  mac:
+    # One Mac is enough: the result runs on both kinds (checked below).
+    if: github.event_name != 'pull_request'
+    name: Mac (AU + VST3, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S the-lowkey-louderer -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target LowkeyLouderer_AU LowkeyLouderer_VST3 -j4
+      - name: Check it runs on both Apple-chip and Intel Macs
+        run: |
+          lipo -info "build/LowkeyLouderer_artefacts/Release/AU/The Lowkey Louderer.component/Contents/MacOS/The Lowkey Louderer"
+          lipo -info "build/LowkeyLouderer_artefacts/Release/AU/The Lowkey Louderer.component/Contents/MacOS/The Lowkey Louderer" | grep -q arm64
+          lipo -info "build/LowkeyLouderer_artefacts/Release/AU/The Lowkey Louderer.component/Contents/MacOS/The Lowkey Louderer" | grep -q x86_64
+      - name: Sign for local use
+        run: |
+          codesign --force --deep --sign - "build/LowkeyLouderer_artefacts/Release/AU/The Lowkey Louderer.component"
+          codesign --force --deep --sign - "build/LowkeyLouderer_artefacts/Release/VST3/The Lowkey Louderer.vst3"
+      - name: Validate the Audio Unit (same test Logic runs)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/LowkeyLouderer_artefacts/Release/AU/The Lowkey Louderer.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Lwky Amwv
+      - name: Build the installer
+        run: |
+          mkdir -p plugins
+          cp -R "build/LowkeyLouderer_artefacts/Release/AU/The Lowkey Louderer.component" plugins/
+          cp -R "build/LowkeyLouderer_artefacts/Release/VST3/The Lowkey Louderer.vst3" plugins/
+          the-lowkey-louderer/installer/build-pkg.sh "$PWD/plugins" "$PWD/upload" 1.4.2
+          cp the-lowkey-louderer/INSTALL-MAC.txt upload/
+          pkgutil --payload-files "upload/The Lowkey Louderer Installer.pkg" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Lowkey-Louderer-Mac-${{ matrix.os }}
+          path: upload
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S the-lowkey-louderer -B build -A x64
+          cmake --build build --config Release --target LowkeyLouderer_VST3
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/The Lowkey Louderer Windows"
+          cp -R "build/LowkeyLouderer_artefacts/Release/VST3/The Lowkey Louderer.vst3" "dist/The Lowkey Louderer Windows/"
+          cp the-lowkey-louderer/INSTALL-WINDOWS.txt "dist/The Lowkey Louderer Windows/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The-Lowkey-Louderer-Windows
+          path: dist

@@ -1,0 +1,35 @@
+FKR UPR - INSTALL ON A MAC
+
+1. Open the installer
+   a. Double-click "Fkr Upr Installer.pkg".
+   b. A box says it can't be opened because Apple can't check it.
+      Click Done (or OK). This only happens until the plug-in is registered
+      with Apple.
+
+2. Allow it (once)
+   a. Click the Apple menu (top-left corner) > System Settings...
+   b. Click Privacy & Security in the list on the left.
+   c. Scroll down to the Security section. You'll see
+      "Fkr Upr Installer.pkg was blocked to protect your Mac."
+   d. Click Open Anyway, type your Mac password (or use Touch ID), then
+      click Open Anyway again if it asks.
+
+3. Install
+   a. The installer opens. Click Continue.
+   b. Click Install, then type your Mac password and click Install Software.
+   c. Click Close when it says the installation was successful.
+
+4. Logic Pro
+   a. Quit Logic if it's open (Command + Q), then open it again.
+   b. On an audio track, click an empty Audio FX slot in the channel strip.
+   c. Click Audio Units > All My Wavs > Fkr Upr.
+
+5. Ableton Live
+   a. Click Live > Settings... (Command + comma) and open the Plug-Ins tab.
+   b. Turn on "Use Audio Units v2" and "Use VST3 Plug-in System Folders".
+   c. Click Rescan.
+   d. In the browser on the left click Plug-Ins > All My Wavs, then drag
+      Fkr Upr onto a track.
+
+Tips: drag a knob up or down to turn it. Double-click a knob to send it back
+to zero. Drag the bottom-right corner of the window to make it bigger.
